@@ -72,5 +72,21 @@ void main() {
     router.go('/signup');
     await settle();
     expect(path(), '/signup');
+    // A signed-in account never sees the sign-up screens.
+    state.setCurrentUser(
+      const DemoUser(
+        email: 'juan@example.test',
+        displayName: 'Juan Dela Cruz',
+        role: DemoRole.commuter,
+        mobileNumber: '+639171234567',
+        phoneVerified: true,
+      ),
+    );
+    await settle();
+    for (final signUpPath in ['/signup/age', '/signup/terms', '/signup']) {
+      router.go(signUpPath);
+      await settle();
+      expect(path(), '/home');
+    }
   });
 }

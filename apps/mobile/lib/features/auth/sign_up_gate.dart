@@ -39,10 +39,15 @@ AgeEligibility eligibilityForAge(int age) {
 
 class SignUpGateState {
   const SignUpGateState({
+    this.ageRefused = false,
     this.ageCleared = false,
     this.guardianConsent = false,
     this.acceptedTermsRevision,
   });
+
+  /// The visitor gave a date of birth under [minimumSignUpAge]. Kept until
+  /// the app restarts so another date picked straight after can't undo it.
+  final bool ageRefused;
 
   /// The visitor gave a date of birth that allows registration, and, for 15
   /// to 17, confirmed a parent or guardian's consent.
@@ -64,17 +69,19 @@ class SignUpGate extends Notifier<SignUpGateState> {
   @override
   SignUpGateState build() => const SignUpGateState();
 
+  /// A new age answer always sends the visitor back through the Terms, whose
+  /// wording differs when a guardian is agreeing too.
   void clearAge({required bool guardianConsent}) {
+    if (state.ageRefused) return;
     state = SignUpGateState(
       ageCleared: true,
       guardianConsent: guardianConsent,
-      acceptedTermsRevision: state.acceptedTermsRevision,
     );
   }
 
-  /// Called when a new date of birth fails the check, so an earlier pass on
-  /// this device does not carry over.
-  void blockAge() => state = const SignUpGateState();
+  /// Called when a date of birth fails the check. An earlier pass does not
+  /// carry over, and the refusal stands until the app restarts.
+  void blockAge() => state = const SignUpGateState(ageRefused: true);
 
   void acceptTerms() {
     state = SignUpGateState(
@@ -84,7 +91,9 @@ class SignUpGate extends Notifier<SignUpGateState> {
     );
   }
 
-  void reset() => state = const SignUpGateState();
+  /// Called once an account has been created, so the next sign-up on this
+  /// device starts from the age check again. A refusal is kept.
+  void reset() => state = SignUpGateState(ageRefused: state.ageRefused);
 }
 
 final signUpGateProvider = NotifierProvider<SignUpGate, SignUpGateState>(

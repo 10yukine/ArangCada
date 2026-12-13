@@ -15,7 +15,9 @@ typedef BirthDatePicker =
 Future<DateTime?> _showBirthDatePicker(BuildContext context, DateTime today) {
   return showDatePicker(
     context: context,
-    initialDate: DateTime(today.year - ageOfMajority, today.month, 1),
+    // Opens on today, not on an adult birthday, so pressing OK without
+    // choosing a date counts as too young rather than passing the check.
+    initialDate: today,
     firstDate: DateTime(today.year - 120),
     lastDate: today,
     initialDatePickerMode: DatePickerMode.year,
@@ -56,6 +58,9 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
       : eligibilityForAge(ageOn(_birthDate!, _today));
 
   Future<void> _pick() async {
+    // A refusal on this device stands until the app restarts, so picking
+    // another date straight after does not undo it.
+    if (ref.read(signUpGateProvider).ageRefused) return;
     final picker = widget.pickBirthDate ?? _showBirthDatePicker;
     final picked = await picker(context, _today);
     if (!mounted || picked == null) return;
@@ -76,6 +81,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
       return;
     }
     if (eligibility == AgeEligibility.tooYoung) return;
+    if (ref.read(signUpGateProvider).ageRefused) return;
     if (eligibility == AgeEligibility.needsGuardianConsent &&
         !_guardianConsent) {
       setState(
@@ -97,7 +103,8 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final eligibility = _eligibility;
+    final refused = ref.watch(signUpGateProvider).ageRefused;
+    final eligibility = refused ? AgeEligibility.tooYoung : _eligibility;
     return Scaffold(
       appBar: AppBar(title: const Text('Sign up')),
       body: SafeArea(
@@ -111,8 +118,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
                 const Text('How old are you?', style: AppTypography.display),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'ArangCada is for riders 18 and older. Riders aged 15 to 17 '
-                  'can join with a parent or guardian’s consent.',
+                  'We need your date of birth before you create an account.',
                   style: AppTypography.bodySm.copyWith(
                     color: AppColors.textSecondary,
                   ),

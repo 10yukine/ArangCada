@@ -59,5 +59,23 @@ void main() {
     gate.blockAge();
     expect(container.read(signUpGateProvider).cleared, isFalse);
     expect(container.read(signUpGateProvider).termsAccepted, isFalse);
+
+    // The refusal stands: a later pass is ignored, and reset keeps it.
+    gate.clearAge(guardianConsent: false);
+    expect(container.read(signUpGateProvider).ageCleared, isFalse);
+    gate.reset();
+    expect(container.read(signUpGateProvider).ageRefused, isTrue);
+  });
+
+  test('a new age answer sends the visitor back through the Terms', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final gate = container.read(signUpGateProvider.notifier);
+    gate.clearAge(guardianConsent: false);
+    gate.acceptTerms();
+    gate.clearAge(guardianConsent: true);
+    final state = container.read(signUpGateProvider);
+    expect(state.guardianConsent, isTrue);
+    expect(state.termsAccepted, isFalse);
   });
 }

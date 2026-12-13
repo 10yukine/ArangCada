@@ -13,6 +13,7 @@ import '../../core/widgets/password_requirements.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/models/demo_user.dart';
+import 'sign_up_gate.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -163,8 +164,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       }
 
       if (!mounted) return;
+      // The account exists now. The verify screen's "cancel" returns here in
+      // this run, so the gate is only reset when the form is left for good.
       final user = result.user;
       if (user != null && !user.needsPhoneVerification) {
+        ref.read(signUpGateProvider.notifier).reset();
         context.go(user.role == DemoRole.driver ? '/driver' : '/home');
       } else {
         context.go('/verify-phone', extra: sendFailure);
