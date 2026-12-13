@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:arangcada/app/mobile_settings.dart';
 
 import 'package:arangcada/core/geo/haversine.dart';
 import 'package:arangcada/core/network/api_exceptions.dart';
@@ -64,8 +65,12 @@ void main() {
   Object? photoLinkSeconds;
   Map<String, dynamic>? requestRideBody;
   Map<String, dynamic>? passengerCountBody;
+  // Runs while request_ride is answering, to change things mid-request.
+  void Function()? duringRequestRide;
 
   setUp(() async {
+    duringRequestRide = null;
+    appFareEnabled.value = false;
     photoLinkSeconds = null;
     requestRideBody = null;
     passengerCountBody = null;
@@ -102,6 +107,7 @@ void main() {
           };
         } else if (path.endsWith('/rpc/request_ride')) {
           requestRideBody = jsonDecode(request.body) as Map<String, dynamic>;
+          duringRequestRide?.call();
           (status, data) = requestRideAnswer;
         } else if (path.endsWith('/rpc/set_trip_passenger_count')) {
           passengerCountBody = jsonDecode(request.body) as Map<String, dynamic>;
@@ -225,6 +231,86 @@ void main() {
     await rides.requestRide(party);
     expect(passengerCountBody, {'p_trip_id': 'trip-1', 'p_passenger_count': 3});
     expect(rides.activeTrip?['passenger_count'], 3);
+  });
+
+  test(
+    'the count still reaches the server if the app fare turns on mid-request',
+    () async {
+      final (rides, booking) = await book();
+      booking.passengerCount = 3;
+      duringRequestRide = () => appFareEnabled.value = true;
+      addTearDown(() => appFareEnabled.value = false);
+      await rides.requestRide(booking);
+      expect(requestRideBody!.containsKey('p_passenger_count'), isFalse);
+      expect(passengerCountBody, {
+        'p_trip_id': 'trip-1',
+        'p_passenger_count': 3,
+      });
+    },
+  );
+
+  test(
+    'party count is sent with the policy and server breakdown replaces preview',
+    () async {
+      appFareEnabled.value = true;
+      addTearDown(() => appFareEnabled.value = false);
+      requestRideAnswer = (
+        200,
+        {
+          'id': 'trip-1',
+          'status': 'searching_driver',
+          'fare_estimate': 85,
+          'base_trip_fare': 60,
+          'service_supplement': 20,
+          'system_fee': 5,
+          'passenger_count': 4,
+          'app_fare_version': 'app-fare-v1',
+        },
+      );
+      final (rides, booking) = await book();
+      booking.passengerCount = 4;
+      await rides.requestRide(booking);
+      expect(requestRideBody!['p_passenger_count'], 4);
+      expect(
+        passengerCountBody,
+        isNull,
+        reason: 'the count already went with request_ride',
+      );
+      expect(booking.fareQuote.partyTotalCentavos, 8500);
+      expect(booking.fareQuote.unitFareCentavos, 6000);
+      expect(booking.fareQuote.systemFeeCentavos, 500);
+      expect(booking.fareQuote.driverReceiptsCentavos, 8000);
+      expect(booking.fareQuote.passengerCount, 4);
+    },
+  );
+
+  // A driver from beyond the free distance: the server adds the pickup charge
+  // to the fare and says how far the driver was (20261213090000). The rider's
+  // screens show what the server said, not an amount worked out on the phone.
+  test('the pickup charge and the driver distance are the server’s', () async {
+    requestRideAnswer = (
+      200,
+      {
+        'id': 'trip-1',
+        'status': 'searching_driver',
+        'fare_estimate': 78.0,
+        'pickup_fare': 10,
+        'pickup_distance_m': 1800,
+        'pickup_lat': 14.2117,
+        'pickup_lng': 121.1653,
+        'destination_lat': 14.22,
+        'destination_lng': 121.17,
+      },
+    );
+    final (rides, booking) = await book();
+    expect(booking.pickupChargeCentavos, 0);
+    expect(booking.pickupDistanceMeters, isNull);
+
+    await rides.requestRide(booking);
+
+    expect(booking.fareQuote.partyTotalCentavos, 7800);
+    expect(booking.pickupChargeCentavos, 1000);
+    expect(booking.pickupDistanceMeters, 1800);
   });
 
   // Google's place name may not be stored, and its coordinate may not go to
