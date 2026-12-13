@@ -177,6 +177,13 @@ Email and password only.
 - **No Google Sign-In button.** Rather than ship a dead or half-configured
   social control, it is absent.
 - Drivers do not self-register; enrolment is administered.
+- Sign-up opens with an age check (`/signup/age`) and the Terms of Service
+  (`/signup/terms`) before the registration form, following section 2 of the
+  Terms: 18 and over, 15 to 17 with a parent or guardian's consent, under 15
+  refused. The date of birth never leaves the screen and is not stored; the
+  outcome and the accepted Terms revision live in memory for that sign-up
+  only (`lib/features/auth/sign_up_gate.dart`). Like the phone gate, this is a
+  client convenience, not server-side access control.
 - Connected mobile roles and developer-only Cabuyao access come from the
   authoritative `profiles` row, never user-editable account metadata.
 - Cabuyao/SJVTODA is synthetic, provisional, and restricted to trusted internal

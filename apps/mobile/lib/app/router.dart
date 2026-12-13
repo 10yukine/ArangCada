@@ -14,7 +14,10 @@ import '../features/profile/delete_account_screen.dart';
 import '../features/profile/edit_profile_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/complete_mobile_profile_screen.dart';
+import '../features/auth/age_check_screen.dart';
+import '../features/auth/sign_up_gate.dart';
 import '../features/auth/sign_up_screen.dart';
+import '../features/auth/terms_screen.dart';
 import '../features/booking/ride_options_screen.dart';
 import '../features/booking/booking_review_screen.dart';
 import '../features/booking/driver_matched_screen.dart';
@@ -135,8 +138,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         return user.role == DemoRole.commuter ? '/home' : '/driver';
       }
       final isAuthPath =
-          path == '/login' || path == '/signup' || path == '/forgot-password';
-      if (user == null) return isAuthPath ? null : '/login';
+          path == '/login' ||
+          path == '/signup' ||
+          path == '/signup/age' ||
+          path == '/signup/terms' ||
+          path == '/forgot-password';
+      if (user == null) {
+        if (!isAuthPath) return '/login';
+        // Age check, then the Terms, then the registration form. Like the
+        // phone gate below, this is a client convenience, not access control.
+        return signUpGateRedirect(path, ref.read(signUpGateProvider));
+      }
 
       // Phone verification gate. An account that has not proved control of its
       // mobile number is signed in but goes nowhere except the verify screen.
@@ -212,6 +224,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           // so `extra` is not discarded on the way in.
           VerifyPhoneScreen(initialError: state.extra as String?),
         ),
+      ),
+      GoRoute(
+        path: '/signup/age',
+        pageBuilder: (context, state) =>
+            _screenPage(state, const AgeCheckScreen()),
+      ),
+      GoRoute(
+        path: '/signup/terms',
+        pageBuilder: (context, state) =>
+            _screenPage(state, const TermsScreen()),
       ),
       GoRoute(
         path: '/signup',

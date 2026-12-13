@@ -235,7 +235,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         AuthSwitchLink(
                           question: 'New Commuter?',
                           actionLabel: 'Sign Up',
-                          onTap: () => context.push('/signup'),
+                          onTap: () => context.push('/signup/age'),
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         const AuthLegalNotice(actionVerb: 'logging in'),
