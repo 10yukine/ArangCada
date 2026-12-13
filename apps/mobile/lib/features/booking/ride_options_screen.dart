@@ -237,7 +237,11 @@ class _LocationCard extends StatelessWidget {
             padding: EdgeInsets.only(left: 32),
             child: Divider(height: 1, color: AppColors.dividerLight),
           ),
-          _Line(destination: true, label: 'Destination', value: destinationName),
+          _Line(
+            destination: true,
+            label: 'Destination',
+            value: destinationName,
+          ),
         ],
       ),
     );
@@ -350,12 +354,7 @@ class _PassengerRow extends StatelessWidget {
             const Text('Espesyal · Passengers', style: AppTypography.label),
             // Espesyal is billed per trip, so the count never moves the
             // price. Saying so stops people under-reporting to save money.
-            Text(
-              appFareEnabled.value
-                  ? 'Driver supplement varies by party size'
-                  : 'Same fare for 1–$max',
-              style: AppTypography.caption,
-            ),
+            Text('Same fare for 1–$max', style: AppTypography.caption),
           ],
         ),
         const SizedBox(height: AppSpacing.xs),

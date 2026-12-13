@@ -82,6 +82,33 @@ void main() {
     expect(gate.guardianConsent, isFalse);
   });
 
+  testWidgets('OK on the picker without choosing asks again, not refuses', (
+    tester,
+  ) async {
+    final container = await _pump(
+      tester,
+      initial: '/signup/age',
+      birthDate: _today,
+    );
+    await _chooseBirthDate(tester);
+    expect(
+      find.text('Choose the year you were born, then the day.'),
+      findsOneWidget,
+    );
+    expect(find.text('Continue'), findsOneWidget);
+    expect(container.read(signUpGateProvider).ageRefused, isFalse);
+  });
+
+  testWidgets('the chosen date of birth shows its year', (tester) async {
+    await _pump(
+      tester,
+      initial: '/signup/age',
+      birthDate: DateTime(2000, 5, 1),
+    );
+    await _chooseBirthDate(tester);
+    expect(find.textContaining('2000'), findsOneWidget);
+  });
+
   testWidgets('someone under 15 cannot continue', (tester) async {
     final container = await _pump(
       tester,

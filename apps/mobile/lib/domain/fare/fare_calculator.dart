@@ -42,7 +42,7 @@ class FareCalculator {
   /// What the driver's way to the pickup adds to [trip] for [billedMeters]
   /// beyond the free distance: the matrix's per-kilometre rate for the
   /// rider's fare class, counted by the metre and rounded to the peso, as the
-  /// server does (20261213090000). With the most that can be billed, it is
+  /// server does (20261117100000). With the most that can be billed, it is
   /// the largest pickup charge, which is what is quoted before booking.
   int pickupChargeCentavos(FareQuote trip, int billedMeters) {
     if (billedMeters <= 0) return 0;
@@ -111,13 +111,9 @@ class FareCalculator {
     final isPooling = rideType == RideType.pooling;
     final appFare = appFareEnabled && !isPooling;
     final discounted = discountClass == DiscountClass.discounted;
-    final premium = appFare
-        ? (passengerCount <= 2
-              ? 1000
-              : passengerCount == 3
-              ? 1500
-              : 2000)
-        : 0;
+    // A flat PHP10 driver supplement for 1-4 passengers, as the server
+    // charges it (20261117100000).
+    final premium = appFare ? 1000 : 0;
     final supplement = discounted ? premium * 4 ~/ 5 : premium;
     final systemFee = appFare ? (discounted ? 400 : 500) : 0;
 

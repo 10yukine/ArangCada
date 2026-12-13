@@ -16,7 +16,8 @@ Future<DateTime?> _showBirthDatePicker(BuildContext context, DateTime today) {
   return showDatePicker(
     context: context,
     // Opens on today, not on an adult birthday, so pressing OK without
-    // choosing a date counts as too young rather than passing the check.
+    // choosing a date never passes the check. The screen treats today as
+    // "no date chosen" rather than as a refusal.
     initialDate: today,
     firstDate: DateTime(today.year - 120),
     lastDate: today,
@@ -63,6 +64,13 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
     final picker = widget.pickBirthDate ?? _showBirthDatePicker;
     final picked = await picker(context, _today);
     if (!mounted || picked == null) return;
+    // Today is where the picker opens, so it means OK was pressed without
+    // choosing; nobody signing up was born today. Ask again instead of
+    // refusing, which would lock this device out until a restart.
+    if (DateUtils.isSameDay(picked, _today)) {
+      setState(() => _error = 'Choose the year you were born, then the day.');
+      return;
+    }
     setState(() {
       _birthDate = DateTime(picked.year, picked.month, picked.day);
       _guardianConsent = false;
@@ -98,7 +106,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
   }
 
   String _formatDate(DateTime date) =>
-      MaterialLocalizations.of(context).formatMediumDate(date);
+      MaterialLocalizations.of(context).formatFullDate(date);
 
   @override
   Widget build(BuildContext context) {

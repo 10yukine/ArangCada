@@ -15,7 +15,7 @@ const int ageOfMajority = 18;
 
 /// The Terms of Service revision the in-app summary describes. Bump this when
 /// the published Terms change, so the summary is reviewed at the same time.
-const String termsOfServiceRevision = 'November 2026';
+const String termsOfServiceRevision = 'December 2026';
 
 enum AgeEligibility { tooYoung, needsGuardianConsent, adult }
 

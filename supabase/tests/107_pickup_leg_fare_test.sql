@@ -1,4 +1,4 @@
--- 20261213090000: a driver from beyond the free distance adds a pickup charge
+-- 20261117100000: a driver from beyond the free distance adds a pickup charge
 -- for the metres past it, at the fare matrix's per-kilometre rate, rounded to
 -- the peso. A driver inside the free distance adds nothing. The driver's
 -- distance is recorded either way.

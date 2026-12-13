@@ -192,12 +192,12 @@ void main() {
     await tester.tap(find.text('Request Ride'));
     await tester.pumpAndSettle();
     expect(rides.calls, 0);
-    expect(booking.fareQuote.partyTotalCentavos, 8500);
+    expect(booking.fareQuote.partyTotalCentavos, 7500);
     expect(
       find.text('Fare updated. Review the total and request again.'),
       findsOneWidget,
     );
-    expect(find.text('₱85.00'), findsOneWidget);
+    expect(find.text('₱75.00'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
