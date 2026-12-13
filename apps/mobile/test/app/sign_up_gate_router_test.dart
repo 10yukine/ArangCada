@@ -61,9 +61,9 @@ void main() {
     await settle();
     expect(path(), '/signup/age');
 
-    container.read(signUpGateProvider.notifier).clearAge(
-      guardianConsent: false,
-    );
+    container
+        .read(signUpGateProvider.notifier)
+        .clearAge(guardianConsent: false);
     router.go('/signup');
     await settle();
     expect(path(), '/signup/terms');

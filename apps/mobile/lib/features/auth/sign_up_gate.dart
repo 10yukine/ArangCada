@@ -73,10 +73,7 @@ class SignUpGate extends Notifier<SignUpGateState> {
   /// wording differs when a guardian is agreeing too.
   void clearAge({required bool guardianConsent}) {
     if (state.ageRefused) return;
-    state = SignUpGateState(
-      ageCleared: true,
-      guardianConsent: guardianConsent,
-    );
+    state = SignUpGateState(ageCleared: true, guardianConsent: guardianConsent);
   }
 
   /// Called when a date of birth fails the check. An earlier pass does not

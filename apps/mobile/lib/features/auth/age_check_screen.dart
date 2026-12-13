@@ -53,9 +53,8 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
     return DateTime(now.year, now.month, now.day);
   }
 
-  AgeEligibility? get _eligibility => _birthDate == null
-      ? null
-      : eligibilityForAge(ageOn(_birthDate!, _today));
+  AgeEligibility? get _eligibility =>
+      _birthDate == null ? null : eligibilityForAge(ageOn(_birthDate!, _today));
 
   Future<void> _pick() async {
     // A refusal on this device stands until the app restarts, so picking

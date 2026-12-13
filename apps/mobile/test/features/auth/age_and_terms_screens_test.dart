@@ -127,19 +127,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Before you sign up'), findsOneWidget);
     expect(container.read(signUpGateProvider).guardianConsent, isTrue);
-    expect(
-      find.textContaining('My parent or guardian and I have read'),
-      findsOneWidget,
+    final guardianAgreement = find.textContaining(
+      'My parent or guardian and I have read',
     );
+    // The agreement sits below the summary, past the first screenful.
+    await tester.scrollUntilVisible(guardianAgreement, 200);
+    expect(guardianAgreement, findsOneWidget);
   });
 
   testWidgets('the Terms must be agreed before the registration form', (
     tester,
   ) async {
     final container = await _pump(tester, initial: '/signup/terms');
-    container.read(signUpGateProvider.notifier).clearAge(
-      guardianConsent: false,
-    );
+    container
+        .read(signUpGateProvider.notifier)
+        .clearAge(guardianConsent: false);
     await tester.pumpAndSettle();
 
     final agree = find.text('Agree and Continue');
