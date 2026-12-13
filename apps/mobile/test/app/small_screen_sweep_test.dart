@@ -10,8 +10,10 @@ import 'package:arangcada/domain/fare/fare_matrix.dart';
 import 'package:arangcada/domain/models/app_notification.dart';
 import 'package:arangcada/domain/models/booking.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
+import 'package:arangcada/features/auth/age_check_screen.dart';
 import 'package:arangcada/features/auth/login_screen.dart';
 import 'package:arangcada/features/auth/sign_up_screen.dart';
+import 'package:arangcada/features/auth/terms_screen.dart';
 import 'package:arangcada/features/auth/verify_phone_screen.dart';
 import 'package:arangcada/features/booking/booking_review_screen.dart';
 import 'package:arangcada/features/booking/ride_options_screen.dart';
@@ -95,6 +97,8 @@ DemoState _state(DemoRole role, {DemoBooking? booking}) {
 void main() {
   final screens = <String, (DemoRole, DemoBooking?, Widget)>{
     'login': (DemoRole.commuter, null, const LoginScreen()),
+    'age check': (DemoRole.commuter, null, const AgeCheckScreen()),
+    'terms': (DemoRole.commuter, null, const TermsScreen()),
     'sign up': (DemoRole.commuter, null, const SignUpScreen()),
     'verify phone': (DemoRole.commuter, null, const VerifyPhoneScreen()),
     'commuter home': (DemoRole.commuter, null, const CommuterHomeScreen()),

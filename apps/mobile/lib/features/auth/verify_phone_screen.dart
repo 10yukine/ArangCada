@@ -252,7 +252,9 @@ class _VerifyPhoneScreenState extends ConsumerState<VerifyPhoneScreen>
     context.go('/complete-mobile-profile');
   }
 
-  /// Abandons a new registration and returns to the sign-up form.
+  /// Abandons a new registration and returns to the sign-up form. After an
+  /// app restart the router sends this to the age check first, because the
+  /// sign-up gate (sign_up_gate.dart) lives in memory only.
   ///
   /// Signing out first is not optional today: this screen is only reachable
   /// once the account exists and is signed in, so without ending the session

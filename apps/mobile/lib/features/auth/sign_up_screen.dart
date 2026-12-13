@@ -13,6 +13,7 @@ import '../../core/widgets/password_requirements.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/models/demo_user.dart';
+import 'sign_up_gate.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -42,9 +43,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   bool _submitting = false;
   bool _obscure = true;
   bool _obscureRepeat = true;
-  bool _agreedToLegal = false;
   final _errors = <String, String>{};
-  // Not tied to one field: the legal checkbox and server replies.
+  // Not tied to one field: server replies.
   String? _error;
 
   @override
@@ -115,14 +115,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
         _errors['repeat'] = 'Passwords do not match';
       }
     });
+    // The Terms were agreed on /signup/terms; the router does not show this
+    // form until they are.
     if (_errors.isNotEmpty) return;
-    if (!_agreedToLegal) {
-      setState(
-        () => _error =
-            'You must agree to the Terms of Service and Privacy Policy.',
-      );
-      return;
-    }
 
     final mobile = normalizePhMobile(_mobile.text);
     if (!mobile.isValid) {
@@ -169,8 +164,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       }
 
       if (!mounted) return;
+      // The account exists now. The verify screen's "cancel" returns here in
+      // this run, so the gate is only reset when the form is left for good.
       final user = result.user;
       if (user != null && !user.needsPhoneVerification) {
+        ref.read(signUpGateProvider.notifier).reset();
         context.go(user.role == DemoRole.driver ? '/driver' : '/home');
       } else {
         context.go('/verify-phone', extra: sendFailure);
@@ -485,27 +483,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     // instead of learning about a typo only after tapping Create Account.
     PasswordRequirements(password: _password, repeat: _repeatPassword),
     const SizedBox(height: AppSpacing.lg),
-    InkWell(
-      onTap: () => setState(() => _agreedToLegal = !_agreedToLegal),
-      borderRadius: BorderRadius.circular(AppRadii.sm),
-      child: Row(
-        children: [
-          Checkbox(
-            value: _agreedToLegal,
-            visualDensity: VisualDensity.compact,
-            onChanged: (value) =>
-                setState(() => _agreedToLegal = value ?? false),
-          ),
-          const SizedBox(width: AppSpacing.xxs),
-          const Expanded(
-            child: AuthLegalNotice(
-              prefixText: 'I agree to the ',
-              textAlign: TextAlign.start,
-              padding: EdgeInsets.zero,
-            ),
-          ),
-        ],
-      ),
+    const AuthLegalNotice(
+      actionVerb: 'creating an account',
+      textAlign: TextAlign.start,
+      padding: EdgeInsets.zero,
     ),
   ];
 

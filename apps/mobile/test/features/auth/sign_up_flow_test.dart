@@ -164,7 +164,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Step 3 of 4'), findsOneWidget);
 
-      // Try submit without legal agreement
+      // The Terms were agreed on the screen before this form, so there is
+      // no second checkbox here.
       final step3Fields = find.byType(TextField);
       // Live checks tick off as the password is typed.
       await tester.enterText(step3Fields.at(0), 'supersecret');
@@ -180,16 +181,7 @@ void main() {
       await tester.enterText(step3Fields.at(1), 'Supersecret123');
       await tester.pump();
       expect(find.byIcon(Icons.check_circle), findsNWidgets(4)); // + match
-      await tester.tap(find.text('Create Account'));
-      await tester.pumpAndSettle();
-      expect(
-        find.text('You must agree to the Terms of Service and Privacy Policy.'),
-        findsOneWidget,
-      );
-
-      // Agree to legal and submit
-      await tester.tap(find.byType(Checkbox));
-      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsNothing);
       await tester.tap(find.text('Create Account'));
       await tester.pump();
 
@@ -240,7 +232,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(0), 'Existing-pass1');
       await tester.enterText(find.byType(TextField).at(1), 'Existing-pass1');
-      await tester.tap(find.byType(Checkbox));
       await tester.tap(find.text('Create Account'));
       await tester.pumpAndSettle();
       expect(find.text('Existing login: admin@example.test'), findsOneWidget);
