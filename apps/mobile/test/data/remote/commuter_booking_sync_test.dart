@@ -65,8 +65,11 @@ void main() {
   Object? photoLinkSeconds;
   Map<String, dynamic>? requestRideBody;
   Map<String, dynamic>? passengerCountBody;
+  // Runs while request_ride is answering, to change things mid-request.
+  void Function()? duringRequestRide;
 
   setUp(() async {
+    duringRequestRide = null;
     appFareEnabled.value = false;
     photoLinkSeconds = null;
     requestRideBody = null;
@@ -104,6 +107,7 @@ void main() {
           };
         } else if (path.endsWith('/rpc/request_ride')) {
           requestRideBody = jsonDecode(request.body) as Map<String, dynamic>;
+          duringRequestRide?.call();
           (status, data) = requestRideAnswer;
         } else if (path.endsWith('/rpc/set_trip_passenger_count')) {
           passengerCountBody = jsonDecode(request.body) as Map<String, dynamic>;
@@ -228,6 +232,22 @@ void main() {
     expect(passengerCountBody, {'p_trip_id': 'trip-1', 'p_passenger_count': 3});
     expect(rides.activeTrip?['passenger_count'], 3);
   });
+
+  test(
+    'the count still reaches the server if the app fare turns on mid-request',
+    () async {
+      final (rides, booking) = await book();
+      booking.passengerCount = 3;
+      duringRequestRide = () => appFareEnabled.value = true;
+      addTearDown(() => appFareEnabled.value = false);
+      await rides.requestRide(booking);
+      expect(requestRideBody!.containsKey('p_passenger_count'), isFalse);
+      expect(passengerCountBody, {
+        'p_trip_id': 'trip-1',
+        'p_passenger_count': 3,
+      });
+    },
+  );
 
   test(
     'party count is sent with the policy and server breakdown replaces preview',

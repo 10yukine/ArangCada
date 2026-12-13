@@ -427,6 +427,9 @@ class SupabaseRideRepository extends ChangeNotifier {
         : destination.name;
     final idempotencyKey = _bookingKeys.putIfAbsent(booking, _uuid.v4);
     final pickupLabel = await _pickupLabelForDriver();
+    // Read the fare setting once: a settings refresh during the request must
+    // not change whether the count still needs sending afterwards.
+    final countSentWithRequest = appFareEnabled.value;
     final dynamic result;
     try {
       result = await _client.rpc(
@@ -439,7 +442,7 @@ class SupabaseRideRepository extends ChangeNotifier {
           'p_pickup_label': pickupLabel,
           'p_destination_label': destinationLabel,
           'p_idempotency_key': idempotencyKey,
-          if (appFareEnabled.value) 'p_passenger_count': booking.passengerCount,
+          if (countSentWithRequest) 'p_passenger_count': booking.passengerCount,
         },
       );
     } on PostgrestException catch (error) {
@@ -467,7 +470,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     // failure here must not fail the booking. With the app fare the count was
     // sent with request_ride itself and priced there, so there is nothing to
     // add.
-    if (booking.passengerCount > 1 && !appFareEnabled.value) {
+    if (booking.passengerCount > 1 && !countSentWithRequest) {
       try {
         trip = _row(
           await _client.rpc(
