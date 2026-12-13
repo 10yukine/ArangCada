@@ -1,44 +1,43 @@
 # Staged app fare v1
 
-Status: merged to main, disabled by default. In December 2026 BPTFO told the
-team that these fares are approved for the pilot test, and that the city may
-return to the fare ordinance when the system is implemented. Turning
-`app_fare_enabled` off goes back to the ordinance fare for every new booking;
-quotes already given keep their snapshot. The release checklist below still
-applies before enabling.
+Status: on in the hosted project for the pilot test (migration
+`20261117100000`, `app_fare_enabled = true`), first released in build 4062.
+In December 2026 BPTFO gave partial approval for a pilot test, and the team
+chose a flat PHP10 driver supplement. The city may return to the fare
+ordinance when the system is implemented. Turning `app_fare_enabled` off goes
+back to the ordinance fare for every new booking; quotes already given keep
+their snapshot.
 
 ## Prices
 
 Keep the published special-trip matrix as the trip component, including its
 literal discounted rows and existing straight-line distance brackets.
 
-| Passengers | Full driver service minimum | Full system fee | Full minimum total |
+| Passengers | Full driver supplement | Full system fee | Full minimum total |
 |---|---:|---:|---:|
-| 1–2 | PHP70 | PHP5 | PHP75 |
-| 3 | PHP75 | PHP5 | PHP80 |
-| 4 | PHP80 | PHP5 | PHP85 |
+| 1–4 | PHP10 | PHP5 | PHP75 |
 
 Driver share = trip component + max(service premium, pickup allowance).
-The premium is PHP10/15/20 for parties of 1–2/3/4. Pickup allowance is PHP8/km
+The premium is a flat PHP10 for parties of 1–4. Pickup allowance is PHP8/km
 after the first 500 m, counted by the metre and rounded half up to a whole peso,
 with a fixed 3 km distance cap (maximum PHP20), even if dispatch later expands.
 The passenger pays the driver share plus the system fee. Supplements do not stack.
 
 Provisional discount handling: preserve the discounted trip matrix; premium
-PHP8/12/16, pickup PHP6.40/km (maximum16), system fee PHP4. Minimum totals are
-PHP60/64/68. Confirm eligibility, mixed parties and discount scope before enabling.
+PHP8, pickup PHP6.40/km (maximum PHP16), system fee PHP4. Minimum total is
+PHP60. Confirm eligibility, mixed parties and discount scope before enabling.
 No body-weight charge, surge or road-distance multiplier is introduced.
 
 ## Implementation
 
 - `app_fare_enabled` is an owner-controlled database setting, default false.
   Mobile previews take it from `get_mobile_settings`. The existing standalone
-  pickup switch also defaultsfalse; the combined policy includes its own capped
+  pickup switch also defaults false; the combined policy includes its own capped
   pickup allowance when enabled.
 - `request_ride` accepts a validated count in the original booking transaction.
   Older calls remain compatible while disabled. When enabled, callers omitting
   the count are rejected rather than quietly charged a policy they did not preview.
-  A retry of a booking the caller already made still returns that trip.
+  That includes a retry of a booking made before the switch was turned on.
 - Trip rows snapshot the count, fare class, policy version, base trip fare,
   combined driver supplement and system fee. Assignment records pickup distance
   and calculated allowance; retries, discount approval or disabling the setting
@@ -69,7 +68,7 @@ The original pickup branch is unchanged.
    migration patches the fully migrated booking function and aborts on changed
    anchors, preserving admin-booking and driver-dispatch safeguards.
 3. Re-run database/mobile checks, choose a new application build number and
-   prepare the rollout. No release build was produced during this implementation.
+   prepare the rollout.
 4. Apply the migration with the switch still off, distribute a compatible client,
    and set `min_mobile_build` to that compatible release before enabling.
 5. Only after approval and collection readiness, an authorized database operator

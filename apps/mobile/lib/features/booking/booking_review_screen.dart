@@ -192,9 +192,8 @@ class _BookingReviewScreenState extends ConsumerState<BookingReviewScreen> {
                 const SizedBox(height: 2),
                 Text(
                   quote.systemFeeCentavos > 0
-                      ? 'Includes the driver supplement and system fee. '
-                            'A farther pickup can add up to ${formatCentavos(pickupCap)}. '
-                            'The pickup and service supplements do not stack.'
+                      ? 'Includes the driver supplement and system fee.'
+                            '${pickupCap > 0 ? ' A farther pickup can add up to ${formatCentavos(pickupCap)}. The pickup and service supplements do not stack.' : ''}'
                       : pickupCap > 0
                       ? 'Trip fare. If your driver is more than '
                             '$pickupFreeDistance away, a pickup charge of up '
@@ -235,7 +234,7 @@ class _BookingReviewScreenState extends ConsumerState<BookingReviewScreen> {
                 ),
                 _ReviewRow(
                   label: 'Passengers',
-                  value: espesyal && quote.systemFeeCentavos == 0
+                  value: espesyal
                       ? '${booking.passengerCount} · same fare'
                       : '${booking.passengerCount}',
                 ),

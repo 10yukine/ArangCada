@@ -24,7 +24,7 @@ begin
   if v_enabled and new.ride_type = 'special' then
     new.base_trip_fare := public.compute_fare(new.distance_m, new.ride_type, new.fare_class_at_booking, new.passenger_count);
     new.app_fare_version := 'app-fare-v1';
-    new.service_supplement := case when new.passenger_count <= 2 then 10 when new.passenger_count = 3 then 15 else 20 end;
+    new.service_supplement := 10;
     new.system_fee := 5;
     -- Provisional discount policy: confirm the scope before enabling.
     if new.fare_class_at_booking = 'discounted' then
@@ -160,25 +160,14 @@ begin
   for item in select * from (values
     ('p_idempotency_key text)', 'p_idempotency_key text, p_passenger_count integer DEFAULT NULL)'),
     ('  if nullif(trim(coalesce(p_idempotency_key, '''')), '''') is null',
-     '  v_count_missing := p_passenger_count is null;
+     '  if p_passenger_count is null and (select app_fare_enabled from public.mobile_settings where id) then
+    raise exception ''Fares changed. Reopen the app and review your fare before booking.'' using errcode = ''22023'';
+  end if;
   p_passenger_count := coalesce(p_passenger_count, 1);
   if p_passenger_count not between 1 and 4 then
     raise exception ''passenger count must be between 1 and 4'' using errcode = ''22023'';
   end if;
   if nullif(trim(coalesce(p_idempotency_key, '''')), '''') is null'),
-    -- An old client's retry of a booking it already made still gets that
-    -- trip back; only a new booking without a count is turned away.
-    ('    return v_trip;
-  end if;
-', '    return v_trip;
-  end if;
-
-  if v_count_missing and (select app_fare_enabled from public.mobile_settings where id) then
-    raise exception ''Fares changed. Reopen the app and review your fare before booking.'' using errcode = ''22023'';
-  end if;
-'),
-    ('  v_rider public.profiles%rowtype;', '  v_rider public.profiles%rowtype;
-  v_count_missing boolean;'),
     ('    distance_m, fare_estimate, idempotency_key, pickup_label,',
      '    passenger_count, distance_m, fare_estimate, idempotency_key, pickup_label,'),
     ('    v_distance,', '    p_passenger_count, v_distance,'),

@@ -14,7 +14,7 @@ ArangCada LGU/TODA admin web console.
 Engineering, Section CpE231B), CPTHS120 Capstone Design 1, adviser Engr. Mark
 Angelo T. Mercado.
 
-**Last updated:** November 2026 · **Effective date:** September 2026 (Academic
+**Last updated:** December 2026 · **Effective date:** September 2026 (Academic
 Pilot)
 
 **Published at:** [arangcada.app/terms](https://arangcada.app/terms)
@@ -35,6 +35,8 @@ Pilot)
   starts at 1 km and widens to 3 km if needed.
 - Fares are computed **by the server**, using straight-line distance and the
   official Calamba City fare ordinance — never a surprise "surge" price.
+  During the pilot test, a driver supplement and a system fee are added to
+  the ordinance fare and shown before you book (see Section 5).
 - If you're a **driver**, you must be verified (license, TODA membership,
   vehicle documents) by an LGU/TODA administrator before you can accept
   rides.
@@ -93,7 +95,8 @@ ArangCada digitizes the manual tricycle "pila" (queue) process. It offers:
   its fare figures remain in the system only as the ordinance's own record
 - A fare estimate and a final fare, both computed using Haversine distance
   against the LGU-approved fare matrix (Calamba City Ordinance No. 743, s.
-  2022). **There is no surge pricing.** Final
+  2022), plus, during the pilot test, the driver supplement and system fee
+  described in Section 5. **There is no surge pricing.** Final
   fare computation always happens server-side; the app only ever previews it.
 - Driver registration, document verification, and dispatch status updates.
 - Real-time ride tracking between a commuter and their assigned driver,
@@ -120,6 +123,15 @@ functions), not by the app alone.
 
 - Fares follow the published LGU ordinance (Calamba City Ordinance No. 743,
   s. 2022). Neither party may negotiate a different fare inside the app.
+- **Pilot test supplement and fee:** during the pilot test, every booking
+  adds a ₱10 driver supplement (₱8 at the discounted rate) and a ₱5 system
+  fee (₱4 discounted) to the ordinance fare, whatever the number of
+  passengers. When the assigned driver starts more than 500 m from your
+  pickup, the supplement may rise to cover the driver's way to you, up to
+  ₱20 (₱16 discounted); the two are never added together. The app shows the
+  total before you book and itemizes it on your receipt. The whole amount is
+  paid in cash to the driver. This supplement and fee may be withdrawn, and
+  fares return to the ordinance alone, when the pilot ends.
 - Payment is **cash only**, handed directly to the tricycle driver at the end
   of the trip. ArangCada does not process, hold, or transfer money and has no
   payment gateway.

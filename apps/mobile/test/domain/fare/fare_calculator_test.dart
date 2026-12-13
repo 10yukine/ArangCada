@@ -181,11 +181,7 @@ void main() {
               : DiscountClass.full,
           appFareEnabled: true,
         );
-        final full = count <= 2
-            ? 7500
-            : count == 3
-            ? 8000
-            : 8500;
+        const full = 7500; // flat PHP10 supplement for 1-4 passengers
         expect(quote.partyTotalCentavos, discounted ? full * .8 : full);
         expect(quote.systemFeeCentavos, discounted ? 400 : 500);
         expect(
@@ -207,8 +203,9 @@ void main() {
         discountClass: DiscountClass.discounted,
         appFareEnabled: true,
       );
-      expect(quote.partyTotalCentavos, 7400); // printed54 + supplement16 + fee4
-      expect(calculator.maximumPickupExtraCentavos(quote, 2500), 0);
+      expect(quote.partyTotalCentavos, 6600); // printed54 + supplement8 + fee4
+      // Pickup allowance 16.00 beyond the 8.00 supplement: 8.00 more, never stacked.
+      expect(calculator.maximumPickupExtraCentavos(quote, 2500), 800);
       final single = calculator.quote(
         distanceMeters: 2000,
         rideType: RideType.special,

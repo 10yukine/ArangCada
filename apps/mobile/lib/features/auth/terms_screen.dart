@@ -39,8 +39,9 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
     (
       Icons.payments_outlined,
       'The server sets your fare from the Calamba City fare ordinance, using '
-          'straight-line distance. There is no surge pricing. Rides are paid '
-          'in cash.',
+          'straight-line distance. During the pilot test it adds a driver '
+          'supplement and a system fee, shown before you book. There is no '
+          'surge pricing. Rides are paid in cash.',
     ),
     (
       Icons.sos_outlined,

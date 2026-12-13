@@ -18,7 +18,7 @@ final serviceChoices = ValueNotifier<({String routing, String search})>((
 ));
 
 /// The fare includes the driver's way to the pickup beyond a free distance
-/// (20261213090000). [pickupFreeMeters] is that distance, which costs
+/// (20261117100000). [pickupFreeMeters] is that distance, which costs
 /// nothing; [pickupChargeMaxMeters] is the most that can be billed beyond it,
 /// which bounds the pickup charge quoted before booking. Both 0 when the
 /// charge is off.

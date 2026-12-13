@@ -259,9 +259,9 @@ void main() {
         {
           'id': 'trip-1',
           'status': 'searching_driver',
-          'fare_estimate': 85,
+          'fare_estimate': 75,
           'base_trip_fare': 60,
-          'service_supplement': 20,
+          'service_supplement': 10,
           'system_fee': 5,
           'passenger_count': 4,
           'app_fare_version': 'app-fare-v1',
@@ -276,16 +276,16 @@ void main() {
         isNull,
         reason: 'the count already went with request_ride',
       );
-      expect(booking.fareQuote.partyTotalCentavos, 8500);
+      expect(booking.fareQuote.partyTotalCentavos, 7500);
       expect(booking.fareQuote.unitFareCentavos, 6000);
       expect(booking.fareQuote.systemFeeCentavos, 500);
-      expect(booking.fareQuote.driverReceiptsCentavos, 8000);
+      expect(booking.fareQuote.driverReceiptsCentavos, 7000);
       expect(booking.fareQuote.passengerCount, 4);
     },
   );
 
   // A driver from beyond the free distance: the server adds the pickup charge
-  // to the fare and says how far the driver was (20261213090000). The rider's
+  // to the fare and says how far the driver was (20261117100000). The rider's
   // screens show what the server said, not an amount worked out on the phone.
   test('the pickup charge and the driver distance are the server’s', () async {
     requestRideAnswer = (
