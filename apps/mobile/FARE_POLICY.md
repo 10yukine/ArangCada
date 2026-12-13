@@ -38,6 +38,7 @@ No body-weight charge, surge or road-distance multiplier is introduced.
 - `request_ride` accepts a validated count in the original booking transaction.
   Older calls remain compatible while disabled. When enabled, callers omitting
   the count are rejected rather than quietly charged a policy they did not preview.
+  A retry of a booking the caller already made still returns that trip.
 - Trip rows snapshot the count, fare class, policy version, base trip fare,
   combined driver supplement and system fee. Assignment records pickup distance
   and calculated allowance; retries, discount approval or disabling the setting
@@ -47,6 +48,10 @@ No body-weight charge, surge or road-distance multiplier is introduced.
   additional pickup amount is bounded above the already included premium.
   Driver offers distinguish cash to collect from driver share. Earnings and
   driver history exclude the retained system fee, before operating costs.
+- The pickup allowance is worked out from the position the driver's phone
+  reports at assignment, so a driver could inflate it by reporting a far-off
+  spot. The allowance is capped (`pickup_charge_max_m`), which bounds the
+  most a passenger can be overcharged this way.
 - The published ordinance reference table is retained as the source record.
   The new supplements are described separately rather than attributed to it.
 

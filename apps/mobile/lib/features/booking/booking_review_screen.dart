@@ -46,7 +46,10 @@ class _BookingReviewScreenState extends ConsumerState<BookingReviewScreen> {
     DemoBooking booking,
   ) async {
     final liveRides = ref.read(liveRideRepositoryProvider);
-    if ((booking.fareQuote.systemFeeCentavos > 0) != appFareEnabled.value) {
+    // Only a special ride carries the app fare's system fee, so a pooled
+    // quote never needs a fresh one when the policy changes.
+    if (booking.rideType == RideType.special &&
+        (booking.fareQuote.systemFeeCentavos > 0) != appFareEnabled.value) {
       booking.fareQuote = ref
           .read(fareRepositoryProvider)
           .quote(

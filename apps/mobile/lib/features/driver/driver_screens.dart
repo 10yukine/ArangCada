@@ -762,23 +762,28 @@ class _IncomingRequestCard extends ConsumerWidget {
         ? state.passengerCount
         : (trip?['passenger_count'] as num?)?.toInt() ?? 1;
     // A local walkthrough has no server fare; it quotes the matrix itself.
+    final localQuote = liveRides == null && tripMeters != null
+        ? ref
+              .read(fareRepositoryProvider)
+              .quote(
+                distanceMeters: tripMeters,
+                rideType: RideType.special,
+                passengerCount: passengers.clamp(1, 4),
+                discountClass: DiscountClass.full,
+              )
+        : null;
     final fare = liveRides == null
-        ? (tripMeters == null
-              ? null
-              : ref
-                        .read(fareRepositoryProvider)
-                        .quote(
-                          distanceMeters: tripMeters,
-                          rideType: RideType.special,
-                          passengerCount: passengers.clamp(1, 4),
-                          discountClass: DiscountClass.full,
-                        )
-                        .partyTotalCentavos /
-                    100)
+        ? (localQuote == null ? null : localQuote.partyTotalCentavos / 100)
         : trip?['fare_estimate'] as num?;
-    final systemFee = (trip?['system_fee'] as num?) ?? 0;
-    // What the fare includes for this driver's way to the pickup, if anything.
-    final pickupCharge = (((trip?['pickup_fare'] as num?) ?? 0) * 100).round();
+    final systemFee = liveRides == null
+        ? (localQuote?.systemFeeCentavos ?? 0) / 100
+        : (trip?['system_fee'] as num?) ?? 0;
+    // What the ordinance fare includes for this driver's way to the pickup.
+    // Under the app fare the pickup allowance is folded into the split shown
+    // below, so the raw ordinance charge would mislead.
+    final pickupCharge = systemFee > 0
+        ? 0
+        : (((trip?['pickup_fare'] as num?) ?? 0) * 100).round();
     // The server gives a driver at most 30 s to answer an offer.
     const window = 30;
     final urgent = secondsRemaining <= 10;
@@ -857,7 +862,7 @@ class _IncomingRequestCard extends ConsumerWidget {
           ),
           if (systemFee > 0 && fare != null)
             Text(
-              'Your fare share · collect ${formatCentavos((fare * 100).round())} cash, including ${formatCentavos((systemFee * 100).round())} system fee. ${trip?['passenger_count'] ?? 1} passengers.',
+              'Your fare share · collect ${formatCentavos((fare * 100).round())} cash, including ${formatCentavos((systemFee * 100).round())} system fee.',
               style: AppTypography.caption,
             ),
           const SizedBox(height: AppSpacing.md),

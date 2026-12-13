@@ -52,6 +52,8 @@ select throws_ok($$ select public.request_ride(14.185,121.0724,14.185,121.074,'P
   '22023', 'passenger count must be between 1 and 4', 'server rejects zero passengers');
 select is((public.request_ride(14.185,121.0724,14.185,121.074,'P','D','app-four',1)).passenger_count, 4,
   'idempotent retry retains the original passenger count and quote');
+select is((public.request_ride(14.185,121.0724,14.185,121.074,'P','D','app-four')).passenger_count, 4,
+  'an old client retrying a booking it already made gets that trip back');
 select throws_ok($$ update public.mobile_settings set app_fare_enabled=false $$, '42501', null, 'client cannot switch tariff');
 select throws_ok($$ select public.set_trip_passenger_count((select id from public.trips where idempotency_key='app-four'), 1) $$, '22023', 'cancel and book again to change the quoted passenger count', 'a quoted passenger tier cannot be changed without rebooking');
 reset role;
