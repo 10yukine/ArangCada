@@ -776,6 +776,9 @@ class _IncomingRequestCard extends ConsumerWidget {
                         .partyTotalCentavos /
                     100)
         : trip?['fare_estimate'] as num?;
+    final systemFee = (trip?['system_fee'] as num?) ?? 0;
+    // What the fare includes for this driver's way to the pickup, if anything.
+    final pickupCharge = (((trip?['pickup_fare'] as num?) ?? 0) * 100).round();
     // The server gives a driver at most 30 s to answer an offer.
     const window = 30;
     final urgent = secondsRemaining <= 10;
@@ -829,9 +832,12 @@ class _IncomingRequestCard extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      passengers > 1
-                          ? 'Espesyal na Byahe · cash · $passengers passengers'
-                          : 'Espesyal na Byahe · cash',
+                      [
+                        'Espesyal na Byahe · cash',
+                        if (passengers > 1) '$passengers passengers',
+                        if (pickupCharge > 0)
+                          'includes ${formatCentavos(pickupCharge)} pickup charge',
+                      ].join(' · '),
                       style: AppTypography.caption,
                     ),
                   ],
@@ -840,7 +846,7 @@ class _IncomingRequestCard extends ConsumerWidget {
               Text(
                 fare == null
                     ? 'Fare unavailable'
-                    : formatCentavos((fare * 100).round()),
+                    : formatCentavos(((fare - systemFee) * 100).round()),
                 style: fare == null
                     ? AppTypography.caption
                     : AppTypography.displaySm.copyWith(
@@ -849,6 +855,11 @@ class _IncomingRequestCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (systemFee > 0 && fare != null)
+            Text(
+              'Your fare share · collect ${formatCentavos((fare * 100).round())} cash, including ${formatCentavos((systemFee * 100).round())} system fee. ${trip?['passenger_count'] ?? 1} passengers.',
+              style: AppTypography.caption,
+            ),
           const SizedBox(height: AppSpacing.md),
           ArangRouteStop(
             destination: false,
