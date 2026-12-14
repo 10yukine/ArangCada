@@ -1,5 +1,6 @@
 package ph.calamba.arangcada
 
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +35,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Lock regular phones (< 600dp smallest width) to portrait while
+        // allowing tablets (>= 600dp) to rotate freely.
+        if (resources.configuration.smallestScreenWidthDp < 600) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         applyEdgeToEdge()
         window.decorView.setOnApplyWindowInsetsListener { _, insets ->
             applyEdgeToEdge()
