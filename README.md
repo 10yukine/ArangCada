@@ -1,21 +1,37 @@
-# ArangCada
+<p align="center">
+  <img src="apps/mobile/assets/branding/arangcada_app_icon_organic.svg" width="112" height="112" alt="ArangCada app icon">
+</p>
 
-**Tricycle booking and dispatch for Calamba City, Philippines.**
+<h1 align="center">ArangCada</h1>
 
-ArangCada connects commuters, tricycle drivers, and local transport administrators
-in one booking workflow—from choosing a pickup point to completing a trip.
-It is an Android-first academic capstone developed at National University Laguna,
-with a web administration console and a browser-based ride-tracking page.
+<p align="center">
+  <strong>Tricycle booking and dispatch for Calamba City, Philippines.</strong><br>
+  Check the fare, request a ride and share your trip with someone you trust.
+</p>
 
-> **Beta / internal testing.** This is a self-funded project intended for donation
-> to Calamba City. It is not presented as a City Hall-sponsored or production-ready service.
+<p align="center">
+  <img alt="built with Flutter" src="https://img.shields.io/badge/built_with-Flutter-1262D0?logo=flutter&amp;logoColor=white">
+  <img alt="app Dart" src="https://img.shields.io/badge/app-Dart-0175C2?logo=dart&amp;logoColor=white">
+  <img alt="functions TypeScript" src="https://img.shields.io/badge/functions-TypeScript-3178C6?logo=typescript&amp;logoColor=white">
+  <img alt="web JavaScript" src="https://img.shields.io/badge/web-JavaScript-F7DF1E?logo=javascript&amp;logoColor=white">
+  <img alt="database SQL" src="https://img.shields.io/badge/database-SQL-4169E1?logo=postgresql&amp;logoColor=white">
+</p>
 
-## Download
+<p align="center">
+  <a href="https://arangcada.app/download">Android builds</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="https://github.com/10yukine/ArangCada/releases">Releases</a>
+</p>
 
-Android test builds are published under [Releases](https://github.com/10yukine/ArangCada/releases)
-and on the [project website](https://arangcada.app/download).
+ArangCada connects commuters, tricycle drivers and local transport administrators
+from the first ride request to drop-off. It began as a self-funded capstone at
+National University Laguna and is intended for donation to Calamba City.
 
-## What it does
+> **Internal testing only.** ArangCada is an independent project without City Hall sponsorship.
+
+## Features
 
 | For | Capabilities |
 | --- | --- |
@@ -24,37 +40,83 @@ and on the [project website](https://arangcada.app/download).
 | Administrators | Driver verification, transport-area management, dispatch oversight, trip records and safety-report review |
 | Shared-link viewers | Browser-based tracking for a shared ride, without installing the mobile app |
 
-The booking flow focuses on **Espesyal (special) trips for 1–4 passengers** in
-Calamba. Fare calculation follows the project's documented local fare matrix;
-road-routing results support the map and arrival estimates.
+### Sample fare
 
-**Payments:** cash only. Digital payments are not part of the beta, and no
-payment provider is connected.
+Two passengers request an **Espesyal** (private) trip. For a distance of
+**2.4 km**, the [fare calculator](apps/mobile/lib/domain/fare/fare_calculator.dart)
+rounds up to the 3 km row of the [Calamba fare matrix](apps/mobile/lib/domain/fare/fare_matrix.dart).
+At the full rate, the fare is **₱68 for both passengers together** before
+any app or pickup charges.
 
-## How it is built
+Bookings currently support **1–4 passengers** and **cash only**. Digital
+payments are disabled. Safety reports go to transport administrators and
+do not contact emergency services.
 
-- **Mobile:** Flutter and Dart, Riverpod, go_router.
-- **Admin:** Flutter Web, Riverpod, go_router.
-- **Backend:** Supabase Auth, PostgreSQL/PostGIS, Row Level Security, Realtime,
-  Storage and Edge Functions.
-- **Maps:** MapLibre, MapTiler and OpenStreetMap; openrouteservice for routing,
-  with an optional Google Routes integration.
-- **Notifications:** Firebase Cloud Messaging.
-- **Tracking and public pages:** HTML, CSS and JavaScript.
+## Built with
 
-Connected features require configured services and network access. Local demo
-flows use simulated data and do not demonstrate a live backend connection.
-
-## Repository guide
-
-| Path | Contents |
+| Component | Technologies |
 | --- | --- |
-| [`apps/mobile`](apps/mobile) | Commuter and driver app, including its tests and setup guide |
-| [`apps/admin_web`](apps/admin_web) | Administration console |
-| [`apps/track_web`](apps/track_web) | Shared ride-tracking page and Node tests |
-| [`apps/web`](apps/web) | Public information and legal pages |
-| [`supabase`](supabase) | Database migrations, Edge Functions and database tests |
-| [`scripts`](scripts) | Setup and verification utilities |
+| [Android app](apps/mobile) and [admin console](apps/admin_web) | Flutter, Dart, Riverpod and go_router |
+| [Backend](supabase) | Supabase Auth, PostgreSQL with PostGIS and row-level security, Realtime, Storage and TypeScript Edge Functions |
+| Maps and routing | MapLibre, MapTiler, OpenStreetMap and openrouteservice, with optional Google Maps and Routes support |
+| Push notifications | Firebase Cloud Messaging |
+| [Ride tracking](apps/track_web) and [public pages](apps/web) | HTML, CSS and JavaScript |
+
+## Getting started
+
+Clone the repository with Git.
+
+```sh
+git clone https://github.com/10yukine/ArangCada.git
+cd ArangCada
+```
+
+Start each example below from the repository root.
+
+### Check ride tracking without credentials
+
+With Node.js 24 and npm installed, run the tracking tests. They cover how
+the page refreshes and displays a shared trip. No package install is needed.
+
+```sh
+cd apps/track_web
+npm test
+```
+
+See the [tracking guide](apps/track_web/README.md) to serve the page locally.
+
+### Run the Android app
+
+1. Install Flutter with Dart 3.12.2 or a compatible 3.x release and the Android
+   SDK. Connect a device or start an emulator, then run `flutter doctor`.
+2. Follow the [mobile handover guide](apps/mobile/HANDOVER.md) to configure
+   your own Supabase project, maps, routing, sign-in and Firebase services.
+   Place your Firebase configuration in `apps/mobile/android/app/google-services.json`.
+3. Copy [the mobile template](apps/mobile/env.json.example) to
+   `apps/mobile/env.json` and fill in the client values. Then run the app.
+
+```sh
+cd apps/mobile
+flutter pub get
+flutter run --dart-define-from-file=env.json
+```
+
+To test dispatch, sign in as an approved driver on one device and go online.
+On a second device, sign in as a commuter, choose a pickup in the driver's
+service area, select a destination and confirm the request. Accept the offer
+on the driver device and check that both devices show the trip updates.
+
+### Run the admin console
+
+Use Flutter with Chrome. Copy [the admin template](apps/admin_web/env.json.example)
+to `apps/admin_web/env.json` and enter your project's public client values.
+Sign in with an account that has an administrator profile in that project.
+
+```sh
+cd apps/admin_web
+flutter pub get
+flutter run -d chrome --web-port 58080 --dart-define-from-file=env.json
+```
 
 ## Configuration and handover
 
@@ -69,15 +131,16 @@ be extracted from a built app; handover builds must use recipient-owned configur
 - [Mobile handover and acceptance checklist](apps/mobile/HANDOVER.md)
 - [Security boundaries](SECURITY.md)
 - [System architecture](ARCHITECTURE.md)
-- [Fare calculation](apps/mobile/lib/domain/fare/fare_calculator.dart)
+- [Setup and verification scripts](scripts)
 
-## AI assistance disclosure
+## My contribution
 
-ArangCada's concept, visual direction and final design decisions were led by its
-developer. AI assistants were used as development tools to help generate and
-refine code, troubleshoot issues, review implementations, and prepare tests and
-documentation. The developer directed the work and remains responsible for the
-selection, integration and validation of the final project.
+I developed the concept for ArangCada and led the visual design. I made the
+final decisions about how the app looks and works, integrated the code and
+verified the implementation.
+
+I used AI assistants to help write and refine code, troubleshoot issues,
+review changes and prepare tests and documentation.
 
 ## Acknowledgments
 
@@ -86,8 +149,10 @@ component manifests. Map data is provided by OpenStreetMap contributors, with
 map and routing services supplied by the configured providers. Third-party
 licenses and required attribution remain applicable.
 
-## Name and logo
+## License and branding
+
+This repository does not include a general source code license.
 
 The ArangCada logo is © 2026 Joshua Gabriel C. Adia. All rights reserved.
-No licence is granted to use the logo or the ArangCada name outside this
+No license is granted to use the logo or the ArangCada name outside this
 project, including in forks or copies of this repository.
