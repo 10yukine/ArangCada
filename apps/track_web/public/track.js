@@ -52,15 +52,21 @@ let inFlight = false;
 let mapLibrary = null;
 let lastRows = null;
 
-const token = parseToken(window.location.pathname, window.location.search);
+const { pathname, search, hash } = window.location;
+const token = parseToken(pathname, search, hash);
+// A second link opened in this tab can be a same-document navigation.
+// Never keep polling the previous ride under the new address.
+window.addEventListener('hashchange', () => window.location.reload());
 
 /**
- * Calls the one function anon is allowed to execute. Everything else in the
- * schema denies anon outright, so there is no other endpoint to get wrong.
+ * Only the tracking RPC receives the token, in its POST body.
  */
 async function fetchTrip() {
   const response = await fetch(`${cfg.supabaseUrl}/rest/v1/rpc/ride_share_view`, {
     method: 'POST',
+    cache: 'no-store',
+    credentials: 'omit',
+    redirect: 'error',
     headers: {
       'Content-Type': 'application/json',
       apikey: cfg.supabaseAnonKey,
@@ -76,6 +82,13 @@ async function fetchTrip() {
 
 function renderExpired() {
   stopPolling();
+  lastRows = null;
+  if (map) map.remove();
+  map = null;
+  driverMarker = null;
+  for (const id of ['driver-name', 'body-number', 'toda-name', 'position-age', 'status-text']) {
+    el(id).textContent = '';
+  }
   hide('state-loading');
   hide('state-active');
   hide('state-landing');
@@ -113,7 +126,7 @@ function renderActive(vm) {
   renderAge(vm);
 
   loadMapLibrary()
-    .then(() => updateMap(vm))
+    .then(() => { if (!stopped) updateMap(vm); })
     // A blocked map CDN must not discard usable trip details.
     .catch(() => console.error('track_web: map unavailable'));
   hasRenderedOnce = true;

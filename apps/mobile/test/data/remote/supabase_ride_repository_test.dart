@@ -6,6 +6,42 @@ import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'only accepted active matches subscribe to location and avatar data',
+    () {
+      for (final state in [
+        null,
+        'requested',
+        'searching_driver',
+        'driver_assigned',
+        'completed',
+        'cancelled_by_driver',
+        'cancelled_by_rider',
+        'no_driver_available',
+        'unknown',
+      ]) {
+        expect(
+          SupabaseRideRepository.sharesLiveDetails(state),
+          isFalse,
+          reason: state,
+        );
+      }
+      for (final state in [
+        'accepted',
+        'driver_en_route',
+        'arrived',
+        'in_progress',
+        'emergency_reported',
+      ]) {
+        expect(
+          SupabaseRideRepository.sharesLiveDetails(state),
+          isTrue,
+          reason: state,
+        );
+      }
+    },
+  );
+
   test('location age uses receipt time and preserves it on a replay', () {
     var now = DateTime.utc(2030, 1, 1);
     final state = DemoState(now: () => now);

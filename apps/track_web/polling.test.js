@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import * as render from './public/render.js';
 
-function boot(fetch) {
+function boot(fetch, location = {pathname: '/t/test', search: ''}) {
   const elements = new Map();
   const listeners = {};
   const timers = new Map();
@@ -25,13 +25,33 @@ function boot(fetch) {
     .replace(/import \{[\s\S]*?\} from '.\/render.js';/, '');
   runInNewContext(source, {
     ...render, document, console, fetch, AbortSignal,
-    window: {ARANGCADA_CONFIG: {supabaseUrl: 'https://example.test', supabaseAnonKey: 'synthetic'}, location: {pathname: '/t/test', search: ''}},
+    window: {ARANGCADA_CONFIG: {supabaseUrl: 'https://example.test', supabaseAnonKey: 'synthetic'}, location,
+      addEventListener: (name, fn) => { listeners[name] = fn; }},
     setTimeout: (fn) => { timers.set(++timerId, fn); return timerId; },
     clearTimeout: id => timers.delete(id),
   });
   return {document, elements, listeners, timers};
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('a fragment token goes only to the tracking RPC body and expiry clears the page', async () => {
+  const requests = [];
+  const state = boot(async (url, options) => {
+    requests.push({url, options});
+    return {ok: true, json: async () => []};
+  }, {pathname: '/', search: '', hash: '#t=family_link'});
+  state.document.getElementById('driver-name').textContent = 'Prior driver';
+  await flush();
+  assert.equal(requests.length, 1);
+  const {url, options} = requests[0];
+  assert.equal(url, 'https://example.test/rest/v1/rpc/ride_share_view');
+  assert.deepEqual(JSON.parse(options.body), {p_token: 'family_link'});
+  assert.equal(options.redirect, 'error');
+  assert.equal(options.cache, 'no-store');
+  assert.equal(options.credentials, 'omit');
+  assert.equal(state.elements.get('driver-name').textContent, '');
+  assert.equal(state.timers.size, 0);
+});
 
 test('visibility changes cannot overlap an outstanding poll', async () => {
   let finish;

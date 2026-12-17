@@ -93,6 +93,48 @@ an invitation token rather than a signed-in user's JWT. Review each handler with
 [`supabase/config.toml`](supabase/config.toml); do not enable or disable gateway
 JWT checks indiscriminately. A valid JWT alone does not establish admin authority.
 
+### Modified clients and ride abuse
+
+Assume anyone can replace the client or call the API directly. The database
+checks the signed-in account against the trip, chooses the driver, computes the
+fare and locks the passenger count on acceptance. The phone can assert which
+fare policy it reviewed. It cannot select that policy. Driver and rider
+eligibility are checked again before starting a ride. An underway trip can
+still finish if eligibility changes.
+
+The initial limits are per account. Review them against legitimate pilot use.
+
+| Operation | Rolling limit | How retries work |
+| --- | --- | --- |
+| New bookings | 6 per minute and 20 per 10 minutes per rider | Reusing the same booking key returns the original trip. Cancellation does not refund a slot. |
+| Text and voice sends combined | 30 per minute per sender on a trip | Replaying a confirmed voice message does not use another slot. |
+| New tracking links | 6 per minute per trip | Reopening an active link keeps the original expiry. Revocation is always available to its owner. |
+
+These limits cover successful writes. They do not limit attempts at the
+network edge or uploads that never become messages. They do not apply to SOS.
+GPS freshness is based on a driver report. Neither its timestamp nor the
+reported accuracy proves the device's physical position.
+
+### Release order for the ride protections
+
+1. Apply the [ride access migration](supabase/migrations/20261217123407_harden_ride_access_and_abuse_limits.sql)
+   and [tracking migration](supabase/migrations/20261217123701_protect_ride_tracking_and_profile_photos.sql)
+   in order after the staged fare migration. Verify the RPC grants and current
+   schema in staging. These migrations do not turn on the proposed fare.
+2. Deploy the [tracking page](apps/track_web/README.md) before the new mobile
+   client. Verify both legacy and fragment links with a synthetic trip.
+3. Release the compatible client and privacy notice together. Test booking,
+   acceptance, chat, trip completion, link revocation and account switching
+   on two devices. Older phones can still book but may submit their passenger
+   count too late if a driver accepts before the second request arrives.
+
+Firebase Messaging transports notifications. It does not verify the origin of
+Supabase requests. Before adding app attestation, test the actual distribution
+channel against [Play Integrity settings](https://firebase.google.com/docs/app-check/android/play-integrity-provider)
+and plan [server verification](https://firebase.google.com/docs/app-check/custom-resource-backend)
+for every protected path, including direct database RPCs. Client-only checks
+and static headers can be removed or copied.
+
 ## Documents, locations and shared links
 
 - Keep verification documents and other private uploads in private Storage.

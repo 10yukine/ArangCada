@@ -37,6 +37,7 @@ update public.trips set status='completed',completed_at=now() where id='00000000
 set local role authenticated;
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000009801';
 select is((select count(*) from storage.objects where bucket_id='trip-voice-notes'),1::bigint,'retained completed ride can listen');
+select is((select count(*) from public.trip_messages),1::bigint,'retained chat metadata stays readable');
 select throws_ok($$insert into storage.objects(bucket_id,name) values('trip-voice-notes','00000000-0000-0000-0000-000000009811/00000000-0000-0000-0000-000000009801/00000000-0000-0000-0000-000000009822.m4a')$$,'42501',null,'completed ride cannot upload');
 select throws_ok($$select public.send_trip_voice_message('00000000-0000-0000-0000-000000009811','00000000-0000-0000-0000-000000009822',1000)$$,'22023',null,'completed ride cannot send new notes');
 select lives_ok($$select public.send_trip_voice_message('00000000-0000-0000-0000-000000009811','00000000-0000-0000-0000-000000009821',1000)$$,'lost acknowledgement can be recovered after completion');
@@ -44,10 +45,16 @@ reset role;
 update public.trips set completed_at=now()-interval '31 days' where id='00000000-0000-0000-0000-000000009811';
 set local role authenticated;
 select is((select count(*) from storage.objects where bucket_id='trip-voice-notes'),0::bigint,'expired notes cannot be signed or downloaded');
+select is((select count(*) from public.trip_messages),0::bigint,'expired metadata cannot be read directly');
+select throws_ok($$select public.report_trip_chat('00000000-0000-0000-0000-000000009811','review',true)$$,
+  '42501',null,'reporting cannot recover an expired transcript');
 select throws_ok($$select public.send_trip_voice_message('00000000-0000-0000-0000-000000009811','00000000-0000-0000-0000-000000009821',1000)$$,'22023',null,'replay cannot recover expired metadata');
 reset role;
 update public.trips set status='cancelled_by_rider',completed_at=null where id='00000000-0000-0000-0000-000000009811';
 set local role authenticated;
 select is((select count(*) from storage.objects where bucket_id='trip-voice-notes'),0::bigint,'cancelled notes cannot be signed');
+select is((select count(*) from public.trip_messages),0::bigint,'a null completion time does not expose cancelled chat');
+select throws_ok($$select public.report_trip_chat('00000000-0000-0000-0000-000000009811','review',true)$$,
+  '42501',null,'cancelled messages cannot be recovered through the report RPC');
 select * from finish();
 rollback;

@@ -26,7 +26,7 @@ import {
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
-// A representative row, shaped exactly as ride_share_view() returns it.
+// Include the old endpoint fields to verify even older servers render safely.
 const ROW = {
   status: 'in_progress',
   pickup_label: 'SM Calamba',
@@ -49,6 +49,14 @@ const NOW = Date.parse('2026-08-31T10:00:05.000Z');
 // ---------------------------------------------------------------------------
 // Token parsing
 // ---------------------------------------------------------------------------
+
+test('accepts fragment links and rejects ambiguous or oversized tokens', () => {
+  assert.equal(parseToken('/', '', '#t=abcdef_123-x'), 'abcdef_123-x');
+  assert.equal(parseToken('/t/first', '', '#t=second'), null);
+  assert.equal(parseToken('/', '?t=first', '#t=second'), null);
+  assert.equal(parseToken('/', '', '#t=one&t=two'), null);
+  assert.equal(parseToken('/', '', '#t=' + 'a'.repeat(129)), null);
+});
 
 test('reads the token from the /t/<token> path', () => {
   assert.equal(parseToken('/t/abc123DEF', ''), 'abc123DEF');

@@ -93,7 +93,7 @@ select results_eq(
   $$values (48::numeric,8::numeric,4::numeric,60::numeric)$$,
   'discounted minimum uses approved class, discounted premium and system fee');
 select is((select fare_estimate from public.trips where idempotency_key='app-one'),75::numeric,'older quote is unchanged');
-select ok(not has_function_privilege('anon', 'public.request_ride(double precision,double precision,double precision,double precision,text,text,text,integer)', 'EXECUTE'), 'anonymous caller cannot request rides');
+select ok(not has_function_privilege('anon', 'public.request_ride(double precision,double precision,double precision,double precision,text,text,text,integer,boolean)', 'EXECUTE'), 'anonymous caller cannot request rides');
 select ok(not has_function_privilege('authenticated', 'public.trips_snapshot_app_fare()', 'EXECUTE'), 'snapshot trigger is internal');
 
 -- A larger future search radius must not expand the agreed pickup ceiling.

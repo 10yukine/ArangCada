@@ -35,6 +35,10 @@ No body-weight charge, surge or road-distance multiplier is introduced.
   pickup switch also defaults false; the combined policy includes its own capped
   pickup allowance when enabled.
 - `request_ride` accepts a validated count in the original booking transaction.
+  Current phones also send `p_expected_app_fare` from the reviewed quote.
+  A mismatch with the server setting requires a fresh review. This value
+  cannot select a tariff. Apply the ride hardening migration before updating
+  phones. Once a driver accepts, the party size is fixed for both policies.
   Older calls remain compatible while disabled. When enabled, callers omitting
   the count are rejected rather than quietly charged a policy they did not preview.
   That includes a retry of a booking made before the switch was turned on.

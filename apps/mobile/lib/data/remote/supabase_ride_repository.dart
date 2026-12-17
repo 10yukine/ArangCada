@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
-import '../../app/mobile_settings.dart';
 
 import '../../core/geo/haversine.dart';
 import '../../demo/demo_data.dart';
@@ -39,6 +38,15 @@ class SupabaseRideRepository extends ChangeNotifier {
   /// How close the driver's GPS must be to mark arrival at the pickup point
   /// or complete at the drop-off point (the server enforces the same).
   static const tripStepRadiusMeters = 100.0;
+
+  static bool sharesLiveDetails(String? status) => switch (status) {
+    'accepted' ||
+    'driver_en_route' ||
+    'arrived' ||
+    'in_progress' ||
+    'emergency_reported' => true,
+    _ => false,
+  };
 
   /// Shown when a trip is closed but [finishDriverTrip] could not put the
   /// driver back online (no GPS fix, no connection, approval withdrawn).
@@ -174,13 +182,22 @@ class SupabaseRideRepository extends ChangeNotifier {
     } else {
       _trips = [..._trips]..[existingIndex] = Map.unmodifiable(trip);
     }
-    final oldDriverId = _activeTrip?['driver_id'] as String?;
+    final status = trip['status'] as String;
+    final matched = sharesLiveDetails(status);
+    final wasMatched = sharesLiveDetails(_activeTrip?['status'] as String?);
+    final sameMatch =
+        wasMatched &&
+        _activeTrip?['id'] == tripId &&
+        _activeTrip?['driver_id'] == trip['driver_id'];
     _activeTrip = Map.unmodifiable(trip);
     _state.liveTripId = trip['id'] as String;
     _state.liveDriverName = trip['driver_display_name'] as String?;
     _state.liveCommuterName = trip['rider_display_name'] as String?;
     _state.liveTodaName = trip['toda_name'] as String?;
-    if (_counterpartAvatarTripId != tripId) {
+    if (!matched) {
+      _counterpartAvatarTripId = null;
+      _state.liveCounterpartAvatarUrl = null;
+    } else if (!sameMatch) {
       _counterpartAvatarTripId = tripId;
       _state.liveCounterpartAvatarUrl = null;
       unawaited(_loadCounterpartAvatar(tripId));
@@ -212,7 +229,6 @@ class SupabaseRideRepository extends ChangeNotifier {
       );
     }
 
-    final status = trip['status'] as String;
     if (_isDriver) {
       final next = driverStatusFor(status);
       if (next != null) _state.driverTrip.status = next;
@@ -238,7 +254,12 @@ class SupabaseRideRepository extends ChangeNotifier {
         booking.receiptReference = 'TRIP-${trip['id']}';
       }
       final driverId = trip['driver_id'] as String?;
-      if (driverId != null && driverId != oldDriverId) {
+      if (!matched || !sameMatch) {
+        unawaited(_locationSubscription?.cancel());
+        _locationSubscription = null;
+        _state.clearLiveDriverLocation();
+      }
+      if (matched && !sameMatch && driverId != null) {
         _subscribeToAvailability(driverId);
       }
     }
@@ -369,7 +390,7 @@ class SupabaseRideRepository extends ChangeNotifier {
                 longitude: longitude.toDouble(),
               ),
               driverId: driverId,
-              updatedAt: row['updated_at'] as String?,
+              updatedAt: (row['last_seen_at'] ?? row['updated_at']) as String?,
             );
           }
           if (_isDriver &&
@@ -426,10 +447,11 @@ class SupabaseRideRepository extends ChangeNotifier {
         ? destination.riderLabel('Destination')
         : destination.name;
     final idempotencyKey = _bookingKeys.putIfAbsent(booking, _uuid.v4);
+    // Snapshot what the rider reviewed before any async lookups. The server
+    // rejects a changed policy and prices the party before offering the ride.
+    final reviewedAppFare = booking.fareQuote.systemFeeCentavos > 0;
+    final passengerCount = booking.passengerCount;
     final pickupLabel = await _pickupLabelForDriver();
-    // Read the fare setting once: a settings refresh during the request must
-    // not change whether the count still needs sending afterwards.
-    final countSentWithRequest = appFareEnabled.value;
     final dynamic result;
     try {
       result = await _client.rpc(
@@ -442,7 +464,8 @@ class SupabaseRideRepository extends ChangeNotifier {
           'p_pickup_label': pickupLabel,
           'p_destination_label': destinationLabel,
           'p_idempotency_key': idempotencyKey,
-          if (countSentWithRequest) 'p_passenger_count': booking.passengerCount,
+          'p_passenger_count': passengerCount,
+          'p_expected_app_fare': reviewedAppFare,
         },
       );
     } on PostgrestException catch (error) {
@@ -463,29 +486,7 @@ class SupabaseRideRepository extends ChangeNotifier {
         _ => const ApiUnexpectedException(),
       };
     }
-    var trip = _row(result);
-    // Without the app fare, request_ride creates every trip with one
-    // passenger; the commuter's choice goes in through set_trip_passenger_count
-    // so the driver knows how many are waiting. The ride already exists, so a
-    // failure here must not fail the booking. With the app fare the count was
-    // sent with request_ride itself and priced there, so there is nothing to
-    // add.
-    if (booking.passengerCount > 1 && !countSentWithRequest) {
-      try {
-        trip = _row(
-          await _client.rpc(
-            'set_trip_passenger_count',
-            params: {
-              'p_trip_id': trip['id'],
-              'p_passenger_count': booking.passengerCount,
-            },
-          ),
-        );
-      } on Exception {
-        // The driver sees no count; the fare is the same either way.
-      }
-    }
-    _applyTrip(trip);
+    _applyTrip(_row(result));
   }
 
   Future<void> retryDispatch() async {
@@ -614,14 +615,31 @@ class SupabaseRideRepository extends ChangeNotifier {
   /// Token for the public tracking page of the rider's current trip. The
   /// server reuses an existing link, and refuses unverified accounts, other
   /// people's trips and trips that have ended.
-  Future<String> createShareLink() async {
-    final tripId = _state.liveTripId;
-    if (tripId == null) throw StateError('There is no active trip to share.');
-    return await _client.rpc(
-          'create_ride_share_link',
-          params: {'p_trip_id': tripId},
-        )
-        as String;
+  Future<String> createShareLink(String tripId) async {
+    final owner = _client.auth.currentUser?.id;
+    if (owner == null || _disposed || tripId != _state.liveTripId) {
+      throw StateError('There is no active trip to share.');
+    }
+    final token =
+        await _client.rpc(
+              'create_ride_share_link',
+              params: {'p_trip_id': tripId},
+            )
+            as String;
+    if (_disposed ||
+        _client.auth.currentUser?.id != owner ||
+        tripId != _state.liveTripId) {
+      throw StateError('The active trip changed.');
+    }
+    return token;
+  }
+
+  // Bind revocation to the trip the sheet opened for, even if it has ended.
+  Future<void> revokeShareLink(String tripId) async {
+    if (_disposed || _client.auth.currentUser == null) {
+      throw StateError('Sign in to stop sharing.');
+    }
+    await _client.rpc('revoke_ride_share_link', params: {'p_trip_id': tripId});
   }
 
   Future<void> markArrived() async {

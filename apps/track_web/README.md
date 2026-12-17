@@ -1,6 +1,6 @@
 # ArangCada ride tracking
 
-A static page for a shared ride link at `/t/<token>`. It uses HTML, CSS and
+A static page for a shared ride link at `/#t=<token>`. It uses HTML, CSS and
 JavaScript, with no frontend framework or bundler. Only `public/` is deployed.
 
 ## Configuration
@@ -20,8 +20,11 @@ node apps/track_web/build-config.js
 python -m http.server 8000 --directory apps/track_web/public
 ```
 
-The local Python server does not provide the deployed SPA fallback. Cloudflare
-serves `/t/<token>` through the routing configured in `wrangler.jsonc`.
+Deploy this page before releasing a mobile build that shares fragment links.
+The fragment stays out of the document request. Only the Supabase tracking
+RPC receives the token in its POST body. Keep analytics disabled and redact
+request bodies from logs. Older `/t/<token>` and `?t=<token>` links still
+work on Cloudflare. The Python server lacks the legacy path fallback.
 
 Browser configuration is visible to visitors. Never use a service-role key;
 restrict provider keys and keep the real `config.js` out of Git.

@@ -7,7 +7,7 @@
 
 begin;
 
-select plan(19);
+select plan(22);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures
@@ -216,6 +216,22 @@ select is(
   '00000000-0000-0000-0000-0000000075a1/photo2.jpg',
   'and the driver can look up their rider''s avatar_path the same way'
 );
+
+select is((select count(*) from storage.objects
+  where name = '00000000-0000-0000-0000-0000000075a1/photo.jpg'), 0::bigint,
+  'an accepted driver cannot browse a rider''s previous photos');
+reset role;
+update public.trips set status = 'driver_assigned' where id = '00000000-0000-0000-0000-0000000075e1';
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000075a1';
+select is(public.trip_counterpart_avatar_path('00000000-0000-0000-0000-0000000075e1'), null,
+  'the avatar RPC waits for acceptance');
+select is((select count(*) from storage.objects
+  where name = '00000000-0000-0000-0000-0000000075b1/driver-photo.jpg'), 0::bigint,
+  'Storage also waits for acceptance');
+reset role;
+update public.trips set status = 'accepted' where id = '00000000-0000-0000-0000-0000000075e1';
+set local role authenticated;
 
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000075d1';
 

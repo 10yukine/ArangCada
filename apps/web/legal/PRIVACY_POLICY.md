@@ -14,7 +14,7 @@ ArangCada LGU/TODA admin web console.
 Engineering, Section CpE231B), CPTHS120 Capstone Design 1, adviser Engr. Mark
 Angelo T. Mercado.
 
-**Last updated:** November 2026 · **Effective date:** September 2026 (Academic
+**Last updated:** December 2026 · **Effective date:** September 2026 (Academic
 Pilot)
 
 **Published at:** [arangcada.app/policy](https://arangcada.app/policy)
@@ -160,42 +160,35 @@ owner and authorized LGU/TODA admins, per existing RLS/Storage policy.
 | Driver documents | You (the driver); LGU/TODA admins reviewing verification — never other drivers or commuters |
 | Trip/payment history | You; your counterpart on that trip; LGU/TODA admin |
 | SOS/complaint reports | LGU/TODA admin reviewers only; never shown publicly, and emergency-contact details are not exposed to unauthorized users |
-| Shared ride-tracking link | Anyone you send the link to, for the duration of that one trip — see Section 6a |
+| Shared ride-tracking link | Anyone with the link while sharing is active, for up to 12 hours — see Section 6a |
 | Your mobile number | You; your matched driver during an active trip; LGU/TODA admins; our SMS provider (Semaphore), solely to deliver your verification code |
 
 ### 6a. Ride-tracking links you choose to share
 
-During an active trip you can generate a tracking link and send it to family or
-friends. This exists because Calamba City Hall asked for it: so someone can watch
-your trip in real time and know you arrived.
+During an active trip you can send family or friends a link to follow your ride.
 
-You should understand exactly what you are handing out when you send that link.
+**Anyone with the link can open it without an account or password.** People
+who receive it can forward it. Only send it to people you trust.
 
-**Anyone who has the link can open it. No account and no password is required.**
-The link contains a long random code that cannot be guessed, but it is not
-secret from anyone you forward it to, and they can forward it onward. Only send
-it to people you trust.
+**What the link shows**
 
-**What the link shows:**
+- the trip status, request time and TODA name
+- after acceptance, the driver's display name, tricycle body number,
+  latest reported location and the time of that update
 
-- the current status of the trip
-- the vehicle's live position on a map and the estimated arrival time
-- the pickup and destination place names
-- the driver's display name and tricycle body number
-
-**What the link does not show:**
+**What the link keeps private**
 
 - your name, phone number, or email address
+- your pickup and destination names and coordinates
 - the driver's phone number, address, or verification documents
 - any of your past trips, payments, or chat messages
 - any stored history of where you have been — only the current position
 
-**It stops working when the trip ends.** The link expires automatically once
-the trip is completed or cancelled. It is not a permanent window into your
-location. You can also revoke it yourself before the trip ends.
-
-The expiry and the limits above are enforced on our server, not by the app on
-your phone, so they cannot be bypassed by modifying the app.
+**To stop sharing**, open **Share trip** and choose **Stop sharing**.
+The server stops providing updates as soon as you revoke the link, the trip
+ends or the link reaches 12 hours, whichever happens first. Someone who
+already opened the link may still have a copy of what they saw. A new link
+does not reactivate an old one.
 
 **Third-party processors** (they receive only what's needed to do their job,
 not a full copy of your account):
@@ -343,7 +336,7 @@ purposes:
 | Account & profile data | Active duration of academic pilot + 6 months post-defense | Permanently purged from Supabase Auth & profiles table |
 | Live trip location pings (`trip_locations`) | High-frequency breadcrumbs purged within 48 hours of trip completion | Automatic server cleanup; trip pickup/destination fields follow the next row |
 | Trip pickup and destination (names and coordinates) | Cleared after 29 days from the ride request, regardless of trip status | Hourly cleanup clears coordinates and replaces labels with "Pickup" and "Destination"; financial and participant records remain |
-| Ride-tracking link tokens (`ride_share_links`) | Expire automatically upon trip completion or cancellation, or manual revocation | Token deactivated immediately; record archived for audit |
+| Ride-tracking link tokens (`ride_share_links`) | Access ends at revocation, trip end or 12 hours after creation, whichever comes first | Server stops returning updates. The link record remains for audit. |
 | Driver verification documents (`driver_documents`) | Duration of driver active verification + 30 days after deactivation or capstone end | File assets permanently purged from private storage bucket |
 | Trip and payment records (`trips`, `payments`) | 1 academic year (covering capstone research, evaluation, and defense) | Database rows scrubbed of direct user identifiers |
 | SOS & complaint reports | 1 calendar year pursuant to LGU incident recordkeeping standards | Archived or purged per LGU administrative schedule |

@@ -254,15 +254,11 @@ reset role;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000b2';
 
--- Belt and braces: prove the absence of the policy actually blocks the write.
-with attempted_update as (
-  update public.trips set status = 'completed'
-   where id = '00000000-0000-0000-0000-00000000f001'::uuid
-  returning 1
-)
-select is(
-  (select count(*)::int from attempted_update),
-  0,
+-- The table grant also denies UPDATE before any row policy is evaluated.
+select throws_ok(
+  $$update public.trips set status = 'completed'
+     where id = '00000000-0000-0000-0000-00000000f001'::uuid$$,
+  '42501', null,
   'the assigned driver cannot mark their own trip completed directly'
 );
 

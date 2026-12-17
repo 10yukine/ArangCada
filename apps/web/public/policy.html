@@ -67,7 +67,7 @@
 <p class="eyebrow">Legal · Data Privacy Act of 2012</p>
 <h1>Privacy Policy</h1>
 <p class="legal-summary">What ArangCada collects, why, who can see it, and the rights you have under the Data Privacy Act of 2012.</p>
-<dl class="legal-meta"><div><dt>Effective</dt><dd>September 2026 (Academic Pilot)</dd></div><div><dt>Last updated</dt><dd>November 2026</dd></div><div><dt>Applies to</dt><dd>The ArangCada mobile app (commuter and driver roles) and the ArangCada LGU/TODA admin web console.</dd></div><div><dt>Prepared by</dt><dd>ArangCada capstone group (NU Laguna, Department of Computer Engineering, Section CpE231B), CPTHS120 Capstone Design 1, adviser Engr. Mark Angelo T. Mercado.</dd></div></dl>
+<dl class="legal-meta"><div><dt>Effective</dt><dd>September 2026 (Academic Pilot)</dd></div><div><dt>Last updated</dt><dd>December 2026</dd></div><div><dt>Applies to</dt><dd>The ArangCada mobile app (commuter and driver roles) and the ArangCada LGU/TODA admin web console.</dd></div><div><dt>Prepared by</dt><dd>ArangCada capstone group (NU Laguna, Department of Computer Engineering, Section CpE231B), CPTHS120 Capstone Design 1, adviser Engr. Mark Angelo T. Mercado.</dd></div></dl>
 <div class="legal-actions"><button type="button" class="legal-print" data-print>Print or save as PDF</button><a class="text-link" href="/terms">Read the Terms of Service <span aria-hidden="true">&rarr;</span></a></div>
 </section>
 <article class="legal-content" id="document"><h1 id="arangcada-privacy-policy">ArangCada Privacy Policy<a class="anchor" href="#arangcada-privacy-policy" title="Link to this section">#</a></h1>
@@ -302,7 +302,7 @@ owner and authorized LGU/TODA admins, per existing RLS/Storage policy.</p>
 </tr>
 <tr>
 <td>Shared ride-tracking link</td>
-<td>Anyone you send the link to, for the duration of that one trip — see Section 6a</td>
+<td>Anyone with the link while sharing is active, for up to 12 hours — see Section 6a</td>
 </tr>
 <tr>
 <td>Your mobile number</td>
@@ -311,33 +311,28 @@ owner and authorized LGU/TODA admins, per existing RLS/Storage policy.</p>
 </tbody>
 </table>
 <h3 id="6a-ride-tracking-links-you-choose-to-share">6a. Ride-tracking links you choose to share<a class="anchor" href="#6a-ride-tracking-links-you-choose-to-share" title="Link to this section">#</a></h3>
-<p>During an active trip you can generate a tracking link and send it to family or
-friends. This exists because Calamba City Hall asked for it: so someone can watch
-your trip in real time and know you arrived.</p>
-<p>You should understand exactly what you are handing out when you send that link.</p>
-<p><strong>Anyone who has the link can open it. No account and no password is required.</strong>
-The link contains a long random code that cannot be guessed, but it is not
-secret from anyone you forward it to, and they can forward it onward. Only send
-it to people you trust.</p>
-<p><strong>What the link shows:</strong></p>
+<p>During an active trip you can send family or friends a link to follow your ride.</p>
+<p><strong>Anyone with the link can open it without an account or password.</strong> People
+who receive it can forward it. Only send it to people you trust.</p>
+<p><strong>What the link shows</strong></p>
 <ul>
-<li>the current status of the trip</li>
-<li>the vehicle's live position on a map and the estimated arrival time</li>
-<li>the pickup and destination place names</li>
-<li>the driver's display name and tricycle body number</li>
+<li>the trip status, request time and TODA name</li>
+<li>after acceptance, the driver's display name, tricycle body number,
+  latest reported location and the time of that update</li>
 </ul>
-<p><strong>What the link does not show:</strong></p>
+<p><strong>What the link keeps private</strong></p>
 <ul>
 <li>your name, phone number, or email address</li>
+<li>your pickup and destination names and coordinates</li>
 <li>the driver's phone number, address, or verification documents</li>
 <li>any of your past trips, payments, or chat messages</li>
 <li>any stored history of where you have been — only the current position</li>
 </ul>
-<p><strong>It stops working when the trip ends.</strong> The link expires automatically once
-the trip is completed or cancelled. It is not a permanent window into your
-location. You can also revoke it yourself before the trip ends.</p>
-<p>The expiry and the limits above are enforced on our server, not by the app on
-your phone, so they cannot be bypassed by modifying the app.</p>
+<p><strong>To stop sharing</strong>, open <strong>Share trip</strong> and choose <strong>Stop sharing</strong>.
+The server stops providing updates as soon as you revoke the link, the trip
+ends or the link reaches 12 hours, whichever happens first. Someone who
+already opened the link may still have a copy of what they saw. A new link
+does not reactivate an old one.</p>
 <p><strong>Third-party processors</strong> (they receive only what's needed to do their job,
 not a full copy of your account):</p>
 <ul>
@@ -502,8 +497,8 @@ purposes:</p>
 </tr>
 <tr>
 <td>Ride-tracking link tokens (<code>ride_share_links</code>)</td>
-<td>Expire automatically upon trip completion or cancellation, or manual revocation</td>
-<td>Token deactivated immediately; record archived for audit</td>
+<td>Access ends at revocation, trip end or 12 hours after creation, whichever comes first</td>
+<td>Server stops returning updates. The link record remains for audit.</td>
 </tr>
 <tr>
 <td>Driver verification documents (<code>driver_documents</code>)</td>

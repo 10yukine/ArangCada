@@ -15,7 +15,7 @@
 
 begin;
 
-select plan(16);
+select no_plan();
 
 -- ---------------------------------------------------------------------------
 -- Fixtures
@@ -180,8 +180,21 @@ select ok(
   'the issued token is long enough to be unguessable'
 );
 
--- The point of the feature: a stranger with the link, holding no session at
--- all, can watch the trip.
+select is((select count(*) from public.driver_availability), 0::bigint,
+  'an offer is not consent to share the driver location with the rider');
+select ok((select driver_lat is null and driver_lng is null and position_updated_at is null
+                  and driver_display_name is null and driver_body_number is null
+             from public.ride_share_view((select token from rs_token))),
+  'a pending offer exposes no driver details on a public link');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068b1';
+select public.accept_ride((select id from public.trips where idempotency_key = 'rs-key-0001'));
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068a1';
+select is((select count(*) from public.driver_availability), 1::bigint,
+  'the matching rider can follow the accepted driver');
+select is(public.create_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001')),
+  (select token from rs_token), 'sharing twice reuses the same link');
+
+-- A family member can now watch without an account.
 reset role;
 
 -- Clearing the JWT claim as well as switching role matters, and getting this
@@ -221,7 +234,68 @@ select is(
   'the only door, and it carries no rider identity'
 );
 
--- Expiry is enforced against the trip's own status, server-side.
+select ok((select driver_lat is not null and driver_lng is not null
+             from public.ride_share_view((select token from rs_token))),
+  'the accepted driver appears on the original link');
+select ok((select pickup_label is null and destination_label is null
+                  and pickup_lat is null and pickup_lng is null
+                  and destination_lat is null and destination_lng is null
+             from public.ride_share_view((select token from rs_token))),
+  'the anonymous API does not disclose saved addresses or either endpoint');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068b1';
+select throws_ok($$select public.revoke_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001'))$$,
+  '42501', null, 'a changed account cannot receive a false confirmation that sharing stopped');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068a1';
+select is(public.revoke_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001')),
+  1, 'the rider can stop sharing during the ride');
+select is(public.revoke_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001')),
+  0, 'the rider can safely retry after a lost response');
+select is((select count(*) from public.ride_share_view((select token from rs_token))),
+  0::bigint, 'revocation immediately blocks the old link');
+select isnt(public.create_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001')),
+  (select token from rs_token), 'resuming sharing issues a different token');
+reset role;
+update public.ride_share_links set created_at = now() - interval '12 hours'
+ where revoked_at is null and trip_id = (select id from public.trips where idempotency_key = 'rs-key-0001');
+update rs_token set token = (select token from public.ride_share_links where revoked_at is null
+  and trip_id = (select id from public.trips where idempotency_key = 'rs-key-0001'));
+set local role anon;
+set local request.jwt.claim.sub = '';
+select is((select count(*) from public.ride_share_view((select token from rs_token))),
+  0::bigint, 'an abandoned active ride cannot extend tracking indefinitely');
+reset role;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068a1';
+set local role authenticated;
+select isnt(public.create_ride_share_link((select id from public.trips where idempotency_key = 'rs-key-0001')),
+  (select token from rs_token), 'a rider can replace a timed-out link');
+update rs_token set token = public.create_ride_share_link(
+  (select id from public.trips where idempotency_key = 'rs-key-0001'));
+select is((select count(*) from public.ride_share_view((select token from rs_token))),
+  1::bigint, 'the replacement starts active');
+
+savepoint before_link_budget;
+-- Two of the links above are less than a minute old.
+do $$
+declare
+  trip uuid := (select id from public.trips where idempotency_key = 'rs-key-0001');
+begin
+  for n in 1..4 loop
+    perform public.revoke_ride_share_link(trip);
+    perform public.create_ride_share_link(trip);
+  end loop;
+end;
+$$;
+select lives_ok($$select public.create_ride_share_link((select id from public.trips where idempotency_key='rs-key-0001'))$$,
+  'reopening the existing link is allowed at the creation limit');
+select is(public.revoke_ride_share_link((select id from public.trips where idempotency_key='rs-key-0001')),
+  1, 'the creation limit never blocks revocation');
+select throws_ok($$select public.create_ride_share_link((select id from public.trips where idempotency_key='rs-key-0001'))$$,
+  '22023', null, 'the seventh new link in a minute is refused');
+rollback to before_link_budget;
+
+-- Expiry is also enforced against the trip's own status, server-side.
 reset role;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000068a1';
 update public.trips

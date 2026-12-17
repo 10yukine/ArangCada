@@ -9,11 +9,11 @@ import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/providers/repository_providers.dart';
 
-/// The public tracking site. Tokens are opened at `/t/<token>` there.
+/// A fragment keeps the bearer token out of the host's document request.
 const String trackingSiteBase = 'https://track.arangcada.app';
 
 Uri tripTrackingUri(String token) =>
-    Uri.parse('$trackingSiteBase/t/${Uri.encodeComponent(token)}');
+    Uri.parse('$trackingSiteBase/#t=${Uri.encodeComponent(token)}');
 
 /// Lets a rider send family a live link to their current trip.
 ///
@@ -24,19 +24,22 @@ Uri tripTrackingUri(String token) =>
 void showTripShareSheet(
   BuildContext context, {
   Future<Uri> Function()? createLink,
+  Future<void> Function()? revokeLink,
 }) {
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     useSafeArea: true,
-    builder: (_) => _TripShareSheet(createLink: createLink),
+    builder: (_) =>
+        _TripShareSheet(createLink: createLink, revokeLink: revokeLink),
   );
 }
 
 class _TripShareSheet extends ConsumerStatefulWidget {
-  const _TripShareSheet({this.createLink});
+  const _TripShareSheet({this.createLink, this.revokeLink});
 
   final Future<Uri> Function()? createLink;
+  final Future<void> Function()? revokeLink;
 
   @override
   ConsumerState<_TripShareSheet> createState() => _TripShareSheetState();
@@ -46,10 +49,14 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
   Uri? _link;
   String? _error;
   bool _copied = false;
+  bool _revoking = false;
+  bool _stopped = false;
+  Future<void> Function()? _revoke;
 
   @override
   void initState() {
     super.initState();
+    _revoke = widget.revokeLink;
     _load();
   }
 
@@ -63,7 +70,14 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
     } on PostgrestException catch (error) {
       // The server's refusals are written for people ("verify your mobile
       // number before sharing a ride link", "this trip has already ended").
-      if (mounted) setState(() => _error = _sentence(error.message));
+      if (mounted) {
+        setState(
+          () => _error = switch (error.code) {
+            '42501' || '22023' => _sentence(error.message),
+            _ => 'Could not create a link. Please try again.',
+          },
+        );
+      }
     } catch (_) {
       if (mounted) {
         setState(
@@ -76,8 +90,32 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
 
   Future<Uri> _fromServer() async {
     final rides = ref.read(liveRideRepositoryProvider);
-    if (rides == null) throw StateError('No live trip');
-    return tripTrackingUri(await rides.createShareLink());
+    final tripId = rides?.activeTrip?['id'] as String?;
+    if (rides == null || tripId == null) throw StateError('No live trip');
+    _revoke = () => rides.revokeShareLink(tripId);
+    return tripTrackingUri(await rides.createShareLink(tripId));
+  }
+
+  Future<void> _stopSharing() async {
+    final revoke = _revoke;
+    if (revoke == null || _revoking) return;
+    setState(() => _revoking = true);
+    try {
+      await revoke().timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      setState(() {
+        _stopped = true;
+        _link = null;
+        _error = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _revoking = false;
+          _error = 'Could not confirm that sharing stopped. Try again.';
+        });
+      }
+    }
   }
 
   String _sentence(String message) => message.isEmpty
@@ -113,17 +151,26 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('Share your trip', style: AppTypography.displaySm),
+            Text(
+              _stopped ? 'Sharing stopped' : 'Share your trip',
+              style: AppTypography.displaySm,
+            ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Anyone with this link can follow your tricycle live. It stops '
-              'showing your location when the trip ends.',
+              _stopped
+                  ? 'Your old link no longer works. You can share a new one at any time during this trip.'
+                  : 'Anyone with this link can follow your tricycle until you stop sharing, the trip ends or the link reaches 12 hours.',
               style: AppTypography.bodySm.copyWith(
                 color: AppColors.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
-            if (_error != null) ...[
+            if (_stopped)
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              )
+            else if (_error != null) ...[
               Text(
                 _error!,
                 style: AppTypography.bodySm.copyWith(color: AppColors.danger),
@@ -133,7 +180,7 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
-                    onPressed: _load,
+                    onPressed: _revoking ? null : _load,
                     child: const Text('Try again'),
                   ),
                 ),
@@ -159,14 +206,16 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
               const SizedBox(height: AppSpacing.md),
               Builder(
                 builder: (buttonContext) => FilledButton.icon(
-                  onPressed: () => _share(buttonContext, link),
+                  onPressed: _revoking
+                      ? null
+                      : () => _share(buttonContext, link),
                   icon: const Icon(Icons.share_outlined),
                   label: const Text('Share link'),
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
               OutlinedButton.icon(
-                onPressed: () => _copy(link),
+                onPressed: _revoking ? null : () => _copy(link),
                 icon: Icon(_copied ? Icons.check : Icons.copy_outlined),
                 label: Text(_copied ? 'Link copied' : 'Copy link'),
               ),
@@ -179,6 +228,14 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
                 ),
               ],
             ],
+            if (!_stopped &&
+                _revoke != null &&
+                (link != null || _error != null))
+              TextButton.icon(
+                onPressed: _revoking ? null : _stopSharing,
+                icon: const Icon(Icons.link_off),
+                label: Text(_revoking ? 'Stopping…' : 'Stop sharing'),
+              ),
           ],
         ),
       ),

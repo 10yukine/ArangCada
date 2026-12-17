@@ -209,15 +209,16 @@ void main() {
     expect(booking.fareQuote.unitFareCentavos, 5400);
   });
 
-  // request_ride books one passenger; the driver must learn the real party.
-  test('the chosen number of passengers reaches the server', () async {
+  test('the first driver offer includes the reviewed party size', () async {
     requestRideAnswer = (
       200,
       {'id': 'trip-1', 'status': 'searching_driver', 'fare_estimate': 60.0},
     );
     final (rides, booking) = await book();
     await rides.requestRide(booking);
-    expect(passengerCountBody, isNull, reason: 'one passenger is the default');
+    expect(requestRideBody!['p_passenger_count'], 1);
+    expect(requestRideBody!['p_expected_app_fare'], false);
+    expect(passengerCountBody, isNull);
 
     final party = DemoBooking.draft(
       pickupName: state.pickup.name,
@@ -228,24 +229,36 @@ void main() {
       paymentMethod: PaymentMethod.cash,
       fareQuote: booking.fareQuote,
     );
+    requestRideAnswer = (
+      200,
+      {
+        'id': 'trip-1',
+        'status': 'searching_driver',
+        'passenger_count': 3,
+        'fare_estimate': 60.0,
+      },
+    );
     await rides.requestRide(party);
-    expect(passengerCountBody, {'p_trip_id': 'trip-1', 'p_passenger_count': 3});
+    expect(requestRideBody!['p_passenger_count'], 3);
+    expect(passengerCountBody, isNull);
     expect(rides.activeTrip?['passenger_count'], 3);
   });
 
   test(
-    'the count still reaches the server if the app fare turns on mid-request',
+    'the reviewed policy and count stay together during a settings refresh',
     () async {
+      requestRideAnswer = (
+        200,
+        {'id': 'trip-1', 'status': 'searching_driver', 'passenger_count': 3},
+      );
       final (rides, booking) = await book();
       booking.passengerCount = 3;
       duringRequestRide = () => appFareEnabled.value = true;
       addTearDown(() => appFareEnabled.value = false);
       await rides.requestRide(booking);
-      expect(requestRideBody!.containsKey('p_passenger_count'), isFalse);
-      expect(passengerCountBody, {
-        'p_trip_id': 'trip-1',
-        'p_passenger_count': 3,
-      });
+      expect(requestRideBody!['p_passenger_count'], 3);
+      expect(requestRideBody!['p_expected_app_fare'], false);
+      expect(passengerCountBody, isNull);
     },
   );
 
@@ -271,6 +284,7 @@ void main() {
       booking.passengerCount = 4;
       await rides.requestRide(booking);
       expect(requestRideBody!['p_passenger_count'], 4);
+      expect(requestRideBody!['p_expected_app_fare'], true);
       expect(
         passengerCountBody,
         isNull,

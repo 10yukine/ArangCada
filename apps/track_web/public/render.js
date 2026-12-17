@@ -13,23 +13,20 @@
 /**
  * Pull the share token out of the URL.
  *
- * Two shapes are accepted:
- *   /t/<token>      the real one; wrangler's single-page-application routing
- *                   serves index.html for any path that is not a real file
- *   ?t=<token>      a fallback that works without that routing
+ * New links keep the token in a fragment so the host never receives it
+ * with the document request. Still accept existing path and query links.
  *
  * Returns null when there is no plausible token, so the caller can show the
  * expired state rather than firing a pointless request.
  */
-export function parseToken(pathname, search) {
-  const fromPath = /^\/t\/([A-Za-z0-9._-]+)\/?$/.exec(pathname || '');
-  if (fromPath) return fromPath[1];
-
-  const params = new URLSearchParams(search || '');
-  const fromQuery = params.get('t');
-  if (fromQuery && /^[A-Za-z0-9._-]+$/.test(fromQuery)) return fromQuery;
-
-  return null;
+export function parseToken(pathname, search, hash = '') {
+  const path = /^\/t\/([A-Za-z0-9._-]+)\/?$/.exec(pathname || '');
+  const query = new URLSearchParams(search || '').getAll('t');
+  const fragment = new URLSearchParams(hash.slice(1)).getAll('t');
+  const tokens = [...fragment, ...query];
+  if (path) tokens.push(path[1]);
+  return tokens.length === 1 && /^[A-Za-z0-9._-]{1,128}$/.test(tokens[0])
+    ? tokens[0] : null;
 }
 
 /**

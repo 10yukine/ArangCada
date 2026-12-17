@@ -250,13 +250,10 @@ select throws_ok(
   'an admin cannot forge an audit entry -- there is no insert policy for anyone'
 );
 
-with attempted_erasure as (
-  delete from public.admin_audit_logs returning 1
-)
-select is(
-  (select count(*)::int from attempted_erasure),
-  0,
-  'an admin cannot erase audit entries either -- zero rows deleted, no delete policy exists'
+select throws_ok(
+  $$delete from public.admin_audit_logs$$,
+  '42501', null,
+  'the table grant prevents even an admin session from erasing the audit log'
 );
 
 select throws_ok(
