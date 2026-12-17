@@ -193,7 +193,10 @@ html:has(dialog[open]){overflow:hidden}
 [hidden]{display:none!important}
 .ride-page{background:var(--page)}
 main,dialog{line-height:normal;font-size:16px}
-html{scroll-padding-top:var(--head)}
+/* Offset destinations only. Root scroll padding pushes the sticky selector
+   out of the focus viewport and makes Chrome scroll up when it opens. */
+:is(.tour,.anchors span,.panel,.after-ride,.faq-section,#fares){scroll-margin-top:var(--head)}
+.download-ticket{scroll-margin-top:calc(var(--head) + 6svh)}
 /* Keep the header and chapter controls steady during the pinned ride. */
 .in-ride .site-header.header-away{transform:none}
 .in-ride .jump-button{display:none}

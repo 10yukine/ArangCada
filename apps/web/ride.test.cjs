@@ -25,6 +25,13 @@ test('the ride releases scrolling at Drivers and keeps Pickup behind the map', {
       return box.top >= 0 && box.bottom <= innerHeight;
     });
 
+    await page.evaluate(() => scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    const bottom = await page.evaluate(() => scrollY);
+    const appearance = page.locator('.site-header select[data-appearance]');
+    await appearance.focus();
+    await appearance.selectOption('dark');
+    assert.equal(await page.evaluate(() => scrollY), bottom);
+
     await page.goto(new URL('/ph#how-it-works', origin).href);
     const pickup = page.locator('.panel [data-open-map]');
     await pickup.waitFor();
