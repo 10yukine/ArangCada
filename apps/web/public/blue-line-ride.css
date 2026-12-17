@@ -198,7 +198,7 @@ main,dialog{line-height:normal;font-size:16px}
 :is(.tour,.anchors span,.panel,.after-ride,.faq-section,#fares){scroll-margin-top:var(--head)}
 .download-ticket{scroll-margin-top:calc(var(--head) + 6svh)}
 /* Keep the header and chapter controls steady during the pinned ride. */
-.in-ride .site-header.header-away{transform:none}
+.ride-page .site-header.header-away{transform:none}
 .in-ride .jump-button{display:none}
 html{overflow-x:clip}:root.motion{scroll-behavior:auto}body{overflow-x:clip}
 h1,h2,h3,p,ol{margin:0}

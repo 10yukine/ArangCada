@@ -15,7 +15,17 @@ test('the ride releases scrolling at Drivers and keeps Pickup behind the map', {
     page.setDefaultTimeout(5000);
     await page.goto(new URL('/ph#drivers', origin).href);
     await page.locator('[data-person-art="0"]:enabled').waitFor();
+    await page.evaluate(() => document.fonts.ready.then(() => true));
     const terminal = await page.evaluate(() => scrollY);
+    // A decaying trackpad gesture still counts, even without a large first tick.
+    await page.evaluate(() => {
+      for (const deltaY of [-18, -16, -14, -12]) {
+        document.body.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }));
+      }
+    });
+    await page.waitForFunction(y => Math.abs(scrollY - y * .75) < 2, terminal);
+    await page.mouse.wheel(0, 85);
+    await page.waitForFunction(y => Math.abs(scrollY - y) < 2, terminal);
     // One ordinary wheel tick is below the ride's chapter-change threshold.
     await page.mouse.wheel(0, 40);
     await page.waitForFunction(y => scrollY > y + 20, terminal);

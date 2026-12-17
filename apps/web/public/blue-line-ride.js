@@ -855,10 +855,10 @@ function highlightOnce(i){if(persons[i].getAttribute('aria-pressed')!=='true')hi
 watch.addEventListener('click',toggleFilm);roll.addEventListener('click',toggleFilm);
 /* A camera trip has a destination, independent of the pulse count or distance
    of a physical wheel fling. Page sections below the tour scroll normally. */
-let wheelWave=null,wheelArm=null,nudgeBase=null,snapTarget=null,queuedDirection=0,swipe=null,touchEndTarget=null;
+let wheelWave=null,nudgeBase=null,snapTarget=null,queuedDirection=0,swipe=null,touchEndTarget=null;
 let pullState=null,pullRaf=0,pullTimer=0;
 function flushChapterInput(){
-  clearPull(true);wheelWave=null;wheelArm=null;nudgeBase=null;snapTarget=null;queuedDirection=0;touchEndTarget=null;
+  clearPull(true);wheelWave=null;nudgeBase=null;snapTarget=null;queuedDirection=0;touchEndTarget=null;
 }
 function glide(to,duration=900,arrive){
   const begin=performance.now(),from=scrollY,carry=Math.abs(pullState?.pos??0)>.027,offset=parseFloat(stage.style.translate.split(' ')[1])||0;
@@ -883,7 +883,7 @@ function startChapter(target){
   if(!active||isModal())return;
   if(rolling||elapsed)stopFilm();
   if(rideRaf)stopRide();
-  focusAfter=-1;wheelArm=null;nudgeBase=null;snapTarget=target;touchEndTarget=null;
+  focusAfter=-1;nudgeBase=null;snapTarget=target;touchEndTarget=null;
   const distance=Math.abs(scrollY/stride-target);
   glide(target*stride,clip(650+57*distance,650,860),()=>{
     snapTarget=null;
@@ -973,74 +973,50 @@ function previewWheel(delta,y){
 function leaveTerminal(delta,y){
   if(delta<=0||!atTerminal(y/stride))return false;
   if(move||rolling||elapsed||pullState||touchEndTarget!==null)cancel();
-  wheelWave=wheelArm=null;
+  wheelWave=null;
   if(y<4*stride-1)jump(4*stride);
   return true;
 }
 function wheel(e){
   if(!active||isModal()||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
-  if(e.target.closest('.is-grabbing')){if(e.cancelable)e.preventDefault();return}
-  const y=e.deltaY,eX=Math.abs(e.deltaX);
+  const y=e.deltaY;
   if(!y||leaveTerminal(y,scrollY))return;
-  if(eX>=Math.abs(y)*1.2){
-    if(scrollY<=stride*4+2&&e.cancelable)e.preventDefault();
+  // The article owns both directions. A crossing tick lands on Drivers
+  // without arming a chapter or eating the next upward gesture.
+  const distance=Math.abs(y)*(e.deltaMode===1?18:e.deltaMode===2?innerHeight:1);
+  const end=4*stride;
+  if(scrollY>end+1){
+    wheelWave=null;
+    if(scrollY-distance<end&&e.cancelable){e.preventDefault();jump(end)}
     return;
   }
-  const now=Number.isFinite(e.timeStamp)&&e.timeStamp>0?e.timeStamp:performance.now(),direction=Math.sign(y);
-  const unit=e.deltaMode===1?18:e.deltaMode===2?innerHeight:1,mag=Math.abs(y)*unit;
-  const previous=wheelWave,gap=previous?Math.max(0,now-previous.last):Infinity;
-  const same=previous?.direction===direction,life=previous?now-previous.start:Infinity;
-  const settledBurst=previous?.pulses>=3&&previous.taken;
-  const tail=previous?.taken&&same&&life<7700&&(
-    settledBurst&&gap<650 ||
-    gap<430&&(
-      mag<=Math.min(13,Math.max(2,previous.mag*1.16)) ||
-      (previous.pulses===2 || previous.peak<70) &&
-      (mag<=previous.mag*1.25+5 || mag<=previous.peak*1.95+29)
-    )
-  );
-  const flip=previous?.taken&&!same&&gap>74&&mag>=Math.max(28,previous.mag*2.1);
-  const renewed=settledBurst&&same&&previous.pulses>=5&&gap>=124&&life>330&&
-    previous.mag<=Math.max(8,previous.peak*.16)&&mag>=Math.max(36,previous.mag*3.2,previous.peak*.48);
-  if(!previous||gap>183&&!tail||flip||renewed||!same&&!previous.taken){
-    wheelWave={start:now,last:now,direction,mag:0,peak:0,pulses:0,power:0,drives:0,taken:false,nudged:false};
+  if(!e.cancelable)return;
+  e.preventDefault();
+  if(Math.abs(e.deltaX)>Math.abs(y)*1.2)return;
+  const now=e.timeStamp,dir=Math.sign(y),prev=wheelWave;
+  // Only coalesce the same gesture. A reversal must always be able to
+  // interrupt a glide, and a long stream of small deltas must make progress.
+  const reverse=prev&&prev.dir!==dir;
+  if(rolling||elapsed||move&&snapTarget===null||reverse&&pullState)cancel();
+  if(!wheelWave||reverse||now-prev.last>(prev.taken?170:500)||
+     (prev.taken&&!move&&distance>=prev.mag&&distance>=2)){
+    wheelWave={dir,total:0,taken:false};
   }
-  const wave=wheelWave,prevMag=wave.mag;
-  wave.last=now;
-  if(direction===wave.direction){wave.mag=mag;wave.peak=Math.max(wave.peak,mag);wave.pulses++}
-  // An already-committed sweep cannot advance another stop.
-  if(wave.taken){
-    if(e.cancelable)e.preventDefault();
+  const wave=wheelWave;
+  wave.last=now;wave.mag=distance;
+  if(wave.taken)return;
+  wave.total+=distance;
+  const target=nextIndex(dir,distance);
+  if(target===null)return;
+  if(wave.total<48){
+    if(!move)previewWheel(y<0?-distance:distance,scrollY);
     return;
   }
-  if(wheelArm?.dir!==direction)wheelArm=null;
-  const before=nudgeBase===null?scrollY:nudgeBase*stride;
-  const ix=nextIndex(direction,mag);
-  if(ix===null&&before>stride*4+4)return;
-  if(ix===4&&before>stride*4+4){
-    wave.taken=true;startChapter(4);if(e.cancelable)e.preventDefault();return;
-  }
-  const drive=mag>=Math.max(2,prevMag*.985);
-  if(drive){wave.drives++;wave.power+=mag}
-  const gapArm=wheelArm?now-wheelArm.at:Infinity;
-  const comparable=wheelArm&&gapArm>=78&&gapArm<=710&&mag>=62&&
-     (Math.abs(mag-wheelArm.mag)<=Math.max(1,wheelArm.mag*.012) ||
-       mag>=wheelArm.mag*1.025);
-  const strong=mag>=180||comparable||wave.drives>=3&&wave.power>=180&&drive;
-  let net=direction*mag;
-  if((!move||snapTarget===null)&&(!rolling||strong||pullState)){
-    net=previewWheel(direction*mag,before);
-  }
-  const ready=strong&&(comparable||Math.abs(net)>=110&&Math.sign(net)===direction);
-  if(!ready||ix===null){
-    if(e.cancelable)e.preventDefault();
-    if(!wheelArm&&mag>=62)wheelArm={dir:direction,at:now,mag};
-    else if(gapArm>710)wheelArm=mag>=62?{dir:direction,at:now,mag}:null;
-    return;
-  }
-  wave.taken=true;wheelArm=null;
-  if(e.cancelable)e.preventDefault();
-  stepChapter(ix,direction);
+  wave.taken=true;
+  if(move&&reverse){
+    queuedDirection=0;
+    startChapter(target);
+  }else stepChapter(target,dir);
 }
 window.addEventListener('wheel',wheel,{passive:false,capture:true});
 window.addEventListener('scroll',()=>{
@@ -1062,6 +1038,7 @@ window.addEventListener('touchstart',e=>{
   swipe=null;
   if(!active||isModal()||e.target.closest('input,select,[data-receipt-flick],[data-close-atlas]'))return;
   const p=e.touches[0],from=scrollY;
+  if(from>stride*4+1)return;
   swipe={id:p.identifier,x:p.clientX,y:p.clientY,from,home:Math.round(clip(from/stride,0,4)),net:0,
     pulled:false,spin:!!e.target.closest('[data-trike-spin]'),native:null};
 },{passive:true,capture:true});
@@ -1095,7 +1072,7 @@ window.addEventListener('touchmove',e=>{
 for(const name of ['touchend','touchcancel'])window.addEventListener(name,()=>{
   const completed=swipe;swipe=null;
   if(!completed)return;
-  const need=clip(stride*.17,74,125);
+  const need=clip(stride*.1,55,80);
   const dir=Math.sign(completed.net),destination=completed.home+dir;
   const advance=name==='touchend'&&Math.abs(completed.net)>=need&&destination>=0&&destination<=4;
   if(completed.pulled){
