@@ -275,7 +275,10 @@ h1,.panel h2,.after-ride h2{font-weight:590;font-size:clamp(48px,min(6.6vw,10.8s
 .turn-sprite{position:absolute;z-index:2;width:116.6666667%;height:auto;top:0;left:-6.66667%;pointer-events:none}
 .vehicle[data-turned] img{visibility:hidden}
 .trike-turn,[data-receipt-flick]{position:absolute;inset:0;pointer-events:auto;touch-action:pan-y pinch-zoom;cursor:grab;z-index:3}
-.trike-turn:focus-visible,[data-receipt-flick]:focus-visible,.map-hit:focus-visible{outline-offset:2px;border-radius:16px}
+/* Show keyboard focus on the spin hint instead of boxing the artwork. */
+.trike-turn:focus{outline:none}
+.vehicle:has(.trike-turn:focus-visible) + .turn-note{color:var(--blue);text-decoration:underline;text-underline-offset:4px}
+[data-receipt-flick]:focus-visible,.map-hit:focus-visible{outline-offset:2px;border-radius:16px}
 .trike-turn.is-grabbing,[data-receipt-flick].is-grabbing{cursor:grabbing}
 .turn-note,#receipt-instructions{position:absolute;display:flex;align-items:center;justify-content:center;gap:.26em;white-space:nowrap;font-size:clamp(12px,2.15cqw,17px);pointer-events:none;font-weight:480;color:var(--muted);left:50%;transform:translateX(-50%)}
 .turn-note{top:97%}.turn-note svg{width:2.1em;margin-right:4px;color:var(--blue)}
