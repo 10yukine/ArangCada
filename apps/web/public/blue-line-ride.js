@@ -420,7 +420,7 @@ function makeJourneyTactile(cancelScroll,reduce) {
   }
 
   let active=false,scale=1;flick.disabled=true;
-  const tray=paper.parentElement,scene=tray.closest('.stage'),controls=scene.querySelector('.copy');
+  const tray=paper.parentElement,scene=tray.closest('.ride-stage'),controls=scene.querySelector('.copy');
   function limits() {
     const a=tray.getBoundingClientRect(),b=scene.getBoundingClientRect();
     const midX=a.left+a.width*.5,midY=a.top+a.height*.4;
@@ -520,8 +520,8 @@ function makeJourneyTactile(cancelScroll,reduce) {
 (()=> {
 'use strict';
 const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s)),id=s=>document.getElementById(s);
-const root=document.documentElement,stage=$('.stage'),plate=$('.plate'),panels=all('.panel'),hold=$('.hold'),nav=all('.stops a'),dock=$('.console');
-const theme=$('[data-appearance] select'),scheme=matchMedia('(prefers-color-scheme: dark)'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const root=document.documentElement,stage=$('.ride-stage'),plate=$('.plate'),panels=all('.panel'),hold=$('.hold'),nav=all('.stops a'),dock=$('.console');
+const scheme=matchMedia('(prefers-color-scheme: dark)'),reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const isTall=matchMedia('(max-width:760px),(max-width:960px) and (max-aspect-ratio:5/6)'),wideShort=matchMedia('(min-width:700px) and (max-height:525px) and (orientation:landscape)');
 const motionIds=['home',...panels.slice(1).map(n=>n.id)],anchors=motionIds.map((_,i)=>{const a=document.createElement('span');a.style.setProperty('--i',i);$('.anchors').append(a);return a;});
 let active=false,first=true,stride=1,zoomed=0,progress=-1,shown=-1,focusAfter=-1,scheduled=0;
@@ -536,20 +536,19 @@ const sound=makeScore(id('volume')),touchables=makeJourneyTactile(cancel,reduce)
 const vehicle=$('.vehicle'),hint=$('.turn-note'),paper=$('.paper-wrap'),mapHit=$('.map-hit'),note=$('.map-note'),caption=$('.track-caption');
 const watch=id('watch'),roll=id('roll'),tripBtn=$('[data-run-ride]'),slider=id('ride-progress'),fleet=$('.fleet'),stills=all('.fleet canvas');
 const map=id('interactive-map'),credits=id('credits'),isModal=()=>map.open||credits.open;
-const themeBtn=id('appearance'),motionControls=[watch,tripBtn,dock];
+const motionControls=[watch,tripBtn,dock];
 const jump=y=>scrollTo({top:y,behavior:'instant'});
-function applyTheme(v){
-  const dark=v==='dark'||(v==='system'&&scheme.matches);
-  root.dataset.theme=dark?'dark':'light';$('meta[name="theme-color"]').content=dark?'#0a1321':'#fafbfd';
-  themeBtn.title=dark?'Switch to light mode':'Switch to dark mode';attr(themeBtn,'aria-label',themeBtn.title);
-  attr(id('appearance-glyph'),'href',dark?'#i-sun':'#i-moon');
+// appearance.js owns the preference. Resolve System for the illustrated day/night scenes.
+root.classList.add('js');
+function syncSceneTheme(){
+  const mode=$('[data-appearance]').value;
+  const dark=mode==='dark'||(mode==='system'&&scheme.matches);
+  root.dataset.theme=dark?'dark':'light';
+  $('meta[name="theme-color"]').content=dark?'#0a1321':'#fafbfd';
 }
-try{const saved=localStorage.getItem('arangcada-appearance');if(['light','dark','system'].includes(saved))theme.value=saved}catch{}
-if(['#dark','#light'].includes(location.hash))theme.value=location.hash.slice(1);
-themeBtn.hidden=$('[data-appearance]').hidden=false;
-theme.addEventListener('change',()=>{applyTheme(theme.value);try{localStorage.setItem('arangcada-appearance',theme.value)}catch{}});
-themeBtn.addEventListener('click',()=>{theme.value=root.dataset.theme==='dark'?'light':'dark';theme.dispatchEvent(new Event('change'))});
-scheme.addEventListener?.('change',()=>applyTheme(theme.value));applyTheme(theme.value);
+document.addEventListener('DOMContentLoaded',syncSceneTheme);
+document.addEventListener('change',e=>{if(e.target.matches('[data-appearance]'))syncSceneTheme()});
+scheme.addEventListener?.('change',syncSceneTheme);
 if(typeof map.showModal==='function'){
   const opened=new WeakMap(),closeAtlas=map.querySelector('[data-close-atlas]');
   function open(dialog,opener){
@@ -649,6 +648,7 @@ function dispatch(){
   alpha('door',step(2.14,2.86,Math.max(0,scrollY/stride))*(1-.95*tracking*step(.944,.992,ridePos)));
   slider.value=Math.round(ridePos*100);attr(slider,'aria-valuetext',Math.round(ridePos*100)+'% of the example ride');
 }
+const atTerminal=t=>t>=3.98;
 function drawArtwork(t){
   const start=step(.014,.54,t),sweep=step(.10,.56,t),local=step(.33,.94,t);
   const fare=step(1.12,1.87,t)*(1-step(2.10,2.85,t)),print=step(1.25,1.92,t)*(1-step(2.12,2.76,t));
@@ -671,7 +671,7 @@ function drawArtwork(t){
   alpha('garage',step(3.04,3.59,t));attr(id('open-depot'),'y',fmt(650-depot*650));attr(id('open-depot'),'height',665);
   alpha('shed',step(3.27,3.71,t));pose('shed',translate(0,(1-park)*-75));
   fleet.style.opacity=String(step(3.4,3.88,t));fleet.style.transform='translateX('+fmt((1-park)*-34)+'%)';
-  const depotActive=active&&t>=3.98;
+  const depotActive=active&&atTerminal(t);
   if(fleet.inert===depotActive){fleet.inert=!depotActive;personArt.forEach(p=>p.disabled=!depotActive)}
   if(lastRoad!==clearance || !id('strand').dataset.built){
     const d='M'+samples.map((_,i)=>{
@@ -737,6 +737,7 @@ function label(t){
 }
 function paint(){
   scheduled=0;if(!active)return;
+  root.classList.toggle('in-ride',scrollY<=stride*4+hold.offsetHeight+1);
   const t=clip(scrollY/stride,0,4);
   if(progress!==t){label(t);drawArtwork(t);progress=t}
   if(focusAfter>=0&&focusAfter===shown&&Math.abs(t-shown)<.015){
@@ -747,6 +748,7 @@ function requestDraw(){if(!scheduled)scheduled=requestAnimationFrame(paint)}
 function measure(){
   const was=active,last=progress,arrival=snapTarget??nudgeBase,wasStory=was&&scrollY<stride*4+1;
   cancel();touchables.resetPaper();plate.style.width=plate.style.bottom='';
+  root.style.setProperty('--head',$('.site-header').offsetHeight+'px');
   const tall=isTall.matches&&!wideShort.matches;
   active=!reduce.matches&&innerWidth>=300&&innerHeight>=(tall?550:wideShort.matches?360:526);
   root.classList.toggle('motion',active);
@@ -757,11 +759,15 @@ function measure(){
       const bottom=innerWidth<382?33:27;
       const space=h-copy.offsetTop-height-14-bottom;
       if(space<151)active=false;
-      else{plate.style.width=Math.min(innerWidth*.993,space*720/650,590)+'px';plate.style.bottom=bottom+'px'}
+      else{
+        const width=Math.min(stage.clientWidth*.96,space*720/650,510);
+        plate.style.width=width+'px';
+        plate.style.bottom=bottom+(space-width*650/720)*.42+'px';
+      }
     }else if(height>h+3)active=false;
   }
   if(!active){
-    root.classList.remove('motion');
+    root.classList.remove('motion','in-ride');
     for(const n of motionControls)n.hidden=true;
   }
   for(let i=1;i<5;i++){
@@ -962,11 +968,20 @@ function previewWheel(delta,y){
   clearTimeout(pullTimer);pullTimer=setTimeout(relaxPull,153);
   return p.raw;
 }
+// As soon as the terminal tabs are interactive, let the next downward input
+// scroll the article. Even the final frames of autoplay can still call jump().
+function leaveTerminal(delta,y){
+  if(delta<=0||!atTerminal(y/stride))return false;
+  if(move||rolling||elapsed||pullState||touchEndTarget!==null)cancel();
+  wheelWave=wheelArm=null;
+  if(y<4*stride-1)jump(4*stride);
+  return true;
+}
 function wheel(e){
   if(!active||isModal()||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
   if(e.target.closest('.is-grabbing')){if(e.cancelable)e.preventDefault();return}
   const y=e.deltaY,eX=Math.abs(e.deltaX);
-  if(!y)return;
+  if(!y||leaveTerminal(y,scrollY))return;
   if(eX>=Math.abs(y)*1.2){
     if(scrollY<=stride*4+2&&e.cancelable)e.preventDefault();
     return;
@@ -987,23 +1002,21 @@ function wheel(e){
   const flip=previous?.taken&&!same&&gap>74&&mag>=Math.max(28,previous.mag*2.1);
   const renewed=settledBurst&&same&&previous.pulses>=5&&gap>=124&&life>330&&
     previous.mag<=Math.max(8,previous.peak*.16)&&mag>=Math.max(36,previous.mag*3.2,previous.peak*.48);
-  if(!previous||gap>183&&!tail||flip||renewed||!same&&(!previous.taken||previous.released)){
+  if(!previous||gap>183&&!tail||flip||renewed||!same&&!previous.taken){
     wheelWave={start:now,last:now,direction,mag:0,peak:0,pulses:0,power:0,drives:0,taken:false,nudged:false};
   }
   const wave=wheelWave,prevMag=wave.mag;
   wave.last=now;
   if(direction===wave.direction){wave.mag=mag;wave.peak=Math.max(wave.peak,mag);wave.pulses++}
-  // An already-committed sweep cannot advance another stop. Released
-  // terminal input, by contrast, is just ordinary article scrolling.
+  // An already-committed sweep cannot advance another stop.
   if(wave.taken){
-    if(!wave.released&&e.cancelable)e.preventDefault();
+    if(e.cancelable)e.preventDefault();
     return;
   }
   if(wheelArm?.dir!==direction)wheelArm=null;
   const before=nudgeBase===null?scrollY:nudgeBase*stride;
   const ix=nextIndex(direction,mag);
-  const leaving=ix===null&&direction>0&&before>=stride*4-3&&before<=stride*4+4;
-  if(ix===null&&!leaving&&before>stride*4+4)return;
+  if(ix===null&&before>stride*4+4)return;
   if(ix===4&&before>stride*4+4){
     wave.taken=true;startChapter(4);if(e.cancelable)e.preventDefault();return;
   }
@@ -1019,14 +1032,13 @@ function wheel(e){
     net=previewWheel(direction*mag,before);
   }
   const ready=strong&&(comparable||Math.abs(net)>=110&&Math.sign(net)===direction);
-  if(!ready||ix===null&&!leaving){
+  if(!ready||ix===null){
     if(e.cancelable)e.preventDefault();
     if(!wheelArm&&mag>=62)wheelArm={dir:direction,at:now,mag};
     else if(gapArm>710)wheelArm=mag>=62?{dir:direction,at:now,mag}:null;
     return;
   }
   wave.taken=true;wheelArm=null;
-  if(leaving){clearPull(false);wave.released=true;return}
   if(e.cancelable)e.preventDefault();
   stepChapter(ix,direction);
 }
@@ -1062,7 +1074,9 @@ window.addEventListener('touchmove',e=>{
   if(!swipe.pulled){
     if(ax>9&&ax>ay*(swipe.spin?.76:1.18)){swipe=null;return}
     if(ay<5||ay<ax*(swipe.spin?1.38:1.04))return;
-    const dir=Math.sign(dy),ix=nextIndex(dir,ay,swipe.from);
+    const dir=Math.sign(dy);
+    if(leaveTerminal(dir,swipe.from)){swipe=null;return}
+    const ix=nextIndex(dir,ay,swipe.from);
     if(ix===null)return;
     if(!e.cancelable){
       swipe.native={target:ix,dir};swipe.net=dy;
@@ -1093,7 +1107,7 @@ for(const name of ['touchend','touchcancel'])window.addEventListener(name,()=>{
   }
 },{passive:true,capture:true});
 window.addEventListener('pointerdown',e=>{
-  if(isModal()||e.pointerType==='touch'||e.target.closest('#watch,#roll,#volume,[data-run-ride],#appearance'))return;
+  if(isModal()||e.pointerType==='touch'||e.target.closest('#watch,#roll,#volume,[data-run-ride],[data-appearance]'))return;
   // A bare click does not annul a committed camera move. Native form
   // controls and clickable objects retain their existing handlers.
   if(rolling||elapsed)stopFilm();
@@ -1115,7 +1129,7 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Home'||e.key==='End'){cancel();return}
   if(!active||e.target.closest('a,button,summary')&&e.key===' ')return;
   const dir={ArrowDown:1,PageDown:1,ArrowUp:-1,PageUp:-1,' ':e.shiftKey?-1:1}[e.key];
-  if(!dir)return;
+  if(!dir||leaveTerminal(dir,scrollY))return;
   const ix=nextIndex(dir,e.key.startsWith('Page')||e.key===' '?innerHeight:36);
   if(ix!==null){e.preventDefault();if(!e.repeat)stepChapter(ix,dir)}
 });

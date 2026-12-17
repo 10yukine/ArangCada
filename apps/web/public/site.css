@@ -59,6 +59,12 @@ h3,.lede,.intro,.legal-summary,.download-note,.delete-lead{text-wrap:balance}
 .site-nav a{text-decoration:none;padding:10px 14px;border-radius:8px;transition:background .15s,color .15s}
 .site-nav a:hover{background:var(--mist);color:var(--blue)}
 .site-nav a[aria-current=page]{background:var(--mist);color:var(--blue)}
+.site-nav .download-jump{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  min-height:44px;margin-left:8px;background:var(--blue);color:var(--surface);
+}
+.site-nav .download-jump:hover{background:var(--blue-press);color:var(--surface)}
+.site-nav .download-jump svg{width:17px;height:17px;stroke-width:1.8}
 .appearance{position:relative;display:inline-grid;place-items:center;flex-shrink:0;width:56px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
 .appearance::after{content:"";position:absolute;right:9px;width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
 .appearance select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
@@ -244,7 +250,7 @@ h3{font-weight:600}
 
 /* ---- legal: open reading column with a persistent contents rail ---- */
 .legal-page{background:var(--surface)}
-.legal-page .site-header{background:var(--surface)}
+:is(.legal-page,.ride-page) .site-header{background:var(--surface)}
 .legal-document{min-width:0;max-width:75ch}
 .legal-page .site-footer{background:var(--canvas)}
 .legal-hero{padding-bottom:36px}
@@ -436,13 +442,20 @@ main{overflow-x:clip}
 .delete-done{margin:0;font-size:18px;font-weight:500;color:var(--ink)}
 .delete-help{margin:0;color:var(--muted);font-size:15px;line-height:1.55}
 @media(max-width:760px){
-  /* Three short links: group them instead of spreading them edge to edge. */
-  .legal-page .site-nav{justify-content:flex-start;gap:4px;margin-left:-12px}
-  .legal-page .site-nav a{padding-inline:12px}
+  /* Group the text links and keep the download shortcut at the right edge. */
+  :is(.legal-page,.ride-page) .site-nav{justify-content:flex-start;gap:4px;margin-left:-12px}
+  :is(.legal-page,.ride-page) .site-nav a{padding-inline:12px}
+  .site-nav:has(.download-jump){width:calc(100% + 12px)}
+  .site-nav .download-jump{margin-left:auto}
   .delete-page{padding-top:28px;padding-bottom:56px}
   .delete-lead{font-size:16px}
   .delete-card{margin:20px -4px;padding:20px 18px}
   .delete-button{width:100%;min-height:54px}
+}
+@media(max-width:380px){
+  .site-nav:has(.download-jump){margin-left:-8px;width:calc(100% + 8px)}
+  .site-nav:has(.download-jump) a{padding-inline:8px}
+  .site-nav .download-jump{gap:4px}
 }
 /* /confirm-email: one button and its result. */
 .confirm-button{border:0;cursor:pointer;justify-content:center}

@@ -26,10 +26,11 @@ HTML_TEMPLATE = """<!doctype html>
 <meta name="description" content="{description}">
 <meta name="theme-color" content="#1262D0">
 <link rel="canonical" href="{canonical_url}">
-<link rel="icon" href="/favicon.ico?v=20260930" sizes="any">
-<link rel="icon" href="/favicon.svg?v=20260930" type="image/svg+xml">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261217">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon.png?v=20261217">
+<link rel="icon" type="image/x-icon" href="/favicon.ico?v=20261217">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/site.css?v=20260930d">
+<link rel="stylesheet" href="/site.css?v=20261217">
 
 <!-- Open Graph / Facebook / Messenger -->
 <meta property="og:type" content="article">
@@ -57,7 +58,7 @@ HTML_TEMPLATE = """<!doctype html>
 <a class="skip" href="#document">Skip to document</a>
 <header class="site-header"><div class="wrap header-row">
 <a class="brand" href="/ph"><span class="brand-mark"><img src="/assets/mark.svg" alt="" width="30" height="30"></span>ArangCada</a>
-<nav class="site-nav" aria-label="Main navigation"><a href="/ph">Home</a><a href="/terms"{terms_current}>Terms</a><a href="/policy"{policy_current}>Privacy</a></nav>
+<nav class="site-nav" aria-label="Main navigation"><a href="/ph">Home</a><a href="/terms"{terms_current}>Terms</a><a href="/policy"{policy_current}>Privacy</a><a class="download-jump" href="/ph#download"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Download</a></nav>
 <label class="appearance" data-mode="system"><svg data-mode-icon="system" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.5 3-.6 2.4-2 .9-2.2-.7-2.5 4.3 1.7 1.7v2.3l-1.7 1.7 2.5 4.3 2.3-.7 2 .9.5 2.4h5l.6-2.4 2-.9 2.2.7 2.5-4.3-1.7-1.7v-2.3l1.7-1.7-2.5-4.3-2.3.7-2-.9L14.5 3z"/><circle cx="12" cy="12" r="3"/></svg><svg data-mode-icon="light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg data-mode-icon="dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13A8.5 8.5 0 0 1 11 3.5 8.5 8.5 0 1 0 20.5 13Z"/></svg><select data-appearance aria-label="Appearance" title="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
 </div></header>
 <main id="main">
