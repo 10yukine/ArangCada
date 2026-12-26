@@ -172,7 +172,9 @@ serve(async (req) => {
           targetRole: "driver",
           type: "document_expiring",
           title: days < 0 ? `Your ${name} has expired` : `Your ${name} expires ${when}`,
-          body: days < 0
+          body: record.waiting
+            ? "The renewed one you sent is still waiting for review. Ask your TODA office about it."
+            : days < 0
             ? "You can't get bookings until a renewed one is approved. Tap to send it."
             : "Send the renewed one now so your bookings don't stop.",
         };

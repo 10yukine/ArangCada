@@ -92,17 +92,25 @@ begin
   if v_net then
     select decrypted_secret into v_secret from vault.decrypted_secrets
      where name = 'fcm_webhook_secret' limit 1;
+    if v_secret is null then
+      -- Nothing would arrive, so nothing may count as sent.
+      raise exception 'fcm_webhook_secret is missing from the vault';
+    end if;
   end if;
   for v_row in
     with papers as (
       select d.driver_id, d.document_type,
-             -- A licence approved before documents had dates has its date here.
-             coalesce(d.expires_on,
-                      case when d.document_type = 'drivers_license' then r.license_expires_on end) as expires_on
+             case when d.status = 'approved' then
+               -- A licence approved before documents had dates has its date here.
+               coalesce(d.expires_on,
+                        case when d.document_type = 'drivers_license' then r.license_expires_on end)
+             -- The earlier paper counts until then, while a renewed one waits or
+             -- after it was turned down.
+             else d.earlier_valid_until end as expires_on
         from public.driver_documents d
         join public.driver_profiles r on r.id = d.driver_id
         join public.profiles p on p.id = d.driver_id
-       where d.status = 'approved' and p.status = 'active' and p.role = 'driver'
+       where p.status = 'active' and p.role = 'driver'
     )
     insert into public.document_expiry_notices (driver_id, document_type, expires_on, days_ahead)
     select driver_id, document_type, expires_on,
@@ -121,9 +129,13 @@ begin
         using 'https://zzcqyhtizvkuhrpfneth.supabase.co/functions/v1/dispatch_fcm',
               jsonb_build_object('record', jsonb_build_object(
                 'status', 'document_expiring', 'driver_id', v_row.driver_id,
-                'document_type', v_row.document_type, 'days_left', v_row.expires_on - v_today)),
+                'document_type', v_row.document_type, 'days_left', v_row.expires_on - v_today,
+                'waiting', exists (select 1 from public.driver_documents d
+                                    where d.driver_id = v_row.driver_id
+                                      and d.document_type = v_row.document_type
+                                      and d.status = 'pending'))),
               jsonb_build_object('Content-Type', 'application/json',
-                                 'x-webhook-secret', coalesce(v_secret, ''));
+                                 'x-webhook-secret', v_secret);
     end if;
   end loop;
   return v_sent;

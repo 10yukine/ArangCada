@@ -29,6 +29,7 @@ final adminProvider = NotifierProvider<AdminController, AdminState>(
 class AdminController extends Notifier<AdminState> {
   AdminSession? _connectedSession;
   bool _refreshing = false;
+  int _loads = 0; // finished ones, so an older answer can be told apart
   bool _refreshPending = false;
 
   @override
@@ -150,6 +151,7 @@ class AdminController extends Notifier<AdminState> {
       }
       rethrow;
     } finally {
+      _loads++;
       _refreshing = false;
       if (_refreshPending) {
         _refreshPending = false;
@@ -180,6 +182,7 @@ class AdminController extends Notifier<AdminState> {
     final repository = ref.read(adminRepositoryProvider);
     if (session == null || repository == null) return;
     try {
+      final loads = _loads;
       final all = await repository.loadSafetyReports().timeout(
         const Duration(seconds: 15),
       );
@@ -190,6 +193,7 @@ class AdminController extends Notifier<AdminState> {
       ];
       if (_connectedSession != session) return;
       safetyFeedDown.value = false;
+      if (loads != _loads) return; // a whole reload was faster and is newer
       final known = {for (final report in state.reports) report.id};
       if (reports.any((report) => !known.contains(report.id))) {
         _notifyNewSafetyReport();
@@ -558,7 +562,7 @@ class AdminController extends Notifier<AdminState> {
     return repository.driverDocumentPhotoUrl(path);
   }
 
-  Future<void> uploadDriverDocument({
+  Future<({String id, String path})> uploadDriverDocument({
     required String driverId,
     required String documentType,
     required Uint8List bytes,
@@ -570,7 +574,7 @@ class AdminController extends Notifier<AdminState> {
         'Uploading a driver document requires the live Supabase connection.',
       );
     }
-    await ref
+    final saved = await ref
         .read(adminRepositoryProvider)!
         .uploadDriverDocument(
           driverId: driverId,
@@ -580,6 +584,7 @@ class AdminController extends Notifier<AdminState> {
           contentType: contentType,
         );
     await _reloadAfterWrite();
+    return saved;
   }
 
   Future<void> setDocumentExpiry({

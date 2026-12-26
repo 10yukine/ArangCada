@@ -56,6 +56,14 @@ begin
                                'in_progress', 'emergency_reported')) then
       raise exception 'This driver is on a trip. Archive them once it has ended.' using errcode = '55000';
     end if;
+    if exists (select 1 from public.record_archive where kind = 'driver' and record_id = p_record_id) then
+      return; -- another administrator was first
+    end if;
+    -- Before the mark, which closes the account to status changes.
+    if v_status = 'active' then
+      perform public.admin_set_profile_status(p_record_id, 'suspended', 'Archived: ' || trim(p_reason));
+    end if;
+    update public.profiles set suspended_until = null where id = p_record_id;
   elsif p_kind = 'complaint' then
     select status into v_status from public.complaints where id = p_record_id;
   elsif p_kind = 'sos_report' then
@@ -76,18 +84,25 @@ begin
   if not found then
     return; -- another administrator was first
   end if;
-  if p_kind = 'driver' then
-    if v_status = 'active' then
-      perform public.admin_set_profile_status(p_record_id, 'suspended', 'Archived: ' || trim(p_reason));
-    end if;
-    -- An archived driver must not come back by themselves.
-    update public.profiles set suspended_until = null where id = p_record_id;
-  end if;
   insert into public.admin_audit_logs (actor_id, action, target_profile_id, reason, metadata)
   values (v_uid, 'record.archived', case when p_kind = 'driver' then p_record_id end, trim(p_reason),
           jsonb_build_object('kind', p_kind, 'record_id', p_record_id));
 end;
 $$;
+
+-- A console that has not reloaded yet may still list the driver.
+create function public.refuse_archived_status_change()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.record_archive where kind = 'driver' and record_id = new.id) then
+    raise exception 'This driver is archived. Restore them first.' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+create trigger profiles_refuse_archived_status_change
+  before update of status, suspended_until on public.profiles
+  for each row execute function public.refuse_archived_status_change();
 
 create function public.restore_record(p_kind text, p_record_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -143,6 +158,14 @@ language sql stable security definer set search_path = '' as $$
     left join public.profiles b on b.id = a.archived_by
    where public.is_admin((select auth.uid())) or public.has_admin_scope((select auth.uid()), r.zone)
    order by a.archived_at desc
+$$;
+
+-- As one value: the API cuts a list after 1,000 rows, and a driver missing from
+-- this one would be back in the daily list.
+create function public.archived_records_json()
+returns jsonb language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(to_jsonb(r) order by r.archived_at desc), '[]'::jsonb)
+    from public.archived_records() r
 $$;
 
 -- A driver who deletes their account takes the mark along.
@@ -264,11 +287,13 @@ declare
 begin
   foreach f in array array[
     'archive_record(text, uuid, text)', 'restore_record(text, uuid)', 'archived_records()',
+    'archived_records_json()',
     'audit_log(text, text, timestamptz, uuid, integer)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end;
 $$;
+revoke all on function public.refuse_archived_status_change() from public, anon, authenticated;
 revoke all on function public.log_session() from public, anon, authenticated;
 revoke all on function public.forget_archived_driver() from public, anon, authenticated;

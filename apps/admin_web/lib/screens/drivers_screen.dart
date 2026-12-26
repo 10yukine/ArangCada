@@ -1288,7 +1288,7 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
       _problem = null;
     });
     try {
-      await ref
+      final saved = await ref
           .read(adminProvider.notifier)
           .uploadDriverDocument(
             driverId: widget.driver.id,
@@ -1298,9 +1298,8 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             contentType: file.kind.contentType,
           );
       _unsent = null;
-      // The new file is on the driver now, so the date goes to that one.
       if (mounted && Driver.datedDocuments.contains(widget.documentType)) {
-        await _askForDate();
+        await _askForDate(saved);
       }
     } catch (error) {
       _unsent = file;
@@ -1310,24 +1309,13 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
     }
   }
 
-  /// The driver as the console has them now. After an upload the one this card
-  /// was opened with still names the previous file.
-  Driver get _current =>
-      ref
-          .read(adminProvider)
-          .drivers
-          .where((driver) => driver.id == widget.driver.id)
-          .firstOrNull ??
-      widget.driver;
-
   /// True once a date is saved.
-  Future<bool> _askForDate() async {
-    final driver = _current;
-    final documentId = driver.documentIds[widget.documentType];
-    final path = driver.documentPaths[widget.documentType];
-    if (documentId == null || path == null) return false;
+  /// The date is for [file], which may be newer than what this card shows yet.
+  Future<bool> _askForDate(({String id, String path}) file) async {
     final today = DateUtils.dateOnly(DateTime.now());
-    final known = driver.documentDates[widget.documentType];
+    final known = file.path == _shown?.path
+        ? widget.driver.documentDates[widget.documentType]
+        : null;
     final picked = await showDatePicker(
       context: context,
       helpText: 'Expiry date printed on the document',
@@ -1346,8 +1334,8 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
       await ref
           .read(adminProvider.notifier)
           .setDocumentExpiry(
-            documentId: documentId,
-            storagePath: path,
+            documentId: file.id,
+            storagePath: file.path,
             expiresOn: picked,
           );
       return true;
@@ -1359,13 +1347,30 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
     }
   }
 
+  /// The file on this card right now.
+  ({String id, String path})? get _shown {
+    final id = widget.driver.documentIds[widget.documentType];
+    final path = widget.driver.documentPaths[widget.documentType];
+    return id == null || path == null ? null : (id: id, path: path);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DriverDocumentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.driver.documentPaths[widget.documentType];
+    if (!_busy && before != null && before != _shown?.path) {
+      _problem = 'The file here has just changed. Look at this one.';
+    }
+  }
+
   Future<void> _review({required bool approve}) async {
-    final documentId = widget.driver.documentIds[widget.documentType];
-    if (documentId == null) return;
+    // Held on to: the driver may send another file while a window is open.
+    final file = _shown;
+    if (file == null) return;
     if (approve &&
         Driver.datedDocuments.contains(widget.documentType) &&
-        _current.documentDates[widget.documentType] == null &&
-        !await _askForDate()) {
+        widget.driver.documentDates[widget.documentType] == null &&
+        !await _askForDate(file)) {
       return;
     }
     if (!mounted) return;
@@ -1410,8 +1415,8 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
       await ref
           .read(adminProvider.notifier)
           .reviewDriverDocument(
-            documentId: documentId,
-            storagePath: widget.driver.documentPaths[widget.documentType] ?? '',
+            documentId: file.id,
+            storagePath: file.path,
             approve: approve,
             rejectionReason: reason,
           );
@@ -1542,7 +1547,9 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
                     ),
                   ),
                   TextButton(
-                    onPressed: _busy ? null : _askForDate,
+                    onPressed: _busy || _shown == null
+                        ? null
+                        : () => _askForDate(_shown!),
                     child: Text(date == null ? 'Add the date' : 'Change'),
                   ),
                 ],

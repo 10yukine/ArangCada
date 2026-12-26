@@ -1,6 +1,6 @@
 -- pgTAP: expiry dates and notices (20261226180000).
 begin;
-select plan(17);
+select plan(18);
 
 insert into auth.users (id, email, raw_user_meta_data)
 select ('00000000-0000-0000-0000-0000000114' || s)::uuid, 'ex-' || s || '@example.test',
@@ -67,5 +67,9 @@ select ok(pg_temp.notices() not like '%or_cr%', 'a suspended or archived driver 
 update public.profiles set status = 'active' where id::text like '%114b2';
 select public.send_document_expiry_notices();
 select ok(pg_temp.notices() like '%or_cr 7%', 'until they are back');
+update public.driver_documents set status = 'rejected', rejection_reason = 'Blurred', earlier_valid_until = pg_temp.days(1)
+ where driver_id::text like '%114b2' and document_type = 'or_cr';
+select public.send_document_expiry_notices();
+select ok(pg_temp.notices() like '%or_cr 1%', 'a turned-down renewal still warns before the earlier paper stops counting');
 select * from finish();
 rollback;

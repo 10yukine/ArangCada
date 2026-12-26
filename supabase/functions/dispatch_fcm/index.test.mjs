@@ -58,6 +58,7 @@ test('a paper about to run out tells its driver', async () => {
   assert.match((await send(paper(0))).push.notification.title, /expires today$/);
   assert.match((await send(paper(1, 'or_cr'))).push.notification.title, /^Your OR\/CR expires tomorrow$/);
   assert.match((await send(paper(-2))).push.notification.body, /can't get bookings/);
+  assert.match((await send({ ...paper(1), waiting: true })).push.notification.body, /still waiting for review/);
 });
 
 test('trips still say which trip', async () => {

@@ -314,7 +314,7 @@ class SupabaseAdminRepository {
           .order('created_at', ascending: false)
           .limit(100),
       if (session.role == AdminRole.lgu) loadReportedChats(session),
-      client.rpc('archived_records'),
+      client.rpc('archived_records_json'),
       client.rpc('account_flags'),
       client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
@@ -823,7 +823,8 @@ class SupabaseAdminRepository {
   /// the path -- that RPC is what actually resets status to pending and
   /// writes the audit row, not this method. Path convention matches
   /// profile-photos: {driver_id}/{document_type}-{timestamp}.{ext}.
-  Future<void> uploadDriverDocument({
+  /// Answers which document it became and where its file is.
+  Future<({String id, String path})> uploadDriverDocument({
     required String driverId,
     required String documentType,
     required Uint8List bytes,
@@ -842,7 +843,7 @@ class SupabaseAdminRepository {
         // A stalled connection never answers. Ten megabytes over a weak
         // signal still fits in this.
         .timeout(const Duration(minutes: 2));
-    await client.rpc(
+    final row = await client.rpc(
       'admin_upsert_driver_document',
       params: {
         'p_driver_id': driverId,
@@ -850,6 +851,7 @@ class SupabaseAdminRepository {
         'p_storage_path': path,
       },
     );
+    return (id: (row as Map)['id'].toString(), path: path);
   }
 
   Future<void> setDocumentExpiry({

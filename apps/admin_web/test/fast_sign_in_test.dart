@@ -38,13 +38,13 @@ class _Repository extends Fake implements SupabaseAdminRepository {
   }
 
   @override
-  Future<void> uploadDriverDocument({
+  Future<({String id, String path})> uploadDriverDocument({
     required String driverId,
     required String documentType,
     required Uint8List bytes,
     required String fileExtension,
     required String contentType,
-  }) async {}
+  }) async => (id: 'doc', path: 'driver/doc.jpg');
   @override
   void dispose() {}
 }

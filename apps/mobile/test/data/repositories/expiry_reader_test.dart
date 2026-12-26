@@ -34,6 +34,21 @@ void main() {
     expect(read('Issued 01/05/2026'), isNull);
   });
 
+  test('the nearest date wins over a later one for something else', () {
+    expect(
+      read(
+        'REGISTRATION VALID UNTIL 05/31/2027\nINSURANCE COC\n'
+        'POLICY PERIOD 06/01/2027 TO 06/01/2028',
+      ),
+      DateTime(2027, 5, 31),
+    );
+    expect(
+      read('Expiration Date\nAgency\n2003/05/06\nM 65\n2032/10/04'),
+      DateTime(2032, 10, 4),
+    );
+    expect(read('Expiration Date\nBirth 2003/05/06'), isNull);
+  });
+
   test('nothing is made up from noise', () {
     expect(read(''), isNull);
     expect(read('Expiration Date 2028/02/30'), isNull);

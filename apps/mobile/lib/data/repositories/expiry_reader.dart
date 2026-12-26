@@ -55,26 +55,38 @@ final _monthName = RegExp(
 
 /// The expiry date in [text], or null when it isn't clear which one it is.
 ///
-/// Next to words like "Expiration date" or "Valid until" the latest date wins,
-/// because a birth date or an issue date may stand beside it. Without such
-/// words only a date that is the single one still ahead counts.
+/// The date nearest to words like "Expiration date" or "Valid until" wins, and
+/// one still ahead wins over one that has passed, because a birth date or an
+/// issue date may stand beside it. Without such words only a date that is the
+/// single one still ahead counts.
 @visibleForTesting
 DateTime? findExpiryDate(String text, DateTime today) {
   final lines = text.split('\n');
-  final near = <DateTime>[
-    for (final (index, line) in lines.indexed)
-      if (_label.hasMatch(line))
-        // The value is often printed under its label.
-        for (final value in lines.skip(index).take(3)) ..._dates(value),
-  ];
-  if (near.isNotEmpty) {
-    return near.reduce((a, b) => a.isAfter(b) ? a : b);
+  DateTime? near(bool Function(DateTime) wanted) {
+    // The value is often printed under its label, so the label's own line
+    // first, then the next two.
+    for (var below = 0; below < 3; below++) {
+      final dates = [
+        for (final (index, line) in lines.indexed)
+          if (index >= below && _label.hasMatch(lines[index - below]))
+            ..._dates(line).where(wanted),
+      ];
+      if (dates.isNotEmpty) {
+        return dates.reduce((a, b) => a.isAfter(b) ? a : b);
+      }
+    }
+    return null;
   }
+
   final ahead = {
     for (final date in _dates(text))
       if (date.isAfter(today)) date,
   };
-  return ahead.length == 1 ? ahead.single : null;
+  // Too long ago is a birth date, not an old expiry date.
+  final oldest = DateTime(today.year - 10, today.month, today.day);
+  return near((date) => !date.isBefore(today)) ??
+      (ahead.length == 1 ? ahead.single : null) ??
+      near((date) => date.isAfter(oldest));
 }
 
 Iterable<DateTime> _dates(String text) sync* {

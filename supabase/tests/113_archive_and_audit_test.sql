@@ -1,6 +1,6 @@
 -- pgTAP: archive, restore and the audit log (20261226170000).
 begin;
-select plan(26);
+select plan(30);
 
 insert into auth.users (id, email, raw_user_meta_data)
 select ('00000000-0000-0000-0000-0000000113' || s)::uuid, 'ad-' || s || '@example.test',
@@ -62,6 +62,10 @@ select results_eq($$select kind, title, reason from public.archived_records() or
 select is((select keep_until from public.archived_records() where kind = 'driver'),
   ((now() at time zone 'Asia/Manila')::date + interval '3 years')::date, 'and kept for three years');
 select is((select status::text from public.profiles where id::text like '%113b2'), 'suspended', 'an archived driver cannot work');
+select throws_ok($$select public.admin_suspend_profile('00000000-0000-0000-0000-0000000113b2', now() + interval '7 days', 'From an old screen')$$,
+  '55000', 'This driver is archived. Restore them first.', 'nobody can suspend them from a console that still lists them');
+select throws_ok($$select public.admin_set_profile_status('00000000-0000-0000-0000-0000000113b2', 'active', 'Back')$$, '55000', null, 'or reactivate them');
+select is(jsonb_array_length(public.archived_records_json()), 2, 'the console gets the whole archive as one value');
 select lives_ok($$select public.restore_record('driver', '00000000-0000-0000-0000-0000000113b2')$$, 'restore');
 select is((select status::text from public.profiles where id::text like '%113b2'), 'active', 'and the driver is active again');
 select public.admin_suspend_profile('00000000-0000-0000-0000-0000000113b2', now() + interval '3 days', 'Three days');
@@ -99,5 +103,7 @@ select is((select count(*)::int from public.record_archive where kind = 'driver'
 set local role authenticated;
 select is_empty($$select * from public.audit_log(null, 'AD b2')$$, 'and no name stays in the log');
 select ok(exists (select 1 from public.audit_log('sign_ins') where actor_name = 'Deleted account'), 'though what happened does');
+reset role;
+select ok(not has_table_privilege('authenticated', 'public.record_archive', 'select'), 'SECURITY: still closed');
 select * from finish();
 rollback;
