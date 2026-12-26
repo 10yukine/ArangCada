@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../app/theme/app_dimensions.dart';
 import '../../core/widgets/empty_state_card.dart';
@@ -21,9 +22,78 @@ class DriverDocumentsScreen extends ConsumerStatefulWidget {
 class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
   Future<DriverRecords?>? _records;
 
+  String? _sending;
+
   void _reload() => setState(() {
     _records = ref.read(driverDocumentsRepositoryProvider)?.load();
+    ref.invalidate(driverRecordsProvider);
   });
+
+  void _say(String message) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(message)));
+
+  /// Photo first, then the date on it, then send. Backing out of either step
+  /// sends nothing.
+  Future<void> _sendDocument(String type) async {
+    final repository = ref.read(driverDocumentsRepositoryProvider);
+    if (repository == null || _sending != null) return;
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              subtitle: const Text('Lay it flat and keep all four corners in.'),
+              onTap: () => Navigator.pop(sheet, ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.pop(sheet, ImageSource.gallery),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    Uint8List? bytes;
+    try {
+      bytes = await ref.read(documentPhotoProvider)(source);
+    } catch (_) {
+      if (mounted) _say('Could not open the camera or gallery.');
+      return;
+    }
+    if (bytes == null || !mounted) return;
+    DateTime? expiresOn;
+    if (DriverDocument.dated.contains(type)) {
+      final today = DateTime.now();
+      expiresOn = await showDatePicker(
+        context: context,
+        helpText: 'Expiry date printed on the document',
+        initialDate: today,
+        firstDate: today,
+        lastDate: DateTime(today.year + 10, today.month, today.day),
+      );
+      if (expiresOn == null || !mounted) return;
+    }
+    setState(() => _sending = type);
+    try {
+      await repository.submit(type: type, bytes: bytes, expiresOn: expiresOn);
+      if (!mounted) return;
+      _say('Sent. Your LGU/TODA office will review it.');
+      _reload();
+    } on DriverDocumentException catch (error) {
+      if (mounted) _say(error.message);
+    } finally {
+      if (mounted) setState(() => _sending = null);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +143,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                     padding: const EdgeInsets.all(AppSpacing.md),
                     children: [
                       const Text(
-                        'Managed by your LGU/TODA office. Contact them for corrections or replacement documents.',
+                        'Send a clear photo of each document. Your LGU/TODA office checks it before it counts. You can also bring your papers there and they will add them for you.',
                       ),
                       const SizedBox(height: AppSpacing.md),
                       _RecordField(
@@ -119,13 +189,28 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                                     ? 'Not uploaded'
                                     : [
                                         _status(document.status),
+                                        ?_expiry(document),
                                         if (document.rejectionReason != null)
                                           document.rejectionReason!,
                                       ].join('\n'),
                               ),
-                              trailing: document == null
-                                  ? null
-                                  : const Icon(Icons.open_in_full),
+                              trailing: _sending == entry.key
+                                  ? const SizedBox.square(
+                                      dimension: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : TextButton(
+                                      onPressed: _sending == null
+                                          ? () => _sendDocument(entry.key)
+                                          : null,
+                                      child: Text(
+                                        document == null
+                                            ? 'Add photo'
+                                            : 'Replace',
+                                      ),
+                                    ),
                               onTap: document == null
                                   ? null
                                   : () => showDialog<void>(
@@ -151,6 +236,30 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       ),
     );
   }
+}
+
+/// Asks the phone for one photo. Replaced in tests.
+final documentPhotoProvider =
+    Provider<Future<Uint8List?> Function(ImageSource)>(
+      (ref) => (source) async {
+        final file = await ImagePicker().pickImage(
+          source: source,
+          maxWidth: 2000,
+          imageQuality: 85,
+        );
+        return file?.readAsBytes();
+      },
+    );
+
+String? _expiry(DriverDocument document) {
+  final date = document.expiresOn;
+  if (date == null) return null;
+  final day =
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+  return (document.daysLeft(DateTime.now()) ?? 0) < 0
+      ? 'Expired $day'
+      : 'Valid until $day';
 }
 
 String _status(String value) => switch (value) {
@@ -243,6 +352,14 @@ class _DocumentViewerState extends State<_DocumentViewer> {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError || !snapshot.hasData) return _error();
+            if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
+              return const EmptyStateCard(
+                icon: Icons.picture_as_pdf_outlined,
+                title: 'Saved as a PDF',
+                message:
+                    'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+              );
+            }
             _image ??= MemoryImage(snapshot.data!);
             return Center(
               child: InteractiveViewer(

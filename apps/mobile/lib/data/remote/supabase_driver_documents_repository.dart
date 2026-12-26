@@ -37,7 +37,7 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
       _client.from('profiles').select('status').eq('id', id).single(),
       _client
           .from('driver_documents')
-          .select('id, document_type, status, rejection_reason')
+          .select('id, document_type, status, rejection_reason, expires_on')
           .eq('driver_id', id)
           .order('created_at'),
     ]).timeout(_timeout);
@@ -60,6 +60,7 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
             type: row['document_type'] as String,
             status: row['status'] as String,
             rejectionReason: row['rejection_reason'] as String?,
+            expiresOn: DateTime.tryParse(row['expires_on'] as String? ?? ''),
           ),
       ],
     );
@@ -92,5 +93,69 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
       throw StateError('This document could not be downloaded.');
     }
     return response.bodyBytes;
+  }
+
+  static String? _photoExtension(Uint8List b) {
+    if (b.length < 12) return null;
+    if (b[0] == 0xFF && b[1] == 0xD8) return 'jpg';
+    if (b[0] == 0x89 && b[1] == 0x50) return 'png';
+    if (b[0] == 0x52 && b[8] == 0x57 && b[9] == 0x45) return 'webp';
+    return null;
+  }
+
+  @override
+  Future<void> submit({
+    required String type,
+    required Uint8List bytes,
+    DateTime? expiresOn,
+  }) async {
+    final id = _userId();
+    // By content: a phone can hand over a name with no extension, and Storage
+    // refuses a file it cannot tell is a photo.
+    final extension = _photoExtension(bytes);
+    if (extension == null) {
+      throw const DriverDocumentException(
+        'That file is not a photo this app can send. Take a new picture.',
+      );
+    }
+    final path =
+        '$id/$type-${DateTime.now().millisecondsSinceEpoch}.$extension';
+    try {
+      await _client.storage
+          .from('driver-documents')
+          .uploadBinary(path, bytes)
+          .timeout(const Duration(minutes: 2));
+      _checkSession(id);
+      await _client
+          .rpc(
+            'submit_driver_document',
+            params: {
+              'p_document_type': type,
+              'p_storage_path': path,
+              'p_expires_on': expiresOn?.toIso8601String().substring(0, 10),
+            },
+          )
+          .timeout(_timeout);
+    } on PostgrestException catch (error) {
+      // 22023 and 42501 are raised with a sentence for the driver.
+      throw DriverDocumentException(
+        const {'22023', '42501'}.contains(error.code)
+            ? error.message
+            : 'The server did not accept the photo. Try again.',
+      );
+    } on StorageException catch (error) {
+      throw DriverDocumentException(
+        error.statusCode == '413'
+            ? 'That photo is over 10 MB. Take a new picture.'
+            : 'The server did not accept the photo. Try again later, or bring '
+                  'the document to your LGU/TODA office.',
+      );
+    } on DriverDocumentException {
+      rethrow;
+    } catch (_) {
+      throw const DriverDocumentException(
+        'The connection dropped before the photo was saved. Try again.',
+      );
+    }
   }
 }

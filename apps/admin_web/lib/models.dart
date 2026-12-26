@@ -127,6 +127,7 @@ class Driver {
     this.documentStatuses = const {},
     this.documentIds = const {},
     this.documentPaths = const {},
+    this.documentNotes = const {},
     this.firstName,
     this.lastName,
   });
@@ -216,6 +217,9 @@ class Driver {
       documentStatuses: documentStatuses,
       documentIds: documentIds,
       documentPaths: documentPaths,
+      documentNotes: row['document_notes'] is Map
+          ? Map<String, String>.from(row['document_notes'] as Map)
+          : const <String, String>{},
     );
   }
 
@@ -239,6 +243,9 @@ class Driver {
   final Map<String, String> documentStatuses;
   final Map<String, String> documentIds;
   final Map<String, String> documentPaths;
+
+  /// Who sent each document and when it expires, ready to show beside it.
+  final Map<String, String> documentNotes;
 
   String get effectiveFirstName {
     if (firstName != null && firstName!.trim().isNotEmpty) {
@@ -303,6 +310,7 @@ class Driver {
     documentStatuses: documentStatuses,
     documentIds: documentIds,
     documentPaths: documentPaths,
+    documentNotes: documentNotes,
   );
 }
 

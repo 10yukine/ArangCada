@@ -836,7 +836,7 @@ Future<void> _showDriver(
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Uploaded on the driver’s behalf after their paper submission is checked in person. Only this administrator’s view mints a signed link to a file -- never a public URL, and it expires in 5 minutes.',
+                    'Drivers can send photos from the app. Compare each one with the paper before approving it, dates included. You can also upload for a driver who cannot. Only this administrator’s view mints a signed link to a file -- never a public URL, and it expires in 5 minutes.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -1294,7 +1294,7 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Reason',
-              hintText: 'Required -- shown to no one but the audit trail',
+              hintText: 'The driver reads this in the app',
             ),
           ),
           actions: [
@@ -1423,6 +1423,11 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
               );
             },
           ),
+          if (widget.driver.documentNotes[widget.documentType] case final note?)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 4),
+              child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+            ),
           if (_problem case final problem?)
             Padding(
               padding: const EdgeInsets.only(left: 30, top: 6),

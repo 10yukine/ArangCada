@@ -295,7 +295,10 @@ class SupabaseAdminRepository {
       client.from('toda_zones').select('id, name, boundary'),
       client
           .from('driver_documents')
-          .select('id, driver_id, document_type, status, storage_path'),
+          .select(
+            'id, driver_id, document_type, status, storage_path, '
+            'expires_on, sent_by_driver',
+          ),
       client
           .from('complaints')
           .select(
@@ -348,6 +351,7 @@ class SupabaseAdminRepository {
     final documentStatuses = <String, Map<String, String>>{};
     final documentIds = <String, Map<String, String>>{};
     final documentPaths = <String, Map<String, String>>{};
+    final documentNotes = <String, Map<String, String>>{};
     for (final row in documentRows) {
       final driverId = row['driver_id']?.toString();
       final type = row['document_type']?.toString();
@@ -358,6 +362,13 @@ class SupabaseAdminRepository {
       if (documentId != null) (documentIds[driverId] ??= {})[type] = documentId;
       final path = row['storage_path']?.toString();
       if (path != null) (documentPaths[driverId] ??= {})[type] = path;
+      final notes = [
+        if (row['sent_by_driver'] == true) 'Sent by the driver',
+        if (row['expires_on'] case final String day) 'Expires $day',
+      ];
+      if (notes.isNotEmpty) {
+        (documentNotes[driverId] ??= {})[type] = notes.join(' · ');
+      }
     }
 
     // Known limit: only sees driver cancellations among the 100 most recent
@@ -404,6 +415,9 @@ class SupabaseAdminRepository {
                 const <String, String>{},
             'document_paths':
                 documentPaths[row['driver_id']?.toString()] ??
+                const <String, String>{},
+            'document_notes':
+                documentNotes[row['driver_id']?.toString()] ??
                 const <String, String>{},
           }),
       ],

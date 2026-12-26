@@ -39,6 +39,19 @@ class _Repository implements DriverDocumentsRepository {
     return pending == null ? records : pending!.future;
   }
 
+  final submitted = <(String, DateTime?)>[];
+  String? refusal;
+
+  @override
+  Future<void> submit({
+    required String type,
+    required Uint8List bytes,
+    DateTime? expiresOn,
+  }) async {
+    if (refusal case final message?) throw DriverDocumentException(message);
+    submitted.add((type, expiresOn));
+  }
+
   @override
   Future<Uint8List> loadDocument(String id) async {
     expect(id, 'doc-a');
@@ -71,6 +84,9 @@ void main() {
       driverDocumentsRepositoryProvider.overrideWithValue(
         demo ? null : repository,
       ),
+      documentPhotoProvider.overrideWithValue(
+        (source) async => Uint8List.fromList(const [0xFF, 0xD8]),
+      ),
     ],
     child: const MaterialApp(home: DriverDocumentsScreen()),
   );
@@ -92,6 +108,46 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Not uploaded'), findsWidgets);
+  });
+
+  Future<void> choosePhoto(WidgetTester tester, String label) async {
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text(label), 250);
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(ListTile, label),
+        matching: find.byType(TextButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Take a photo'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a licence photo is sent with the date printed on it', (
+    tester,
+  ) async {
+    await choosePhoto(tester, 'Driver’s licence');
+    expect(repository.submitted, isEmpty, reason: 'the date is asked first');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(repository.submitted.single.$1, 'drivers_license');
+    expect(repository.submitted.single.$2, isNotNull);
+    expect(find.textContaining('will review it'), findsOneWidget);
+  });
+
+  testWidgets('no date means nothing is sent', (tester) async {
+    await choosePhoto(tester, 'Driver’s licence');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(repository.submitted, isEmpty);
+  });
+
+  testWidgets('a refused document says why', (tester) async {
+    repository.refusal = 'The connection dropped. Try again.';
+    await choosePhoto(tester, 'MTOP / franchise permit');
+    expect(find.text('The connection dropped. Try again.'), findsOneWidget);
   });
 
   testWidgets('load error is safe and retry reloads records', (tester) async {

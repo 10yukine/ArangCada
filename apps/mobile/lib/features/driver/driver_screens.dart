@@ -28,6 +28,7 @@ import '../../demo/demo_simulation.dart';
 import '../../domain/fare/fare_matrix.dart';
 import '../../domain/state/driver_trip_state_machine.dart';
 import '../../domain/models/demo_user.dart';
+import 'driver_documents_card.dart';
 
 final driverScreenAwakeProvider = Provider<Future<void> Function(bool)>(
   (ref) =>
@@ -118,6 +119,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     }
     if (ref.read(demoStateProvider).currentUser?.isDemoAccount != false) return;
     if (state == AppLifecycleState.resumed) {
+      // A review may have happened while the app was in the background.
+      ref.invalidate(driverRecordsProvider);
       _locateDriver();
       _startGpsTimer();
     } else {
@@ -522,6 +525,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                   ],
                 ),
                 const SizedBox(height: 14),
+                const DriverDocumentsCard(),
                 _AvailabilityCard(
                   online: state.driverTrip.isOnline,
                   canToggle:

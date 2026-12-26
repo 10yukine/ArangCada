@@ -33,6 +33,7 @@ import '../repositories/fare_repository.dart';
 import '../repositories/safety_repository.dart';
 import '../repositories/saved_places_repository.dart';
 import '../repositories/driver_documents_repository.dart';
+import '../../domain/models/demo_user.dart';
 import '../remote/supabase_driver_documents_repository.dart';
 
 final driverDocumentsRepositoryProvider =
@@ -44,6 +45,23 @@ final driverDocumentsRepositoryProvider =
       ref.onDispose(transport.close);
       return SupabaseDriverDocumentsRepository(client, transport);
     });
+
+/// The signed-in driver's papers, for the home card. Null for anyone else and
+/// whenever they cannot be read: a card is a reminder, never an error.
+final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
+  ref,
+) async {
+  final repository = ref.watch(driverDocumentsRepositoryProvider);
+  final role = ref.watch(
+    demoStateProvider.select((state) => state.currentUser?.role),
+  );
+  if (repository == null || role != DemoRole.driver) return null;
+  try {
+    return await repository.load();
+  } catch (_) {
+    return null;
+  }
+}, retry: (_, _) => null);
 
 final savedPlacesRepositoryProvider =
     Provider.autoDispose<SavedPlacesRepository>((ref) {
