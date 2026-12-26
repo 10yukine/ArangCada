@@ -35,37 +35,6 @@ class BrandTile extends StatelessWidget {
   );
 }
 
-/// The splash moment: the app tile on a soft radial halo. Decorative only.
-class BrandStage extends StatelessWidget {
-  const BrandStage({super.key, this.size = 360, this.onBrand = false});
-  final double size;
-
-  /// On the blue brand gradient the halo is white; on light surfaces it is
-  /// the mobile splash's pale blue.
-  final bool onBrand;
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-    child: SizedBox.square(
-      dimension: size,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            colors: onBrand
-                ? [
-                    Colors.white.withValues(alpha: .30),
-                    Colors.white.withValues(alpha: 0),
-                  ]
-                : const [Color(0xFFE4F0FE), Color(0x00E4F0FE)],
-          ),
-        ),
-        child: Center(child: BrandTile(size: size * .46)),
-      ),
-    ),
-  );
-}
-
 class AdminLoadingScreen extends StatelessWidget {
   const AdminLoadingScreen({super.key, required this.label});
   final String label;
@@ -297,79 +266,6 @@ StatusTone fareClassClaimTone(String status) => switch (status) {
   'rejected' => StatusTone.danger,
   _ => StatusTone.warning,
 };
-
-class MetricCard extends StatelessWidget {
-  const MetricCard({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.detail,
-    required this.icon,
-    this.tone = AdminColors.primary,
-    this.onTap,
-  });
-  final String label;
-  final String value;
-  final String detail;
-  final IconData icon;
-  final Color tone;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    label: '$label: $value. $detail',
-    button: onTap != null,
-    onTap: onTap,
-    excludeSemantics: true,
-    child: Panel(
-      onTap: onTap,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: context.adminColor(tone).withValues(alpha: .12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, color: context.adminColor(tone), size: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: context.adminColor(AdminColors.muted),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            value,
-            style: Theme.of(
-              context,
-            ).textTheme.displaySmall?.copyWith(fontSize: 32, height: 1),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            detail,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    ),
-  );
-}
 
 class EmptyState extends StatelessWidget {
   const EmptyState({super.key, required this.message});

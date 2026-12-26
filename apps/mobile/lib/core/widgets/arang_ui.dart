@@ -579,58 +579,6 @@ class ArangIconButton extends StatelessWidget {
   }
 }
 
-/// Search/destination field styled like the prototype's `.field`.
-class ArangField extends StatelessWidget {
-  const ArangField({
-    required this.icon,
-    required this.text,
-    required this.onTap,
-    this.muted = true,
-    super.key,
-  });
-
-  final IconData icon;
-  final String text;
-  final VoidCallback onTap;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
-        side: BorderSide(color: AppColors.border),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: AppColors.textMuted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: muted ? AppColors.textMuted : AppColors.ink,
-                    fontWeight: muted ? FontWeight.w400 : FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// The route pair used wherever a trip is shown: a round dot for pickup and a
 /// location pin for the destination, told apart by shape as well as label.
 /// Both sit in a 20 px column so stacked rows line up.
