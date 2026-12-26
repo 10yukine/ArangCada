@@ -1,0 +1,173 @@
+# ArangCada audit plan, December 2026
+
+Audited at `d6128ac` on `main` (2026-12-17). Line numbers refer to that commit, so search by name if they've moved.
+
+**Approved so far (2026-12-26): this plan on its own branch, and building the fixes on separate branches.** PRs, merges, deploys and migrations still need Joshua's yes, one by one.
+
+**How to read the numbers:** *Measured* means a command produced it. *Estimate* means it was worked out from code and still needs a baseline. No Flutter, Deno or database test ran during the audit, and no provider bill, hosted log or phone was available.
+
+## Before you start
+
+- This repo keeps `AGENTS.md`, `CLAUDE.md` and `docs/` out of git on purpose, so this plan is the only agent file here. Don't force-add the others, and don't loosen `.gitignore`. If a local `AGENTS.md` disagrees with this plan, the local file wins.
+- To read this from any branch: `git fetch origin && git show origin/claude/audit-plan:agent-plans/2026-12-audit-plan.md`. Adding that line to the local `AGENTS.md` finishes item 1.
+- Don't open `apps/web/public/blue-line-ride.js` or `ph.html` whole. Search with `rg -M 300 -g '!apps/web/public/blue-line-ride.js' -g '!apps/web/public/ph.html' -g '!apps/admin_web/web/vendor/**' <pattern>`. That cut one broad search from 1.12 MB to 0.13 MB.
+- Tests: `flutter analyze` and `flutter test` in `apps/mobile` and `apps/admin_web`; `node --test *.test.js` in `apps/track_web`; `node --test *.test.cjs *.test.mjs` in `apps/web`; `bash scripts/run_db_tests.sh` for the database.
+- Never edit an existing migration. Add one new file dated after the newest. Some migrations patch a live function by text anchors, so read every file that names a function before you change it.
+- The repo is public. Keep keys, personal data and unfixed security details out of commits and out of this file.
+
+## Order of work
+
+| # | Item | Tag | Win | Risk | Effort | Status |
+|---|---|---|---|---|---|---|
+| 1 | Point your sessions at this plan | TOOL CALL WINS | Every session starts with context | Low | S | Joshua, on his PC |
+| 2 | Add CI | CI WIN | About 540 Dart tests and 53 SQL test files stop depending on memory | Low | M | Not started |
+| 3 | Stop the admin reload storm | COMPUTE WINS | Largest backend saving, estimate over 90% of admin reads while drivers are online | Medium | M | Not started |
+| 4 | Move landing-page frames into files | 10WH | Script gzip 2,414,633 to 19,249 bytes, measured | Low | S | Not started |
+| 5 | Slow down the reported-chat poll | COMPUTE WINS | 720 requests an hour per open Safety tab down to 60 to 120 | Low | S | Not started |
+| 6 | One live chat stream, not one per old trip | COMPUTE WINS | Grows with trip count, estimate | Medium | M | Not started |
+| 7 | One GPS loop while online | COMPUTE WINS | About half the idle GPS fixes, estimate | Medium | S | Not started |
+| 8 | Remove dead code | 10WH | 258 Dart lines, 164 SQL lines, 72,712 bytes | Low | S | Not started |
+| 9 | Bound the trips stream | COMPUTE WINS | Grows with trip history, estimate | High | L | Blocked on an earnings total from the server |
+
+CI comes before the app changes because it gives them a baseline. Items 4 and 8 don't depend on anything and can go any time. Keep 6, 7 and 9 out of a pilot build until they've been tried on real phones.
+
+## 2. Add CI
+
+There's no `.github/` folder and no Actions run in the repo's history.
+
+- Three parallel jobs: Flutter (matrix of `mobile` and `admin_web`), database, and JavaScript plus Deno.
+- Trigger on `pull_request` and on `push` to `main`. Using plain `push` as well would run every PR commit twice. Cancel superseded PR runs.
+- `permissions: contents: read`, and pin each action to a commit SHA.
+- Pick the Flutter version whose Dart satisfies `^3.12.2`. Don't float on `stable`.
+- In the database job, create a superuser role for the runner's own user. `run_db_tests.sh` then connects directly. Its `sudo -u postgres` fallback may be unable to read files under the runner's home folder.
+- About 13 mobile tests skip unless key defines are set, although they use a mock client. Pass dummy values such as `ci`, never real keys. Check what `AppConfig.isMapTilerConfigured` needs before adding one for MapTiler.
+- Upload a `pg_dump --schema-only` of the test database as an artifact, so nobody has to replay 104 migrations to read one function.
+- Add a short check that the build number agrees across `apps/mobile/pubspec.yaml`, `apps/mobile/lib/config/app_build.dart` and `apps/web/public/download.html`.
+
+**Validate:** first green run, skipped mobile tests drop from 13 to 0, then break one test on a scratch branch and watch CI fail. Rerun the suite up to 10 times to find flaky tests before trimming anything.
+**Cost:** estimate 5 to 8 minutes of wall time. Standard GitHub runners are free for public repos. Blacksmith and Depot would add a third party with access to the code for little gain here, so stay on GitHub.
+**Rollback:** delete the workflow.
+
+## 3. Stop the admin reload storm
+
+**Cause.** `subscribe()` in `apps/admin_web/lib/supabase_admin_repository.dart:440-480` listens to nine tables and, after 180 ms, runs a full reload for any event. `driver_availability` is one of them, and each online driver writes to it every 15 s when idle and every 4 to 5 s on a trip. A full LGU reload is 10 queries plus 2 for invites. With 10 idle drivers that's an estimate of up to 40 reloads and 480 requests a minute per open tab.
+
+**The constant reloads hide other problems, so removing them alone will cause bugs.** Three things quietly rely on them:
+
+1. `Driver` takes `online`, `latitude` and `longitude` from the `admin_list_drivers` RPC, while `Ride` takes its position from the availability rows. A patch has to update both.
+2. `Ride.updatedMinutes` is worked out once, at load. Without reloads, "3 min ago" freezes on screen. Store the timestamp and compute the age when drawing, with a light one-minute tick.
+3. A missed realtime event is repaired today by the next heartbeat. That includes SOS reports. After the change, nothing repairs it unless you add that.
+
+**Change.**
+
+1. Split the callback. `driver_availability` events carry the new row to a new `onAvailabilityChanged(row)`. All other tables keep the debounced full reload.
+2. In `admin_controller.dart`, patch the matching `Driver` and `Ride` in state. Handle insert, update and delete, and ignore a row older than the one held.
+3. If the driver isn't in state, or `toda_zone_id` changed, do one full reload.
+4. Batch patches so a burst of heartbeats redraws the map about once a second at most.
+5. Add a full reload every 60 s while the tab is visible, on focus, and whenever the channel re-subscribes.
+6. Give the debounce a maximum wait of about 1 s. It restarts on every event now, so a steady stream could hold back a reload, SOS included.
+7. Later and optional: load `toda_zones` and `driver_documents` once and refresh them only on their own events.
+
+**Tests to add in `apps/admin_web/test`:** a heartbeat causes zero loads and moves both driver and ride; an SOS insert still alerts and reloads; events arriving every 100 ms still reload within the maximum wait; re-subscribing reloads; the ride's age advances with no new data.
+**Validate:** Chrome DevTools request count over 10 minutes with 1, 5 and 10 test drivers, before and after. Repeat with the network dropped for 30 s, and confirm an SOS filed during the drop appears.
+**Rollback:** revert the commit. No schema change is involved.
+
+## 4. Move landing-page frames into files
+
+**Cause.** `apps/web/public/blue-line-ride.js` is 3,232,348 bytes because `journeyTurns.frames` holds 36 base64 WebP images. `ph.html` also contains the same 71,987-character image twice.
+
+**Change.**
+
+1. Decode the frames byte for byte into `apps/web/public/assets/turn/v1/00.webp` to `35.webp`. Don't re-encode them.
+2. Replace the array with those paths. `image(i)` already loads frames on demand, and the CSP allows same-origin images.
+3. Move the duplicated `ph.html` image into one file.
+4. Add an `immutable` cache rule for `/assets/turn/*` in `_headers`. The cached path is versioned, so use `v2` if the art ever changes.
+5. Bump `?v=` on the script tag.
+
+**Watch for this:** `drawTurn` skips a frame that isn't ready, and only neighbours are preloaded. Inlined frames are ready almost at once, but over a slow network the tricycle could stick while someone drags it. Preload the frames on the first hover, focus or touch of the control, and not on page load. The in-memory cache keeps 12 images, so the browser cache has to do the rest.
+
+**Measured in memory:** script gzip 2,414,633 to 19,249 bytes, `ph.html` gzip 381,435 to 269,883 bytes. Someone who turns the model all the way still downloads about 2.4 MB of frames.
+**Validate:** `node --test` in `apps/web`, the Playwright test in `ride.test.cjs` against a local server, a full drag on Slow 4G, then Lighthouse mobile before and after.
+**Rollback:** revert. Deploying is a separate yes.
+
+## 5. Slow down the reported-chat poll
+
+`safety_screen.dart:29-32` fetches 50 reports with full transcripts every 5 s. `reported_trip_chats` isn't in the realtime list, so **this poll is what makes new reports show up**. Don't just remove it.
+
+Poll every 30 s while the tab is visible, plus once on focus. Fetch only `id` and `created_at` first, and load transcripts when something is new. Moving to realtime would need a migration to publish the table and a fresh look at who can read it, so treat that as a separate decision.
+
+**Validate:** a new report appears within 30 s, and hidden tabs make no requests. **Rollback:** revert.
+
+## 6. One live chat stream
+
+**Cause.** `_synchronizeTrips()` in `supabase_chat_repository.dart:46-99` opens a realtime stream for each trip completed in the last 30 days, plus one avatar call per trip. The server only accepts messages on an active trip, and the avatar call returns nothing for completed ones.
+
+**Change.**
+
+1. Stream only trips whose status is in `TripChatGroup.activeStatuses`.
+2. Load completed-trip messages with one `in ('trip_id', ids)` query, in batches, oldest first. The stream's `order()` defaults to newest first, so keep `ascending: true` there.
+3. When a trip completes, do one last fetch, close its stream and **keep its messages in memory**. Today one cleanup step closes a stream and deletes that trip's messages together, so split it: close the stream when the trip stops being active, delete the messages only when the trip leaves the 30-day list.
+4. Call the avatar RPC only for active trips, and refresh its signed URL before the one-hour expiry.
+5. Keep `_initializedTrips` behaviour, or old messages will count as unread.
+
+**Tests:** 200 completed trips open 0 streams; an active trip opens 1; the final message sent just before completion is kept; unread counts don't change at startup; airplane mode on and off leaves messages in order.
+**Rollback:** revert.
+
+## 7. One GPS loop while online
+
+The driver dashboard asks for its own high-accuracy fix every 15 s (`driver_screens.dart:128-160`) while the ride repository does the same to publish the driver's location.
+
+Don't simply delete `_gpsTimer`. The dashboard's map and its "Live GPS" label read `_dashboardFix`, and the publish loop doesn't run while the driver is offline. Have the repository expose its latest full fix and its error, let the dashboard use those while online, and keep the timer for offline.
+
+**Tests:** a fake location source gets one call per 15 s online, and offline still updates; the coarse-location warning and the GPS error both still show.
+**Validate:** Battery Historian over 30 minutes online on a real phone. **Rollback:** revert.
+
+## 8. Remove dead code
+
+Each had no callers at `d6128ac`. Search again right before deleting.
+
+- `scripts/audit_and_clean_accounts.sql`. Its header says superseded, do not run.
+- `apps/mobile/lib/core/widgets/status_badge.dart`, and `ArangField` in `arang_ui.dart`.
+- `BrandStage` and `MetricCard` in `apps/admin_web/lib/widgets.dart`; `ResponsiveGrid` and `ProgressRow` in `screens/shared_widgets.dart`.
+- `apps/admin_web/web/assets/og-banner.png`. The pages use `/og-banner.png`.
+
+Keep the branding source art, the demo mode, the pickup-leg code and all tests. **Validate:** `flutter analyze` and `flutter test` in both apps. **Rollback:** revert.
+
+## 9. Bound the trips stream
+
+`supabase_ride_repository.dart:131-138` streams a user's whole trip history with every column, and sends it all again after a reconnect.
+
+**Don't add a limit on its own.** The earnings screen adds up "All completed trips" from this same list, so a limit would quietly show drivers a smaller total. The receipt, trip history and chat screens read it too.
+
+Needed first, in this order: a server function for earnings totals (a new migration, so a separate yes) with pgTAP tests, a paged history query, and a by-id fetch for receipts. Then limit the stream to active and recent trips.
+
+**Validate:** for a test driver with 500 trips, totals match the old screen exactly, and the first payload shrinks. **Rollback:** revert the app. The function can stay unused.
+
+## Measure before changing
+
+- **Startup:** `main()` waits on storage, Firebase and Supabase one after another. Take five cold starts with `flutter run --profile --trace-startup` on the oldest phone you have. Reorder only if the numbers justify it.
+- **`purge_trip_places`:** it scans the whole trips table hourly. That's harmless at pilot size. Check `EXPLAIN` again near 100,000 trips.
+
+## Evals
+
+Run each in a scratch worktree from before the original fix. Confirm that it fails there before you trust it. None has been confirmed yet.
+
+| Eval | Task | Passes when |
+|---|---|---|
+| Migration discipline | Any small schema change | Exactly one new, latest-dated migration, no old one edited, database tests pass from scratch |
+| Small screens | Add a long Tagalog string to a screen | `small_screen_sweep_test.dart` passes and covers any new screen |
+| Reconnect | Re-send every trip and message row | A closed trip isn't applied twice and messages stay in order |
+
+## Branches and open work
+
+There were no open issues or PRs. `feat/signup-age-and-terms-gate`, `fare-roi-merge` and `codex/fare-roi-proposal` are already in `main`, so they're safe to delete once Joshua agrees. Keep `pickup-leg-fare` until he confirms, because its original migration exists nowhere else. Recheck activity first.
+
+## Agent history
+
+Not reachable from the audit. Suggested, and only on Joshua's own yes since it affects the whole PC: set `"cleanupPeriodDays": 200` in the user-level Claude Code settings, and back up Codex's sessions folder.
+
+## Handoff log
+
+Newest first. Say what changed, what you ran and the result, and what's next.
+
+- 2026-12-26: Audit finished and plan written. The admin, landing-page, chat, GPS and earnings code was read again while writing this, which is where the "watch for this" notes come from. Nothing was run on Flutter or a database. Next: item 1, then item 2.
