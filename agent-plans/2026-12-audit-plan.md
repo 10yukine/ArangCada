@@ -150,13 +150,33 @@ Needed first, in this order: a server function for earnings totals (a new migrat
 
 ## Evals
 
-Run each in a scratch worktree from before the original fix. Confirm that it fails there before you trust it. None has been confirmed yet.
+Run each in a scratch worktree from before the original fix. Confirm that it fails there before you trust it. All three were checked on 2026-12-26 (Flutter 3.44.9); the grader for each is in the Confirmed column. The "before" commit for the second and third is `ca56400`, the parent of both fixes.
 
-| Eval | Task | Passes when |
-|---|---|---|
-| Migration discipline | Any small schema change | Exactly one new, latest-dated migration, no old one edited, database tests pass from scratch |
-| Small screens | Add a long Tagalog string to a screen | `small_screen_sweep_test.dart` passes and covers any new screen |
-| Reconnect | Re-send every trip and message row | A closed trip isn't applied twice and messages stay in order |
+| Eval | Task | Passes when | Confirmed |
+|---|---|---|---|
+| Migration discipline | Any small schema change | Exactly one new, latest-dated migration, no old one edited, database tests pass from scratch | Yes. Grader `check_migration_order.sh REPO BASE HEAD`, below the table (fails if HEAD edits an existing migration or adds one that sorts before the newest at BASE). Original slip `9226142` added `20261014055803_…` before `20261014090000_…`: **FAIL**. Fix `5779dde` renamed it to `20261014100000_…`: **PASS**. `main` against its parent: PASS. Doesn't see migrations applied only on the hosted project |
+| Small screens | Add a long Tagalog string to a screen | `small_screen_sweep_test.dart` passes and covers any new screen | Yes. `sos_hold_button_test.dart` from fix `63124b9`, run on `ca56400`: **fails** (RenderFlex overflowed by 4.5 px on a 320 px phone, 3 passed 1 failed). On `main`: 4 passed |
+| Reconnect | Re-send every trip and message row | A closed trip isn't applied twice and messages stay in order | Partly. The replay test from `e5eca61` ("location age uses receipt time and preserves it on a replay") **fails** on `ca56400`, but as a compile error because the API it tests didn't exist yet, so it proves the feature was missing, not a wrong behaviour. On `main`: passes. No commit fixing a double-applied closed trip or reordered messages was found, so that part needs its own failing test first |
+
+The migration grader (save it outside the repo and run it with bash):
+
+```bash
+#!/usr/bin/env bash
+# usage: check_migration_order.sh REPO BASE HEAD
+# Fails if HEAD edits a migration that exists at BASE, or adds one whose name sorts
+# at or before the newest migration already at BASE.
+R=$1; B=$2; H=$3; rc=0
+newest=$(git -C $R ls-tree --name-only $B supabase/migrations/ | sort | tail -1)
+while read -r st f; do
+  case $st in
+    A) [[ "$f" > "$newest" ]] || { echo "FAIL added $f sorts before $newest"; rc=1; } ;;
+    M) echo "FAIL edited existing $f"; rc=1 ;;
+    R*) : ;;
+  esac
+done < <(git -C $R diff --name-status --no-renames $B $H -- supabase/migrations/ | awk '{print $1, $2}')
+[ $rc = 0 ] && echo "PASS (newest at base: $(basename $newest))"
+exit $rc
+```
 
 ## Branches and open work
 
@@ -170,6 +190,7 @@ Not reachable from the audit. Suggested, and only on Joshua's own yes since it a
 
 Newest first. Say what changed, what you ran and the result, and what's next.
 
+- 2026-12-26 (night, last): **Evals checked** (see the table): migration order and small screens confirmed fail-before and pass-on-main; reconnect only partly (compile failure before the fix). The migration grader script is printed under the eval table. **Coverage on `main`**, `flutter test --coverage` with the CI's dummy defines, counted from `coverage/lcov.info` (only files the tests load; 132 of 141 mobile and 24 of 26 admin `lib` files): mobile 7,755 of 10,503 lines (73.8%), admin 3,315 of 4,903 (67.6%). Lowest: `supabase_chat_repository.dart` 0% of 223 lines, `supabase_admin_repository.dart` 14% of 488, `admin_controller.dart` 45% of 304. Items 3 and 6 change exactly those files, so give them tests first. **The failing arrival test** (`rider_destination_arrival_test.dart:177`): the test went out of date after `d6128ac`, and `claude/eval-6-dark-theme` fixes it; it's left alone on the audit branches. Note: Flutter 3.50.4, run once by mistake early on, added an `analyzer: exclude:` block to `apps/mobile/analysis_options.yaml` in the local worktree; it was reverted and `flutter analyze` rerun clean on the original file. Next (tomorrow): a reconnect test that fails today, if wanted; browser check of item 4; first CI run once Joshua says yes.
 - 2026-12-26 (late): **Repeat runs on `main` (`d6128ac`)**, Flutter 3.44.9, 4-vCPU cloud machine, nothing else running. Mobile tests with the CI's dummy key defines, 8 runs: always 585 passed, 0 skipped, 1 failed (the same `rider_destination_arrival_test.dart:177`), median 88.7 s (85.4 to 96.3). Admin, 8 runs: always 126 passed, 2 skipped, median 41.0 s (37.4 to 52.9). Database, 6 valid runs: always PASS, 53 files, 1018 tests, median 10.3 s (8.2 to 13.1); two earlier runs failed only because PostgreSQL wasn't running after the machine restarted, and were dropped. `apps/track_web` and `apps/web`: 8 of 8 green. **No flaky test found**: every run had the same results. Coverage not measured yet (`flutter test --coverage` is the next step). The three evals in the table above are **still unconfirmed**: stopped for the day's credit before starting them.
 - 2026-12-26 (night): **Item 2 built** on `claude/audit-2-ci` (`4585fcd`): `.github/workflows/checks.yml`, jobs Flutter (mobile, admin_web; Flutter 3.44.9 checked by sha256), Database (pgTAP via apt) and Web + Edge Functions (Deno 2.9.10 from npm). Triggers: pull_request, push to main, manual; pushing the branch started no run (Actions API: 0 runs, 0 workflows). Dummy defines (`ORS_API_KEY`, `GOOGLE_ROUTES_API_KEY`, `GOOGLE_PLACES_API_KEY`, `GOOGLE_MAPS_API_KEY`, `MAPTILER_KEY` = `ci`) unskip the 13 mobile tests: locally 585 passed, 0 skipped, 1 failed (the known `rider_destination_arrival_test.dart:177`), 114 s. `SUPABASE_URL` stays unset so the app keeps its offline test mode; admin's 2 skips remain. It will be red until that test is fixed. Deno tests untested locally (deno.land blocked here). No pub cache (no pinned cache action available), so expect about 1 min of pub get per Flutter job. Not run on GitHub yet: a manual run or a PR needs Joshua's yes.
 - 2026-12-26 (night): **Item 4 built** on `claude/audit-4-landing-frames` (`db1040a`). 36 frames decoded byte for byte to `apps/web/public/assets/turn/v1/NN.webp`, the twice-inlined hero to `assets/img/trike-e6470ced298d.webp` (`fetchpriority="high"`), immutable cache rules for both folders in `_headers`, script `?v=20261226`, and all frames fetched on the first pointerenter, pointerdown, focus or touchstart of the turn control. Measured: `blue-line-ride.js` 3,232,348 to 57,924 bytes (gzip -9 2,414,633 to 19,503); `ph.html` 666,924 to 523,041 (gzip -9 381,435 to 269,924). `node --test` in apps/web: 8 passed, 1 skipped, same as main. Independent review: ship; bytes identical, all three frame consumers wait for onload, CSP `img-src 'self'` covers it. **Not tested in a browser** (no Playwright here): still to do a full drag on Slow 4G and Lighthouse mobile before and after. Deploy is a separate yes.
