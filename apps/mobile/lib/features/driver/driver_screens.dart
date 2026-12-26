@@ -171,7 +171,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     if (!mounted || !_gpsForeground || _locating) return;
     final publisher = _dashboardPublisher;
     if (publisher != null) {
-      await publisher.publishLocationNow();
+      await publisher.refreshDriverGps();
       return;
     }
     final timer = _gpsTimer;
