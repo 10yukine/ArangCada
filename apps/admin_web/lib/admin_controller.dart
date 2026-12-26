@@ -32,8 +32,8 @@ class AdminController extends Notifier<AdminState> {
   bool _refreshing = false;
   bool _refreshPending = false;
   int _safetyRead = 0, _safetyApplied = 0, _safetyStatusRead = 0;
-  Object? _safetySweep;
-  bool _safetySweepPending = false;
+  final _periodicSafetySweep = _SafetySweep();
+  final _heartbeatSafetySweep = _SafetySweep();
   final _seenSafetyIds = <String>{};
 
   final _pendingLocations = <String, AvailabilityPatch>{};
@@ -54,8 +54,8 @@ class AdminController extends Notifier<AdminState> {
     _pendingLocations.clear();
     _snapshotEvents = null;
     _safetyApplied = _safetyStatusRead = _safetyRead;
-    _safetySweep = null;
-    _safetySweepPending = false;
+    _periodicSafetySweep.clear();
+    _heartbeatSafetySweep.clear();
     _seenSafetyIds.clear();
     _chatIndex = {};
     _chatRequest++;
@@ -120,7 +120,7 @@ class AdminController extends Notifier<AdminState> {
           },
           onSafetyRecovery: () {
             if (ref.mounted && identical(_connectedSession, session)) {
-              unawaited(sweepSafetyReports());
+              unawaited(_sweepSafetyReports(_heartbeatSafetySweep));
             }
           },
         );
@@ -344,23 +344,26 @@ class AdminController extends Notifier<AdminState> {
     safetyFeedDown.value = down;
   }
 
-  /// A safety-only read, shared by the independent 30-second check and
-  /// heartbeat recovery. A read requested during an in-flight sweep gets one
-  /// fresh follow-up; an older whole snapshot cannot overwrite its answer.
-  Future<void> sweepSafetyReports() async {
+  /// The independent 30-second check must not wait for a heartbeat read, and
+  /// vice versa: the old full reload and the independent sweep could overlap.
+  /// Within each lane, repeated requests coalesce into one fresh follow-up.
+  Future<void> sweepSafetyReports() =>
+      _sweepSafetyReports(_periodicSafetySweep);
+
+  Future<void> _sweepSafetyReports(_SafetySweep lane) async {
     final session = _connectedSession;
     final repository = ref.read(adminRepositoryProvider);
     if (session == null || repository == null) return;
-    if (_safetySweep != null) {
-      _safetySweepPending = true;
+    if (lane.active != null) {
+      lane.pending = true;
       return;
     }
-    final sweep = _safetySweep = Object();
+    final sweep = lane.active = Object();
     final read = ++_safetyRead;
     bool current() =>
         ref.mounted &&
         identical(_connectedSession, session) &&
-        identical(_safetySweep, sweep);
+        identical(lane.active, sweep);
     try {
       final all = await repository.loadSafetyReports().timeout(
         const Duration(seconds: 15),
@@ -392,10 +395,10 @@ class AdminController extends Notifier<AdminState> {
       if (current()) _setSafetyStatus(read, down: true);
     } finally {
       if (current()) {
-        _safetySweep = null;
-        if (_safetySweepPending) {
-          _safetySweepPending = false;
-          unawaited(sweepSafetyReports());
+        lane.active = null;
+        if (lane.pending) {
+          lane.pending = false;
+          unawaited(_sweepSafetyReports(lane));
         }
       }
     }
@@ -1051,6 +1054,16 @@ class AdminController extends Notifier<AdminState> {
       mobileNumber: mobileNumber,
       password: password,
     );
+  }
+}
+
+class _SafetySweep {
+  Object? active;
+  bool pending = false;
+
+  void clear() {
+    active = null;
+    pending = false;
   }
 }
 

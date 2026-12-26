@@ -407,21 +407,82 @@ void main() {
     }
   });
 
-  testWidgets('a heartbeat during the safety sweep schedules one fresh read', (
+  testWidgets('a stalled periodic sweep cannot delay heartbeat SOS recovery', (
     tester,
   ) async {
     await open(tester);
     try {
       final controller = container.read(adminProvider.notifier);
       final hold = server.safetyHold = Completer<List<SafetyReport>>();
-      final first = controller.sweepSafetyReports();
+      final periodic = controller.sweepSafetyReports();
+      expect(server.safetyReads, 1);
+      // The original request has already sampled older data but its response
+      // is stalled. A heartbeat after a silently missed INSERT must still
+      // get a fresh answer at the old 180ms deadline.
+      server.safetyHold = null;
+      await tester.pump(const Duration(seconds: 1));
+      server.sos = [report('missed')];
+      await tester.pump(const Duration(seconds: 3));
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 179));
+      expect(state().reports, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(state().reports.map((r) => r.id), ['missed']);
+      expect(state().unreadSafetyAlerts, 1);
+      // The delayed, older response must not erase the new report.
+      hold.complete([]);
+      await periodic;
+      await tester.pump(const Duration(seconds: 1));
+      expect(state().reports.map((r) => r.id), ['missed']);
+      expect(state().unreadSafetyAlerts, 1);
+    } finally {
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump(const Duration(seconds: 15));
+      close();
+    }
+  });
+  testWidgets(
+    'the independent periodic sweep can recover during a stalled heartbeat read',
+    (tester) async {
+      await open(tester);
+      final hold = server.safetyHold = Completer<List<SafetyReport>>();
+      try {
+        final controller = container.read(adminProvider.notifier);
+        events.emit('driver_availability');
+        await tester.pump(const Duration(milliseconds: 180));
+        expect(server.safetyReads, 1);
+        server.safetyHold = null;
+        server.sos = [report('missed')];
+        await controller.sweepSafetyReports();
+        expect(server.safetyReads, 2);
+        expect(state().reports.map((r) => r.id), ['missed']);
+        expect(state().unreadSafetyAlerts, 1);
+        hold.complete([]);
+        await tester.pump(const Duration(seconds: 1));
+        expect(state().reports.map((r) => r.id), ['missed']);
+        expect(state().unreadSafetyAlerts, 1);
+      } finally {
+        if (!hold.isCompleted) hold.complete([]);
+        await tester.pump();
+        close();
+      }
+    },
+  );
+  testWidgets('a heartbeat during a heartbeat sweep schedules one fresh read', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final hold = server.safetyHold = Completer<List<SafetyReport>>();
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 180));
       server.sos = [report('missed')];
       events.emit('driver_availability');
       await tester.pump(const Duration(milliseconds: 180));
       expect(server.safetyReads, 1); // no parallel sweeps
       server.safetyHold = null;
       hold.complete([]);
-      await first;
       await tester.pump();
       expect(server.safetyReads, 2);
       expect(state().reports.map((r) => r.id), ['missed']);
@@ -454,7 +515,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       expect(state().reports, isEmpty);
       expect(state().unreadSafetyAlerts, 0);
-      expect(server.safetyReads, 1);
+      expect(server.safetyReads, 2);
     } finally {
       final full = server.hold;
       if (full != null && !full.isCompleted) full.complete();
