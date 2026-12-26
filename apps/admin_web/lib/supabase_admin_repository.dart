@@ -661,8 +661,15 @@ class SupabaseAdminRepository {
       // configurable 30..900s window. A raw online flag alone is not enough.
       // At ambiguous ages use the RPC rather than guessing the setting.
       final seen = DateTime.tryParse(row['last_seen_at']?.toString() ?? '');
-      final age = seen == null ? null : event.commitTimestamp.difference(seen);
-      if (age == null || age.isNegative || age >= const Duration(seconds: 30)) {
+      if (seen == null) return null;
+      const minimumFreshWindow = Duration(seconds: 30);
+      final ageAtCommit = event.commitTimestamp.difference(seen);
+      // A queued event can have been fresh on the server but no longer be
+      // fresh when the tab wakes. Large client clock skew is also ambiguous.
+      final ageOnArrival = DateTime.now().difference(seen);
+      if (ageAtCommit.isNegative ||
+          ageAtCommit >= minimumFreshWindow ||
+          ageOnArrival.abs() >= minimumFreshWindow) {
         return null;
       }
     }

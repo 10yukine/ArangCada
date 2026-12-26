@@ -24,11 +24,12 @@ const toda = AdminSession(
   todaZoneId: 'zone',
   connected: true,
 );
-final epoch = DateTime.utc(2026);
+final epoch = DateTime.now().toUtc().subtract(const Duration(days: 1));
 final start = epoch.toIso8601String();
 
 class _Channel extends Fake implements RealtimeChannel {
   final tables = <String, void Function(PostgresChangePayload)>{};
+  final recent = DateTime.now().toUtc().subtract(const Duration(seconds: 15));
   late void Function(RealtimeSubscribeStatus, Object?) status;
   @override
   RealtimeChannel onPostgresChanges({
@@ -62,8 +63,10 @@ class _Channel extends Fake implements RealtimeChannel {
     String zone = 'zone',
     bool online = true,
     int? seen,
+    Duration deliveryDelay = Duration.zero,
   }) {
-    final at = epoch.add(Duration(seconds: t));
+    final origin = recent.subtract(deliveryDelay);
+    final at = origin.add(Duration(seconds: t));
     tables[table]!(
       PostgresChangePayload(
         schema: 'public',
@@ -79,7 +82,7 @@ class _Channel extends Fake implements RealtimeChannel {
                 'latitude': t.toDouble(),
                 'longitude': 14.0,
                 'updated_at': at.toIso8601String(),
-                'last_seen_at': epoch
+                'last_seen_at': origin
                     .add(Duration(seconds: seen ?? t))
                     .toIso8601String(),
               },
@@ -252,6 +255,23 @@ void main() {
       close();
     },
   );
+  testWidgets(
+    'a heartbeat fresh at commit but delayed on arrival uses a snapshot',
+    (tester) async {
+      await open(tester);
+      events.emit(
+        'driver_availability',
+        t: 5,
+        deliveryDelay: const Duration(minutes: 10),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(state().drivers.single.online, isFalse);
+      expect(state().drivers.single.latitude, isNull);
+      expect(server.loads, 2);
+      close();
+    },
+  );
+
   testWidgets('a snapshot in flight cannot rewind a newer heartbeat', (
     tester,
   ) async {
