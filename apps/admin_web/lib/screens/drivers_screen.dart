@@ -9,6 +9,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'shared_widgets.dart';
+import 'suspension_dialog.dart';
 
 class DriversScreen extends ConsumerWidget {
   const DriversScreen({super.key});
@@ -769,6 +770,14 @@ Future<void> _showDriver(
                               width: column,
                             ),
                             LabelValue('License expiry', expiry, width: column),
+                            if (driver.status == DriverStatus.suspended)
+                              LabelValue(
+                                'Suspended until',
+                                driver.suspendedUntil == null
+                                    ? 'Lifted by an administrator'
+                                    : shortTime(driver.suspendedUntil!),
+                                width: column,
+                              ),
                             OutlinedButton.icon(
                               onPressed: () => _showManageDriverRecord(
                                 screenContext,
@@ -1586,12 +1595,13 @@ Future<void> _applyDriverAction(
   WidgetRef ref,
   Driver driver,
   DriverStatus status,
-  String reason,
-) async {
+  String reason, {
+  DateTime? until,
+}) async {
   try {
     await ref
         .read(adminProvider.notifier)
-        .updateDriver(driver.id, status, reason);
+        .updateDriver(driver.id, status, reason, until: until);
     if (dialogContext.mounted) Navigator.pop(dialogContext);
   } catch (_) {
     if (!dialogContext.mounted) return;
@@ -1611,36 +1621,16 @@ Future<void> _confirmDriverAction(
   Driver driver,
   DriverStatus status,
 ) async {
-  final reason = TextEditingController();
-  final confirmed = await showDialog<bool>(
-    context: dialogContext,
-    builder: (context) => AlertDialog(
-      title: Text('${driverStatusLabel(status)} ${driver.name}?'),
-      content: TextField(
-        controller: reason,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Reason',
-          hintText: 'Required for the audit trail',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, reason.text.trim().isNotEmpty),
-          child: const Text('Confirm'),
-        ),
-      ],
-    ),
+  final chosen = await askForSuspension(dialogContext, driver.name);
+  if (chosen == null || !dialogContext.mounted) return;
+  await _applyDriverAction(
+    dialogContext,
+    ref,
+    driver,
+    status,
+    chosen.reason,
+    until: chosen.until,
   );
-  if (confirmed == true && dialogContext.mounted) {
-    await _applyDriverAction(dialogContext, ref, driver, status, reason.text);
-  }
-  reason.dispose();
 }
 
 class _PhoneDriverFilters extends StatefulWidget {

@@ -9,6 +9,7 @@ import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'shared_widgets.dart';
+import 'suspension_dialog.dart';
 
 class SafetyScreen extends ConsumerStatefulWidget {
   const SafetyScreen({super.key});
@@ -738,6 +739,45 @@ class _ComplaintDetail extends ConsumerWidget {
             LabelValue('TODA', complaint.toda),
           ],
         ),
+        if (complaint.answer case final answer?) ...[
+          const SizedBox(height: 18),
+          Text(
+            '${complaint.respondentName} disputes this',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(answer),
+        ],
+        if (complaint.pausedUntil case final until?) ...[
+          const SizedBox(height: 18),
+          Builder(
+            builder: (context) {
+              final strikes = ref
+                  .watch(adminProvider)
+                  .complaints
+                  .where(
+                    (other) =>
+                        other.strikeStands &&
+                        other.respondentId == complaint.respondentId,
+                  )
+                  .length;
+              return Text(
+                !complaint.strikeStands
+                    ? 'The booking pause from this report was lifted.'
+                    : 'This report paused the commuter’s booking until '
+                          '${shortTime(until)}. Dismissing it lifts the pause. '
+                          '$strikes ${strikes == 1 ? 'strike' : 'strikes'} '
+                          'standing.',
+              );
+            },
+          ),
+          if (auth.value?.role == AdminRole.lgu &&
+              complaint.respondentId != null)
+            TextButton(
+              onPressed: () => _suspendCommuter(context, ref, complaint),
+              child: const Text('Suspend this commuter…'),
+            ),
+        ],
         const SizedBox(height: 22),
         Text('Response log', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
@@ -841,5 +881,30 @@ class _ComplaintDetail extends ConsumerWidget {
       }
     }
     note.dispose();
+  }
+}
+
+/// A longer penalty than the automatic pause is always a person's decision.
+Future<void> _suspendCommuter(
+  BuildContext context,
+  WidgetRef ref,
+  Complaint complaint,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final chosen = await askForSuspension(context, complaint.respondentName);
+  if (chosen == null) return;
+  try {
+    await ref
+        .read(adminProvider.notifier)
+        .suspendAccount(
+          complaint.respondentId!,
+          until: chosen.until,
+          reason: chosen.reason,
+        );
+    messenger.showSnackBar(const SnackBar(content: Text('Account suspended.')));
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Not suspended. Try again.')),
+    );
   }
 }

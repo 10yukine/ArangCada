@@ -282,6 +282,11 @@ class SupabaseAuthRepository implements AuthRepository {
       return await restoreProfile(user);
     } catch (error) {
       _checkKnownFailure(error);
+      if (error is AuthException && error.code == 'invalid_credentials') {
+        throw const WrongPasswordException(
+          'Unable to sign in. Check your credentials and try again.',
+        );
+      }
       throw const DemoAuthException(
         'Unable to sign in. Check your credentials and try again.',
       );
@@ -306,6 +311,12 @@ class SupabaseAuthRepository implements AuthRepository {
       _checkKnownFailure(error);
       // Same message whether the number is unknown, unverified or the
       // password is wrong, so the form never confirms who has an account.
+      if (error is AuthException && error.code == 'invalid_credentials') {
+        throw const WrongPasswordException(
+          'Unable to sign in with that number. Check your password, or log in '
+          'with your email if you have not verified this number yet.',
+        );
+      }
       throw const DemoAuthException(
         'Unable to sign in with that number. Check your password, or log in '
         'with your email if you have not verified this number yet.',

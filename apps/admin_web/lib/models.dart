@@ -128,6 +128,8 @@ class Driver {
     this.documentIds = const {},
     this.documentPaths = const {},
     this.documentNotes = const {},
+    this.suspendedUntil,
+    this.nextExpiry,
     this.firstName,
     this.lastName,
   });
@@ -220,6 +222,13 @@ class Driver {
       documentNotes: row['document_notes'] is Map
           ? Map<String, String>.from(row['document_notes'] as Map)
           : const <String, String>{},
+      suspendedUntil: DateTime.tryParse(
+        row['suspended_until']?.toString() ?? '',
+      )?.toLocal(),
+      nextExpiry: _earliest([
+        row['license_expires_on'],
+        ...?(row['document_expiries'] as List?),
+      ]),
     );
   }
 
@@ -246,6 +255,20 @@ class Driver {
 
   /// Who sent each document and when it expires, ready to show beside it.
   final Map<String, String> documentNotes;
+
+  /// When a suspension ends by itself. Null while suspended: until lifted.
+  final DateTime? suspendedUntil;
+
+  /// The first approved document to run out, the license included.
+  final DateTime? nextExpiry;
+
+  static DateTime? _earliest(List<Object?> days) =>
+      (days.map((day) => DateTime.tryParse('$day')).nonNulls.toList()..sort())
+          .firstOrNull;
+
+  /// Whole days until [nextExpiry], negative once it has passed.
+  int? expiryDaysLeft(DateTime now) =>
+      nextExpiry?.difference(DateTime(now.year, now.month, now.day)).inDays;
 
   String get effectiveFirstName {
     if (firstName != null && firstName!.trim().isNotEmpty) {
@@ -311,6 +334,8 @@ class Driver {
     documentIds: documentIds,
     documentPaths: documentPaths,
     documentNotes: documentNotes,
+    suspendedUntil: suspendedUntil,
+    nextExpiry: nextExpiry,
   );
 }
 
@@ -327,6 +352,10 @@ class Complaint {
     required this.status,
     required this.created,
     required this.notes,
+    this.respondentId,
+    this.answer,
+    this.pausedUntil,
+    this.strikeStands = false,
   });
 
   factory Complaint.fromRow(Map<String, dynamic> row) => Complaint(
@@ -346,7 +375,20 @@ class Complaint {
       if ((row['admin_note'] as String?)?.trim().isNotEmpty ?? false)
         (row['admin_note'] as String).trim(),
     ],
+    respondentId: row['respondent_id']?.toString(),
+    answer: _single(row['complaint_answers'])?['statement']?.toString(),
+    pausedUntil: DateTime.tryParse(
+      _single(row['commuter_strikes'])?['paused_until']?.toString() ?? '',
+    )?.toLocal(),
+    strikeStands: _single(row['commuter_strikes'])?['status'] == 'standing',
   );
+
+  /// The API answers a one-to-one table as an object or a list of one.
+  static Map<String, dynamic>? _single(Object? value) => switch (value) {
+    final Map<String, dynamic> row => row,
+    [final Map<String, dynamic> row, ...] => row,
+    _ => null,
+  };
 
   final String id;
   final String tripId;
@@ -359,6 +401,16 @@ class Complaint {
   final ReportStatus status;
   final DateTime created;
   final List<String> notes;
+  final String? respondentId;
+
+  /// What the person reported said back, if they did.
+  final String? answer;
+
+  /// Set when the report paused the commuter's booking by itself.
+  final DateTime? pausedUntil;
+
+  /// False once an administrator has dismissed the report.
+  final bool strikeStands;
 
   Complaint copyWith({ReportStatus? status, List<String>? notes}) => Complaint(
     id: id,
@@ -372,7 +424,34 @@ class Complaint {
     status: status ?? this.status,
     created: created,
     notes: notes ?? this.notes,
+    respondentId: respondentId,
+    answer: answer,
+    pausedUntil: pausedUntil,
+    strikeStands: strikeStands,
   );
+}
+
+/// The automatic penalties a driver's report can set off.
+class AccountRules {
+  const AccountRules({
+    required this.unpaidFareHours,
+    required this.damageHours,
+    required this.strikesToReview,
+  });
+
+  factory AccountRules.fromRow(Map<String, dynamic> row) {
+    final hours = row['pause_hours'] as Map? ?? const {};
+    int of(String category) => (hours[category] as num?)?.toInt() ?? 0;
+    return AccountRules(
+      unpaidFareHours: of('unpaid_fare'),
+      damageHours: of('damaged_vehicle_non_emergency'),
+      strikesToReview: (row['strikes_to_review'] as num?)?.toInt() ?? 3,
+    );
+  }
+
+  final int unpaidFareHours;
+  final int damageHours;
+  final int strikesToReview;
 }
 
 String complaintCategoryLabel(String value) => switch (value) {
@@ -385,6 +464,7 @@ String complaintCategoryLabel(String value) => switch (value) {
   'passenger_late' => 'Passenger was late',
   'damaged_vehicle_non_emergency' => 'Damaged vehicle',
   'disputed_fare' => 'Disputed fare',
+  'unpaid_fare' => 'Did not pay the fare',
   _ => 'Other',
 };
 

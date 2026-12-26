@@ -54,6 +54,7 @@ void main() {
   ) async {
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Delete account'), 200);
     expect(find.text('Delete account'), findsOneWidget);
     expect(find.text('Clear Local Data'), findsNothing);
   });

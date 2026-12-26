@@ -590,6 +590,9 @@ void _showDriverTripSummarySheet(
                   showReportIssueFlow(
                     context: context,
                     driver: true,
+                    onBlock: rides == null || tripId == null
+                        ? null
+                        : () => rides.blockCounterpart(tripId),
                     onSubmit: tripId == null || rides == null
                         ? null
                         : (category, description) => rides.createComplaint(

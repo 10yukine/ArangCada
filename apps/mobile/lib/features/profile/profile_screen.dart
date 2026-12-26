@@ -319,6 +319,12 @@ class ProfileScreen extends ConsumerWidget {
                   const Divider(height: 1),
                 ],
                 _ProfileRow(
+                  icon: Icons.shield_outlined,
+                  label: 'Reports and blocks',
+                  onTap: () => context.push('/profile/reports-and-blocks'),
+                ),
+                const Divider(height: 1),
+                _ProfileRow(
                   icon: Icons.support_agent_outlined,
                   label: 'Support',
                   onTap: () => context.push('/profile/support'),

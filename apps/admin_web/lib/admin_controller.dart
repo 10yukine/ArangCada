@@ -339,8 +339,9 @@ class AdminController extends Notifier<AdminState> {
   Future<void> updateDriver(
     String id,
     DriverStatus status,
-    String reason,
-  ) async {
+    String reason, {
+    DateTime? until,
+  }) async {
     final current = state.drivers.firstWhere((driver) => driver.id == id);
     final repository = _live('Updating a driver');
     final session = _connectedSession;
@@ -350,7 +351,20 @@ class AdminController extends Notifier<AdminState> {
       status: status,
       reason: reason,
       session: session,
+      until: until,
     );
+    await _reloadAfterWrite();
+  }
+
+  /// For a commuter with several strikes. Drivers go through [updateDriver].
+  Future<void> suspendAccount(
+    String profileId, {
+    required DateTime? until,
+    required String reason,
+  }) async {
+    await _live(
+      'Suspending an account',
+    ).suspendAccount(profileId, until: until, reason: reason);
     await _reloadAfterWrite();
   }
 

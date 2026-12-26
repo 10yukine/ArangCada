@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,7 @@ import '../../core/widgets/auth_footer.dart';
 import '../../core/widgets/labeled_text_field.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/sign_in_attempts.dart';
 import '../../domain/models/demo_user.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -30,6 +33,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   String? _passwordError;
   bool _submitting = false;
   bool _obscurePassword = true;
+  // Redraws the time left once a second while tries are used up.
+  Timer? _waitTimer;
+
+  void _showWait() {
+    _waitTimer?.cancel();
+    if (ref.read(signInAttemptsProvider).waitLeft == null) return;
+    _waitTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (ref.read(signInAttemptsProvider).waitLeft == null) {
+        timer.cancel();
+        _passwordError = null;
+      }
+      setState(() {});
+    });
+  }
+
+  static String _clock(Duration left) =>
+      '${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')}';
 
   static const _padVertical = AppSpacing.md;
 
@@ -37,17 +57,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _identifierController.text = widget.existingAccountEmail ?? '';
+    _showWait();
   }
 
   @override
   void dispose() {
+    _waitTimer?.cancel();
     _identifierController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (_submitting) return;
+    final attempts = ref.read(signInAttemptsProvider);
+    if (_submitting || attempts.waitLeft != null) return;
     final identifier = _identifierController.text.trim();
     final password = _passwordController.text;
     // Anything with an @ is an email; otherwise it must be a PH mobile
@@ -78,8 +101,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           password: password,
         );
       }
+      attempts.clear();
       if (!mounted) return;
       context.go(user.role == DemoRole.commuter ? '/home' : '/driver');
+    } on WrongPasswordException catch (error) {
+      final left = attempts.recordFailure();
+      if (!mounted) return;
+      setState(
+        () => _passwordError = switch (left) {
+          0 =>
+            'All ${SignInAttempts.limit} tries are used. Wait, or reset your '
+                'password with Forgot password.',
+          > 2 => error.message,
+          _ =>
+            '${error.message} $left ${left == 1 ? 'try' : 'tries'} left before '
+                'a ${SignInAttempts.wait.inMinutes}-minute wait.',
+        },
+      );
+      _showWait();
     } on DemoAuthException catch (error) {
       // Sign-in never says which part was wrong, so the message sits under
       // the password, where the fix usually is.
@@ -91,6 +130,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final wait = ref.watch(signInAttemptsProvider).waitLeft;
     return Scaffold(
       body: SafeArea(
         child: LayoutBuilder(
@@ -222,9 +262,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                               const SizedBox(height: AppSpacing.xs),
                               FilledButton(
-                                onPressed: _submitting ? null : _submit,
+                                onPressed: _submitting || wait != null
+                                    ? null
+                                    : _submit,
                                 child: Text(
-                                  _submitting ? 'Logging in…' : 'Log In',
+                                  wait != null
+                                      ? 'Try again in ${_clock(wait)}'
+                                      : _submitting
+                                      ? 'Logging in…'
+                                      : 'Log In',
                                 ),
                               ),
                             ],

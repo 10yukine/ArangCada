@@ -167,6 +167,9 @@ class _ThreadRow extends ConsumerWidget {
                       showReportIssueFlow(
                         context: context,
                         driver: viewerIsDriver,
+                        onBlock: rides == null || tripId == null
+                            ? null
+                            : () => rides.blockCounterpart(tripId),
                         onSubmit: rides == null || tripId == null
                             ? null
                             : (category, description) => rides.createComplaint(

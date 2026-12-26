@@ -208,6 +208,9 @@ class DigitalReceiptScreen extends ConsumerWidget {
                         onPressed: () => showReportIssueFlow(
                           context: context,
                           driver: false,
+                          onBlock: rides == null || selectedId == null
+                              ? null
+                              : () => rides.blockCounterpart(selectedId),
                           onSubmit: rides == null || selectedId == null
                               ? null
                               : (category, description) =>

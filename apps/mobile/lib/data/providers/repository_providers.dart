@@ -19,6 +19,8 @@ import '../mock/local_chat_repository.dart';
 import '../mock/mock_fare_repository.dart';
 import '../mock/mock_safety_repository.dart';
 import '../remote/hive_notifications_repository.dart';
+import '../repositories/account_rules_repository.dart';
+import '../repositories/sign_in_attempts.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/email_confirmation_repository.dart';
 import '../repositories/hybrid_auth_repository.dart';
@@ -45,6 +47,23 @@ final driverDocumentsRepositoryProvider =
       ref.onDispose(transport.close);
       return SupabaseDriverDocumentsRepository(client, transport);
     });
+
+/// Null in demo mode, which has no reports or blocks.
+final accountRulesRepositoryProvider =
+    Provider.autoDispose<AccountRulesRepository?>((ref) {
+      final user = ref.watch(demoStateProvider).currentUser;
+      final client = _supabaseClient();
+      if (user == null || user.isDemoAccount || client == null) return null;
+      return SupabaseAccountRulesRepository(client);
+    });
+
+final signInAttemptsProvider = Provider<SignInAttempts>(
+  (ref) => SignInAttempts(
+    Hive.isBoxOpen('arangcada_demo')
+        ? Hive.box<String>('arangcada_demo')
+        : null,
+  ),
+);
 
 /// The signed-in driver's papers, for the home card. Null for anyone else and
 /// whenever they cannot be read: a card is a reminder, never an error.

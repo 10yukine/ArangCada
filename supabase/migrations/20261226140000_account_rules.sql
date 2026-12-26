@@ -241,7 +241,7 @@ declare
 begin
   if v_until is not null then
     -- 22023: the app shows this sentence to the commuter as it is.
-    raise exception 'Booking is paused on your account until %. Open Reports about you in Profile to see why or to dispute it.',
+    raise exception 'Booking is paused on your account until %. Open Reports and blocks in Profile to see why or to dispute it.',
       to_char(v_until at time zone 'Asia/Manila', 'FMMon FMDD, FMHH12:MI AM')
       using errcode = '22023';
   end if;

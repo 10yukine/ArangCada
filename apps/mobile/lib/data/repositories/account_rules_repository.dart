@@ -1,0 +1,79 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// A report someone filed about the signed-in person: what kind and which
+/// trip, never the words of whoever filed it.
+class ReportAboutMe {
+  const ReportAboutMe({
+    required this.id,
+    required this.tripAt,
+    required this.category,
+    required this.closed,
+    this.myAnswer,
+    this.pausedUntil,
+  });
+
+  factory ReportAboutMe.fromRow(Map<String, dynamic> row) => ReportAboutMe(
+    id: row['id'] as String,
+    tripAt: DateTime.parse(row['trip_at'] as String).toLocal(),
+    category: row['category'] as String,
+    closed: row['status'] == 'resolved' || row['status'] == 'dismissed',
+    myAnswer: row['my_statement'] as String?,
+    pausedUntil: DateTime.tryParse(
+      row['paused_until'] as String? ?? '',
+    )?.toLocal(),
+  );
+
+  final String id;
+  final DateTime tripAt;
+  final String category;
+  final bool closed;
+  final String? myAnswer;
+
+  /// Set while this report is what keeps the person from booking.
+  final DateTime? pausedUntil;
+}
+
+typedef BlockedPerson = ({String id, String name});
+
+/// Reports about the signed-in person and the people they chose not to ride
+/// with. Every rule behind these is enforced on the server.
+abstract class AccountRulesRepository {
+  Future<List<ReportAboutMe>> reportsAboutMe();
+
+  /// Gives the person's side once. Throws a [PostgrestException] whose message
+  /// is written for them.
+  Future<void> answer(String reportId, String statement);
+  Future<List<BlockedPerson>> blockedPeople();
+  Future<void> unblock(String personId);
+}
+
+class SupabaseAccountRulesRepository implements AccountRulesRepository {
+  SupabaseAccountRulesRepository(this._client);
+  final SupabaseClient _client;
+
+  @override
+  Future<List<ReportAboutMe>> reportsAboutMe() async => [
+    for (final row in await _client.rpc('reports_about_me') as List)
+      ReportAboutMe.fromRow(row as Map<String, dynamic>),
+  ];
+
+  @override
+  Future<void> answer(String reportId, String statement) => _client.rpc(
+    'answer_report',
+    params: {'p_complaint_id': reportId, 'p_statement': statement},
+  );
+
+  @override
+  Future<List<BlockedPerson>> blockedPeople() async => [
+    for (final row
+        in await _client
+            .from('personal_blocks')
+            .select('blocked_id, blocked_name')
+            .order('created_at'))
+      (id: row['blocked_id'] as String, name: row['blocked_name'] as String),
+  ];
+
+  @override
+  Future<void> unblock(String personId) =>
+      _client.from('personal_blocks').delete().eq('blocked_id', personId);
+}

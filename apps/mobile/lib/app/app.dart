@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'router.dart';
+import 'text_size.dart';
 import 'theme/app_theme.dart';
 
 class ArangCadaApp extends ConsumerWidget {
@@ -31,9 +32,10 @@ class ArangCadaApp extends ConsumerWidget {
           // this stays adjustable) but clamp its upper end so a large-text
           // setting cannot overflow the app's fixed-height pill buttons and
           // 48 px minimum tap targets. 1.3x still reads noticeably larger.
-          final clampedScaler = MediaQuery.textScalerOf(
-            context,
-          ).clamp(minScaleFactor: 0.9, maxScaleFactor: 1.3);
+          // The person's own choice in Settings is applied within that.
+          final clampedScaler = ref
+              .watch(textSizeProvider)
+              .applyTo(MediaQuery.textScalerOf(context));
           return AnnotatedRegion<SystemUiOverlayStyle>(
             value: _systemOverlayStyle,
             child: MediaQuery(

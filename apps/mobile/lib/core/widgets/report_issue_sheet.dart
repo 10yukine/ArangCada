@@ -24,12 +24,63 @@ const commuterComplaintCategories = [
 ];
 
 const driverComplaintCategories = [
+  ComplaintCategory('unpaid_fare', 'Did not pay the fare'),
   ComplaintCategory('passenger_late', 'Passenger was late'),
   ComplaintCategory('rude_unprofessional', 'Rude or unprofessional'),
   ComplaintCategory('damaged_vehicle_non_emergency', 'Damaged vehicle'),
   ComplaintCategory('disputed_fare', 'Disputed fare'),
   ComplaintCategory('other', 'Other'),
 ];
+
+String complaintCategoryLabel(String value) =>
+    [
+      ...driverComplaintCategories,
+      ...commuterComplaintCategories,
+    ].where((category) => category.value == value).firstOrNull?.label ??
+    'Other';
+
+/// Asks before blocking, because the answer changes who can be matched.
+Future<void> _confirmBlock(
+  BuildContext context,
+  String who,
+  Future<void> Function() onBlock,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text('Block this $who?'),
+      content: Text(
+        'You will not be matched with this $who again, and they are not told. '
+        'With few drivers online, a ride can be harder to find. You can undo '
+        'this in Profile, under Reports and blocks.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Block'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await onBlock();
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Blocked. Any trip now under way goes on.')),
+    );
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Not blocked. Check your connection and try again.'),
+      ),
+    );
+  }
+}
 
 /// Files a non-emergency complaint about the other trip participant.
 ///
@@ -41,8 +92,8 @@ const driverComplaintCategories = [
 Future<void> showReportIssueFlow({
   required BuildContext context,
   required bool driver,
-  required Future<void> Function(String category, String description)?
-  onSubmit,
+  required Future<void> Function(String category, String description)? onSubmit,
+  Future<void> Function()? onBlock,
 }) async {
   if (onSubmit == null) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -58,6 +109,8 @@ Future<void> showReportIssueFlow({
       : commuterComplaintCategories;
   String? selectedCategory;
   final descriptionController = TextEditingController();
+  final other = driver ? 'commuter' : 'driver';
+  var block = false;
 
   final submitted = await showModalBottomSheet<bool>(
     context: context,
@@ -102,9 +155,8 @@ Future<void> showReportIssueFlow({
                   ChoiceChip(
                     label: Text(category.label),
                     selected: selectedCategory == category.value,
-                    onSelected: (_) => setSheetState(
-                      () => selectedCategory = category.value,
-                    ),
+                    onSelected: (_) =>
+                        setSheetState(() => selectedCategory = category.value),
                   ),
               ],
             ),
@@ -129,6 +181,14 @@ Future<void> showReportIssueFlow({
                   : () => Navigator.pop(sheetContext, true),
               child: const Text('Submit report'),
             ),
+            if (onBlock != null)
+              TextButton(
+                onPressed: () {
+                  block = true;
+                  Navigator.pop(sheetContext, false);
+                },
+                child: Text('Block this $other instead'),
+              ),
             TextButton(
               onPressed: () => Navigator.pop(sheetContext, false),
               child: const Text('Cancel'),
@@ -139,6 +199,9 @@ Future<void> showReportIssueFlow({
     ),
   );
 
+  if (block && onBlock != null && context.mounted) {
+    return _confirmBlock(context, other, onBlock);
+  }
   final category = selectedCategory;
   if (submitted != true || category == null || !context.mounted) return;
   try {

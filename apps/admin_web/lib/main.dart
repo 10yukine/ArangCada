@@ -17,6 +17,7 @@ import 'captcha.dart';
 import 'models.dart';
 import 'screens.dart';
 import 'session.dart';
+import 'sign_in_limit.dart';
 import 'sos_alert.dart';
 import 'stale_clock_retry.dart';
 import 'supabase_admin_repository.dart';
@@ -66,6 +67,7 @@ Future<void> main() async {
     );
   }
   final preferences = await SharedPreferences.getInstance();
+  signInLimit.load(preferences);
   final savedAppearance = preferences.getString('admin-appearance');
   adminThemeMode.value = ThemeMode.values.firstWhere(
     (mode) => mode.name == savedAppearance,
@@ -325,8 +327,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  static String _lockedMessage(int minutes) =>
+      'Too many failed sign-ins. Try again in $minutes '
+      '${minutes == 1 ? 'minute' : 'minutes'}, or use Forgot password.';
+
+  /// Every refused sign-in counts the same, so the count never tells a
+  /// stranger which part was right. A dropped connection does not count.
+  String _failureMessage(Object error) {
+    const message = 'Unable to sign in. Check your credentials and try again.';
+    if (error is AuthRetryableFetchException ||
+        (error is! AuthException && error is! StateError)) {
+      return message;
+    }
+    return switch (signInLimit.recordFailure()) {
+      0 => _lockedMessage(signInLimit.minutesLeft ?? 15),
+      1 => '$message 1 try left.',
+      2 => '$message 2 tries left.',
+      _ => message,
+    };
+  }
+
   Future<void> submit() async {
+    // The last failure is held as the password's error, and it would fail the
+    // form again until somebody retyped the password.
+    if (signInError != null) {
+      setState(() => signInError = null);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     if (!errors.validate(formKey)) return;
+    if (signInLimit.minutesLeft case final minutes?) {
+      setState(() => signInError = _lockedMessage(minutes));
+      return;
+    }
     setState(() {
       submitting = true;
       signInError = null;
@@ -341,6 +374,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         email: email.text,
         password: password.text,
       );
+      signInLimit.clear();
       await ref.read(adminProvider.notifier).connect(session);
       // Tells the browser the credential form was submitted successfully, so
       // it offers to save or update the password.
@@ -359,8 +393,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         TextInput.finishAutofillContext(shouldSave: false);
         setState(
           () => signInError =
-              captchaFailureMessage(error) ??
-              'Unable to sign in. Check your credentials and try again.',
+              captchaFailureMessage(error) ?? _failureMessage(error),
         );
       }
     } finally {

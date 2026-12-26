@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/text_size.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -121,6 +122,36 @@ class AppSettingsScreen extends ConsumerWidget {
     return _DetailScaffold(
       title: 'Settings',
       children: [
+        Text('Text size', style: AppTypography.h2),
+        const SizedBox(height: AppSpacing.xs),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RadioGroup<TextSize>(
+                groupValue: ref.watch(textSizeProvider),
+                onChanged: (size) =>
+                    ref.read(textSizeProvider.notifier).choose(size!),
+                child: Column(
+                  children: [
+                    for (final size in TextSize.values)
+                      RadioListTile<TextSize>(
+                        contentPadding: EdgeInsets.zero,
+                        value: size,
+                        title: Text(size.label),
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                'If your phone already uses larger text, the larger of the two '
+                'is used.',
+                style: AppTypography.caption,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xl),
         // Notification *settings* live here. The notification list itself is
         // reached from the dashboard bell, so the profile has no duplicate
         // notifications row.

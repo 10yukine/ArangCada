@@ -9,6 +9,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'account_rules_panel.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -65,6 +66,10 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
+            if (session.role == AdminRole.lgu && session.connected) ...[
+              const AccountRulesPanel(),
+              const SizedBox(height: 16),
+            ],
             Panel(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

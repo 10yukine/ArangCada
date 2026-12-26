@@ -297,7 +297,9 @@ class SupabaseAdminRepository {
           .select(
             'id, trip_id, toda_zone_id, complainant_role, '
             'complainant_display_name, respondent_display_name, toda_name, '
-            'category, description, status, admin_note, created_at, updated_at',
+            'category, description, status, admin_note, created_at, '
+            'updated_at, respondent_id, complaint_answers(statement), '
+            'commuter_strikes(status, paused_until)',
           )
           .order('created_at', ascending: false)
           .limit(100),
@@ -310,6 +312,10 @@ class SupabaseAdminRepository {
           .order('created_at', ascending: false)
           .limit(100),
       if (session.role == AdminRole.lgu) loadReportedChats(session),
+      client
+          .from('profiles')
+          .select('id, suspended_until')
+          .not('suspended_until', 'is', null),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
       // already returns zero rows for a TODA-scoped admin, so no client-side
@@ -338,6 +344,10 @@ class SupabaseAdminRepository {
     // Always the last element (see the comment where it is queried above),
     // regardless of whether the conditional reportedChats entry shifted it.
     final fareClassClaimRows = _rows(results.last);
+    final suspensionEnds = {
+      for (final row in _rows(results[results.length - 2]))
+        row['id'].toString(): row['suspended_until'],
+    };
     final locations = {
       for (final row in availabilityRows) row['driver_id'].toString(): row,
     };
@@ -409,6 +419,13 @@ class SupabaseAdminRepository {
             'document_paths':
                 documentPaths[row['driver_id']?.toString()] ??
                 const <String, String>{},
+            'suspended_until': suspensionEnds[row['driver_id']?.toString()],
+            'document_expiries': [
+              for (final document in documentRows)
+                if (document['driver_id'] == row['driver_id'] &&
+                    document['status'] == 'approved')
+                  ?document['expires_on'],
+            ],
             'document_notes':
                 documentNotes[row['driver_id']?.toString()] ??
                 const <String, String>{},
@@ -426,6 +443,36 @@ class SupabaseAdminRepository {
       boundaries: _boundaries(zoneRows),
     );
   }
+
+  Future<AccountRules> loadAccountRules() async => AccountRules.fromRow(
+    await client
+        .from('account_rule_settings')
+        .select('pause_hours, strikes_to_review')
+        .single(),
+  );
+
+  Future<void> saveAccountRules(AccountRules rules) => client.rpc(
+    'set_account_rules',
+    params: {
+      'p_unpaid_fare_hours': rules.unpaidFareHours,
+      'p_damage_hours': rules.damageHours,
+      'p_strikes_to_review': rules.strikesToReview,
+    },
+  );
+
+  /// Suspends any account until [until], or until an administrator lifts it.
+  Future<void> suspendAccount(
+    String profileId, {
+    required DateTime? until,
+    required String reason,
+  }) => client.rpc(
+    'admin_suspend_profile',
+    params: {
+      'p_profile_id': profileId,
+      'p_until': until?.toUtc().toIso8601String(),
+      'p_reason': reason.trim(),
+    },
+  );
 
   /// Read on its own as well as with everything else, so a missed live event
   /// costs seconds and one small request, not a report.
@@ -530,19 +577,13 @@ class SupabaseAdminRepository {
     required DriverStatus status,
     required String reason,
     required AdminSession session,
+    DateTime? until,
   }) async {
     if (status == DriverStatus.suspended) {
       if (session.role != AdminRole.lgu) {
         throw StateError('Only an LGU administrator can suspend a driver.');
       }
-      await client.rpc(
-        'admin_set_profile_status',
-        params: {
-          'p_profile_id': driver.id,
-          'p_status': 'suspended',
-          'p_reason': reason.trim(),
-        },
-      );
+      await suspendAccount(driver.id, until: until, reason: reason);
       return;
     }
     if (driver.status == DriverStatus.suspended &&
