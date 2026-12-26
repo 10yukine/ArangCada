@@ -64,7 +64,11 @@ class _Repository extends Fake implements SupabaseAdminRepository {
   }
 
   @override
-  Future<List<DriverInvite>> loadDriverInvites() async => const [];
+  Future<({List<DriverInvite> invites, List<(String, String)> zones})>
+  loadDriverInvites() async => (
+    invites: const <DriverInvite>[],
+    zones: const <(String, String)>[],
+  );
   @override
   void dispose() {}
 }
