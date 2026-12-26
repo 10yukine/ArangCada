@@ -93,8 +93,9 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton>
     );
   }
 
-  double get _dragProgress =>
-      widget.cancelThreshold <= 0 ? 0 : (_dragUp / widget.cancelThreshold).clamp(0.0, 1.0);
+  double get _dragProgress => widget.cancelThreshold <= 0
+      ? 0
+      : (_dragUp / widget.cancelThreshold).clamp(0.0, 1.0);
 
   void _start(Offset _) {
     setState(() {
@@ -194,7 +195,9 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton>
                   _willCancel ? Icons.delete_outline : Icons.mic_none_rounded,
                   key: ValueKey(_willCancel),
                   size: 20,
-                  color: _willCancel ? AppColors.dangerDark : Colors.white,
+                  color: _willCancel
+                      ? AppColors.dangerDark
+                      : AppColors.onPrimary,
                 ),
               ),
             ),
@@ -268,7 +271,8 @@ class _RecordingBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final seconds = elapsed.inSeconds;
-    final label = '${(seconds ~/ 60).toString().padLeft(1, '0')}:'
+    final label =
+        '${(seconds ~/ 60).toString().padLeft(1, '0')}:'
         '${(seconds % 60).toString().padLeft(2, '0')}';
     // Once the cancel decision has flipped, hold opacity and scale at their
     // floor rather than continuing toward zero -- "Release to cancel" must
@@ -277,8 +281,12 @@ class _RecordingBubble extends StatelessWidget {
     // dragProgress rises, so the shrink-and-fade visibly finishes exactly
     // where the decision flips instead of the two feeling like separate
     // mechanics.
-    final opacity = willCancel ? 0.45 : (1.0 - dragProgress * 0.75).clamp(0.25, 1.0);
-    final scale = willCancel ? 0.55 : (1.0 - dragProgress * 0.45).clamp(0.55, 1.0);
+    final opacity = willCancel
+        ? 0.45
+        : (1.0 - dragProgress * 0.75).clamp(0.25, 1.0);
+    final scale = willCancel
+        ? 0.55
+        : (1.0 - dragProgress * 0.45).clamp(0.55, 1.0);
     // The bubble itself rises with the drag, matching finger position 1:1,
     // so cancelling reads as a direct-manipulation gesture rather than a
     // separate progress meter reacting to it.
@@ -316,7 +324,9 @@ class _RecordingBubble extends StatelessWidget {
                 AnimatedSwitcher(
                   duration: const Duration(milliseconds: 150),
                   child: Icon(
-                    willCancel ? Icons.delete_outline : Icons.fiber_manual_record,
+                    willCancel
+                        ? Icons.delete_outline
+                        : Icons.fiber_manual_record,
                     key: ValueKey(willCancel),
                     size: 14,
                     color: willCancel ? AppColors.dangerDark : AppColors.danger,
@@ -326,20 +336,25 @@ class _RecordingBubble extends StatelessWidget {
                 Text(
                   willCancel ? 'Release to cancel' : label,
                   style: AppTypography.bodySm.copyWith(
-                    color: willCancel ? AppColors.dangerDark : Colors.white,
+                    color: willCancel
+                        ? AppColors.dangerDark
+                        : AppColors.surface,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (!willCancel) ...[
                   const SizedBox(width: 8),
-                  const Icon(
+                  Icon(
                     Icons.keyboard_arrow_up_rounded,
                     size: 16,
-                    color: Colors.white70,
+                    color: AppColors.surface.withValues(alpha: 0.7),
                   ),
-                  const Text(
+                  Text(
                     'Slide up to cancel',
-                    style: TextStyle(fontSize: 11, color: Colors.white70),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: AppColors.surface.withValues(alpha: 0.7),
+                    ),
                   ),
                 ],
               ],

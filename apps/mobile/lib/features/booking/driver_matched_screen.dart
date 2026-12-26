@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -501,10 +502,13 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                 const SizedBox(height: 4),
                 Row(
                   children: [
-                    ArangAvatar(
-                      name: driverName,
-                      size: 44,
-                      imageUrl: state.liveCounterpartAvatarUrl,
+                    RatedAvatar(
+                      tripId: state.liveTripId,
+                      avatar: ArangAvatar(
+                        name: driverName,
+                        size: 44,
+                        imageUrl: state.liveCounterpartAvatarUrl,
+                      ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(

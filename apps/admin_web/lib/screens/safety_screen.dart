@@ -1,13 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../admin_controller.dart';
 import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'archive_screen.dart';
 import 'shared_widgets.dart';
+import 'suspension_dialog.dart';
 
 class SafetyScreen extends ConsumerStatefulWidget {
   const SafetyScreen({super.key});
@@ -440,9 +443,23 @@ class _SafetyDetail extends ConsumerWidget {
             if (report.priority == 'critical')
               const LabelValue('Priority', 'Critical SOS'),
             if (report.latitude != null && report.longitude != null)
-              LabelValue(
-                'Reported location',
-                '${report.latitude!.toStringAsFixed(5)}, ${report.longitude!.toStringAsFixed(5)}',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Reported location',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        context.go('/live-map?report=${report.id}'),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    icon: const Icon(Icons.location_on_outlined, size: 18),
+                    label: Text(
+                      '${report.latitude!.toStringAsFixed(5)}, ${report.longitude!.toStringAsFixed(5)} · Show on map',
+                    ),
+                  ),
+                ],
               ),
           ],
         ),
@@ -499,6 +516,13 @@ class _SafetyDetail extends ConsumerWidget {
                     _updateReport(context, ref, ReportStatus.dismissed),
                 child: const Text('Dismiss'),
               ),
+              if (report.status == ReportStatus.resolved ||
+                  report.status == ReportStatus.dismissed)
+                ArchiveButton(
+                  kind: 'sos_report',
+                  id: report.id,
+                  title: safetyReportLabel(report.id),
+                ),
             ],
           ),
       ],
@@ -723,6 +747,56 @@ class _ComplaintDetail extends ConsumerWidget {
             LabelValue('TODA', complaint.toda),
           ],
         ),
+        if (complaint.answer case final answer?) ...[
+          const SizedBox(height: 18),
+          Text(
+            '${complaint.respondentName} disputes this',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 4),
+          Text(answer),
+        ],
+        if (complaint.pausedUntil case final until?) ...[
+          const SizedBox(height: 18),
+          Text(
+            !complaint.strikeStands
+                ? 'The booking pause from this report was lifted.'
+                : 'This report paused the commuter’s booking until '
+                      '${shortTime(until)}. Dismissing it lifts the pause.',
+          ),
+          if (complaint.strikes > 0)
+            Text(
+              '${complaint.strikes} '
+              '${complaint.strikes == 1 ? 'strike stands' : 'strikes stand'} '
+              'against this commuter'
+              '${complaint.needsReview ? '. Time to review the account.' : '.'}',
+              style: complaint.needsReview
+                  ? TextStyle(
+                      color: context.adminColor(AdminColors.danger),
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+          if (complaint.suspended)
+            Text(
+              complaint.suspendedUntil == null
+                  ? 'The account is suspended until an administrator lifts it.'
+                  : 'The account is suspended until '
+                        '${shortTime(complaint.suspendedUntil!)}.',
+            ),
+          if (auth.value?.role == AdminRole.lgu &&
+              complaint.respondentId != null)
+            TextButton(
+              onPressed: () => complaint.suspended
+                  ? _liftSuspension(context, ref, complaint.respondentId!)
+                  : _suspendCommuter(context, ref, complaint),
+              child: Text(
+                complaint.suspended
+                    ? 'Lift the suspension'
+                    : 'Suspend this commuter…',
+              ),
+            ),
+        ],
         const SizedBox(height: 22),
         Text('Response log', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
@@ -768,6 +842,13 @@ class _ComplaintDetail extends ConsumerWidget {
                   _updateComplaint(context, ref, ReportStatus.dismissed),
               child: const Text('Dismiss'),
             ),
+            if (complaint.status == ReportStatus.resolved ||
+                complaint.status == ReportStatus.dismissed)
+              ArchiveButton(
+                kind: 'complaint',
+                id: complaint.id,
+                title: 'this complaint by ${complaint.complainantName}',
+              ),
           ],
         ),
       ],
@@ -826,5 +907,46 @@ class _ComplaintDetail extends ConsumerWidget {
       }
     }
     note.dispose();
+  }
+}
+
+/// A longer penalty than the automatic pause is always a person's decision.
+Future<void> _suspendCommuter(
+  BuildContext context,
+  WidgetRef ref,
+  Complaint complaint,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final chosen = await askForSuspension(context, complaint.respondentName);
+  if (chosen == null) return;
+  try {
+    await ref
+        .read(adminProvider.notifier)
+        .suspendAccount(
+          complaint.respondentId!,
+          until: chosen.until,
+          reason: chosen.reason,
+        );
+    messenger.showSnackBar(const SnackBar(content: Text('Account suspended.')));
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Not suspended. Try again.')),
+    );
+  }
+}
+
+Future<void> _liftSuspension(
+  BuildContext context,
+  WidgetRef ref,
+  String profileId,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ref.read(adminProvider.notifier).liftSuspension(profileId);
+    messenger.showSnackBar(const SnackBar(content: Text('Suspension lifted.')));
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Not lifted. Try again.')),
+    );
   }
 }

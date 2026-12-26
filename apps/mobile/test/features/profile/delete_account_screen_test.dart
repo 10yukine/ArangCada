@@ -58,7 +58,7 @@ void main() {
         container: container,
         child: Consumer(
           builder: (context, ref, _) => MaterialApp.router(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             routerConfig: ref.watch(appRouterProvider),
           ),
         ),

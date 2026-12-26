@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('app-bar typography and divider match the approved prototype', () {
-    final appBar = AppTheme.light.appBarTheme;
+    final appBar = AppTheme.current.appBarTheme;
 
     expect(appBar.titleTextStyle?.fontSize, 17);
     expect(appBar.titleTextStyle?.fontWeight, FontWeight.w500);
     expect(
       appBar.shape,
-      const Border(bottom: BorderSide(color: AppColors.dividerLight)),
+      Border(bottom: BorderSide(color: AppColors.dividerLight)),
     );
   });
 }

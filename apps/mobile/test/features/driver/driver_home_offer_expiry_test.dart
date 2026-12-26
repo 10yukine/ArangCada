@@ -35,7 +35,7 @@ void main() {
           notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const DriverHomeScreen(),
         ),
       ),
@@ -77,7 +77,7 @@ void main() {
           notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,

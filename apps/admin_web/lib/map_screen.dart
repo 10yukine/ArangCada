@@ -1,12 +1,18 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import 'admin_controller.dart';
 import 'models.dart';
 import 'session.dart';
 import 'theme.dart';
+import 'toda_marks.dart';
 import 'tricycle_icon.dart';
 import 'widgets.dart';
 
@@ -14,7 +20,11 @@ import 'widgets.dart';
 const dashboardMapGesturesEnabled = true;
 
 class LiveMapScreen extends ConsumerStatefulWidget {
-  const LiveMapScreen({super.key});
+  const LiveMapScreen({this.reportId, super.key});
+
+  /// A safety report to open the map on, at the spot it was sent from.
+  final String? reportId;
+
   @override
   ConsumerState<LiveMapScreen> createState() => _LiveMapScreenState();
 }
@@ -22,6 +32,7 @@ class LiveMapScreen extends ConsumerStatefulWidget {
 class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
   static const mapTilerKey = String.fromEnvironment('MAPTILER_KEY');
   static const rideSource = 'active-rides';
+  static const reportSource = 'report-spot';
   static const osmStyle = '''{
     "version": 8,
     "sources": {
@@ -39,6 +50,56 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
   bool styleReady = false;
   String filter = 'All rides';
   String? mapError;
+  final _letters = <String>{};
+
+  /// The dot under the pointer, or the one last tapped.
+  ({String id, Point<double> at})? _pointedAt;
+
+  SafetyReport? get report => widget.reportId == null
+      ? null
+      : ref
+            .read(adminProvider.notifier)
+            .visibleReports(auth.value!)
+            .where((report) => report.id == widget.reportId)
+            .firstOrNull;
+
+  Map<String, TodaMark> get marks {
+    final state = ref.read(adminProvider);
+    return TodaMark.forAll([
+      for (final boundary in state.boundaries) boundary.name,
+      for (final driver in state.drivers) driver.toda,
+      for (final ride in state.rides) ride.toda,
+    ]);
+  }
+
+  Driver? _driver(String? id) => id == null
+      ? null
+      : ref.read(adminProvider).drivers.where((d) => d.id == id).firstOrNull;
+
+  /// Name, body number, TODA and state of the dot called [id].
+  ({String title, String detail, TodaMark? mark})? _dot(String id) {
+    if (id.startsWith('driver:')) {
+      final driver = _driver(id.substring(7));
+      if (driver == null) return null;
+      return (
+        title: driver.name,
+        detail:
+            'Body ${driver.bodyNumber ?? 'not recorded'} · ${driver.toda}\n'
+            'Available',
+        mark: marks[driver.toda],
+      );
+    }
+    final ride = scopedRides.where((ride) => ride.id == id).firstOrNull;
+    if (ride == null) return null;
+    return (
+      title: ride.driver,
+      detail:
+          'Body ${_driver(ride.driverId)?.bodyNumber ?? 'not recorded'} · '
+          '${ride.toda}\n${ride.status} with ${ride.rider} · seen '
+          '${ride.updatedMinutes == 0 ? 'just now' : '${ride.updatedMinutes} min ago'}',
+      mark: marks[ride.toda],
+    );
+  }
 
   static String get mapStyle => mapTilerKey.isEmpty
       ? osmStyle
@@ -77,6 +138,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
               'selected': ride.id == selected,
               'status': ride.status,
               'kind': 'ride',
+              ...?_look(ride.toda),
             },
             'geometry': {
               'type': 'Point',
@@ -93,6 +155,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
               'selected': false,
               'status': 'Available',
               'kind': 'driver',
+              ...?_look(driver.toda),
             },
             'geometry': {
               'type': 'Point',
@@ -101,6 +164,77 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
           },
     ],
   };
+
+  Map<String, dynamic>? _look(String toda) {
+    final mark = marks[toda];
+    return mark == null
+        ? null
+        : {'color': mark.hex, 'letter': 'letter-${mark.letter}'};
+  }
+
+  /// The map style has no fonts of its own, so each letter is drawn as a small
+  /// picture the first time a TODA needs it.
+  Future<void> _addLetters() async {
+    for (final mark in marks.values) {
+      if (!_letters.add(mark.letter)) continue;
+      const size = 44.0;
+      final recorder = ui.PictureRecorder();
+      final text = TextPainter(
+        text: TextSpan(
+          text: mark.letter,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 26,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      text.paint(
+        Canvas(recorder),
+        Offset((size - text.width) / 2, (size - text.height) / 2),
+      );
+      final image = await recorder.endRecording().toImage(44, 44);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (png == null) continue;
+      await mapController?.addImage(
+        'letter-${mark.letter}',
+        png.buffer.asUint8List(),
+      );
+    }
+  }
+
+  Map<String, dynamic> get _reportGeoJson => {
+    'type': 'FeatureCollection',
+    'features': [
+      if (report case SafetyReport(:final latitude?, :final longitude?))
+        {
+          'type': 'Feature',
+          'id': 'report',
+          'properties': <String, dynamic>{},
+          'geometry': {
+            'type': 'Point',
+            'coordinates': [longitude, latitude],
+          },
+        },
+    ],
+  };
+
+  Future<void> _goTo(double latitude, double longitude) async {
+    await mapController?.animateCamera(
+      CameraUpdate.newLatLngZoom(LatLng(latitude, longitude), 16.5),
+    );
+  }
+
+  @override
+  void didUpdateWidget(LiveMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.reportId == widget.reportId || !styleReady) return;
+    unawaited(mapController?.setGeoJsonSource(reportSource, _reportGeoJson));
+    if (report case SafetyReport(:final latitude?, :final longitude?)) {
+      unawaited(_goTo(latitude, longitude));
+    }
+  }
 
   Future<void> loadLayers() async {
     final controller = mapController;
@@ -112,6 +246,21 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
         rideGeoJson(state.selectedRide),
         promoteId: 'id',
       );
+      // The spot a report came from: a wide red ring under the dots. A ring is
+      // never a tricycle, so "then" and "now" cannot be mixed up.
+      await controller.addGeoJsonSource(reportSource, _reportGeoJson);
+      await controller.addCircleLayer(
+        reportSource,
+        'report-ring',
+        const CircleLayerProperties(
+          circleRadius: 24,
+          circleColor: '#C22F26',
+          circleOpacity: 0.18,
+          circleStrokeColor: '#C22F26',
+          circleStrokeWidth: 4,
+        ),
+      );
+      // Fill: which TODA. Edge: white while available, dark while on a trip.
       await controller.addCircleLayer(
         rideSource,
         'ride-circles',
@@ -119,26 +268,48 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
           circleRadius: [
             'case',
             ['get', 'selected'],
-            13,
-            9,
+            16,
+            12,
           ],
           circleColor: [
+            'coalesce',
+            ['get', 'color'],
+            '#0F1A28',
+          ],
+          circleStrokeWidth: 3,
+          circleStrokeColor: [
             'case',
-            ['get', 'selected'],
-            '#1262D0',
             [
               '==',
               ['get', 'kind'],
               'driver',
             ],
-            '#16795C',
+            '#FFFFFF',
             '#0F1A28',
           ],
-          circleStrokeWidth: 3,
-          circleStrokeColor: '#FFFFFF',
         ),
         enableInteraction: true,
       );
+      await _addLetters();
+      await controller.addSymbolLayer(
+        rideSource,
+        'ride-letters',
+        const SymbolLayerProperties(
+          iconImage: ['get', 'letter'],
+          iconSize: 0.5,
+          iconAllowOverlap: true,
+          iconIgnorePlacement: true,
+        ),
+        enableInteraction: false,
+      );
+      controller.onFeatureHover.add((point, _, id, _, type) {
+        if (!mounted) return;
+        setState(
+          () => _pointedAt = type == HoverEventType.leave
+              ? null
+              : (id: id, at: point),
+        );
+      });
       controller.onFeatureTapped.add((
         point,
         coordinates,
@@ -146,9 +317,10 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
         layerId,
         annotation,
       ) {
-        if (layerId == 'ride-circles' && !id.startsWith('driver:')) {
-          selectRide(id);
-        }
+        if (layerId != 'ride-circles') return;
+        // Touch screens have no pointer to hover with.
+        if (mounted) setState(() => _pointedAt = (id: id, at: point));
+        if (!id.startsWith('driver:')) selectRide(id);
       });
       if (mounted) {
         setState(() {
@@ -168,6 +340,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
 
   Future<void> syncRides() async {
     if (!styleReady || mapController == null) return;
+    await _addLetters();
     await mapController!.setGeoJsonSource(
       rideSource,
       rideGeoJson(ref.read(adminProvider).selectedRide),
@@ -204,11 +377,14 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
       (_, _) => syncRides(),
     );
     final liveDrivers = onlineDrivers;
+    final report = this.report;
     final centerLatitude =
+        report?.latitude ??
         scopedRides.firstOrNull?.latitude ??
         liveDrivers.firstOrNull?.latitude ??
         14.2094;
     final centerLongitude =
+        report?.longitude ??
         scopedRides.firstOrNull?.longitude ??
         liveDrivers.firstOrNull?.longitude ??
         121.1647;
@@ -244,7 +420,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
                             styleString: styleUrl,
                             initialCameraPosition: CameraPosition(
                               target: LatLng(centerLatitude, centerLongitude),
-                              zoom: 13.2,
+                              zoom: report?.latitude == null ? 13.2 : 16.5,
                             ),
                             onMapCreated: (controller) =>
                                 mapController = controller,
@@ -299,6 +475,9 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
                           ),
                         ),
                       ),
+                      if (_pointedAt case final pointed?)
+                        if (_dot(pointed.id) case final dot?)
+                          _DotLabel(at: pointed.at, dot: dot),
                       if (mapError != null)
                         Positioned(
                           left: 14,
@@ -333,6 +512,14 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
               width: stack ? double.infinity : 340,
               child: Column(
                 children: [
+                  if (report != null) ...[
+                    _ReportPanel(
+                      report: report,
+                      driver: _driver(report.driverId),
+                      onGoTo: _goTo,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   Panel(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -459,15 +646,22 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
                           for (final driver in liveDrivers)
                             ListTile(
                               contentPadding: EdgeInsets.zero,
-                              leading: TricycleIcon(
-                                color: context.adminColor(AdminColors.success),
-                              ),
+                              leading: switch (marks[driver.toda]) {
+                                final mark? => TodaBadge(mark),
+                                _ => null,
+                              },
                               title: Text(driver.name),
-                              subtitle: Text(driver.toda),
+                              subtitle: Text(
+                                'Body ${driver.bodyNumber ?? 'not recorded'} · ${driver.toda}',
+                              ),
+                              onTap: () =>
+                                  _goTo(driver.latitude!, driver.longitude!),
                             ),
                       ],
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  _MapKey(marks.values),
                 ],
               ),
             );
@@ -484,6 +678,206 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Who the pointed-at dot is, beside it.
+class _DotLabel extends StatelessWidget {
+  const _DotLabel({required this.at, required this.dot});
+  final Point<double> at;
+  final ({String title, String detail, TodaMark? mark}) dot;
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: IgnorePointer(
+      child: CustomSingleChildLayout(
+        delegate: _BesideDot(Offset(at.x, at.y)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: Material(
+            elevation: 6,
+            color: context.adminColor(AdminColors.surface),
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (dot.mark case final mark?) ...[
+                    TodaBadge(mark),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dot.title,
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        Text(
+                          dot.detail,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Above the dot, or below it near the top edge, and always inside the map.
+class _BesideDot extends SingleChildLayoutDelegate {
+  const _BesideDot(this.dot);
+  final Offset dot;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final above = dot.dy - child.height - 20;
+    return Offset(
+      (dot.dx - child.width / 2).clamp(8, max(8, size.width - child.width - 8)),
+      above < 8 ? dot.dy + 20 : above,
+    );
+  }
+
+  @override
+  bool shouldRelayout(_BesideDot old) => old.dot != dot;
+}
+
+class _MapKey extends StatelessWidget {
+  const _MapKey(this.marks);
+  final Iterable<TodaMark> marks;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Map key', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: 10),
+        for (final mark in marks)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                TodaBadge(mark),
+                const SizedBox(width: 10),
+                Expanded(child: Text(mark.name)),
+              ],
+            ),
+          ),
+        const SizedBox(height: 8),
+        Text(
+          'White edge: available. Dark edge: on a trip. Red ring: where a '
+          'report was sent from.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
+  );
+}
+
+/// Metres between two points, near enough at city scale.
+double metresBetween(double lat1, double lng1, double lat2, double lng2) {
+  const metresPerDegree = 111320.0;
+  final dy = (lat2 - lat1) * metresPerDegree;
+  final dx = (lng2 - lng1) * metresPerDegree * cos(lat1 * pi / 180);
+  return sqrt(dx * dx + dy * dy);
+}
+
+/// Who is involved in a report, and "then" beside "now".
+class _ReportPanel extends StatelessWidget {
+  const _ReportPanel({
+    required this.report,
+    required this.driver,
+    required this.onGoTo,
+  });
+  final SafetyReport report;
+  final Driver? driver;
+  final Future<void> Function(double latitude, double longitude) onGoTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fromDriver = report.reporterRole == 'driver';
+    final body = driver?.bodyNumber;
+    final driverLine = '${report.driver}${body == null ? '' : ', body $body'}';
+    final spot = (report.latitude, report.longitude);
+    // Not `online`: that is off for the whole of a trip, which is when an SOS
+    // is sent. A recent position is what counts.
+    final fresh =
+        driver != null &&
+        DateTime.now().difference(driver!.updated) < const Duration(minutes: 3);
+    final now = fresh ? (driver?.latitude, driver?.longitude) : (null, null);
+    return Panel(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(safetyReportLabel(report.id), style: theme.textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(report.summary),
+          const SizedBox(height: 10),
+          _MapDetailRow(
+            Icons.campaign_outlined,
+            'Sent by ${fromDriver ? 'the driver, $driverLine' : 'the commuter, ${report.rider}'}',
+          ),
+          _MapDetailRow(
+            Icons.person_search_outlined,
+            'On a trip with ${fromDriver ? 'the commuter, ${report.rider}' : 'the driver, $driverLine'}',
+          ),
+          _MapDetailRow(Icons.groups_outlined, report.toda),
+          const Divider(height: 24),
+          Text('Then', style: theme.textTheme.titleSmall),
+          _MapDetailRow(
+            Icons.radio_button_checked,
+            spot.$1 == null
+                ? 'No location was sent with this report.'
+                : 'Red ring, ${shortTime(report.created)}',
+          ),
+          Text('Now', style: theme.textTheme.titleSmall),
+          _MapDetailRow(Icons.electric_rickshaw_outlined, switch ((spot, now)) {
+            ((final a?, final b?), (final c?, final d?)) =>
+              'The tricycle is ${metresBetween(a, b, c, d).round()} m from '
+                  'that spot.',
+            (_, (_?, _?)) => 'The tricycle is sharing its location.',
+            _ => 'The tricycle is not sharing its location.',
+          }),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (spot case (final latitude?, final longitude?))
+                OutlinedButton(
+                  onPressed: () => onGoTo(latitude, longitude),
+                  child: const Text('Report spot'),
+                ),
+              if (now case (final latitude?, final longitude?))
+                OutlinedButton(
+                  onPressed: () => onGoTo(latitude, longitude),
+                  child: const Text('Tricycle now'),
+                ),
+              TextButton(
+                onPressed: () => context.go('/live-map'),
+                child: const Text('Close report'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

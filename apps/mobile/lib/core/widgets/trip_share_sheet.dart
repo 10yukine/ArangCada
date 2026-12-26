@@ -186,7 +186,7 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
                 ),
               ],
             ] else if (link == null)
-              const Text('Creating your link…', style: AppTypography.bodySm),
+              Text('Creating your link…', style: AppTypography.bodySm),
             if (link != null) ...[
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -221,7 +221,7 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
               ),
               if (_copied) ...[
                 const SizedBox(height: AppSpacing.xxs),
-                const Text(
+                Text(
                   'Paste it in Messenger, Viber or any chat.',
                   textAlign: TextAlign.center,
                   style: AppTypography.caption,

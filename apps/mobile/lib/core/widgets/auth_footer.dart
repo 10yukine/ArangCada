@@ -40,7 +40,7 @@ class AuthSwitchLink extends StatelessWidget {
               TextSpan(text: '$question '),
               TextSpan(
                 text: actionLabel,
-                style: const TextStyle(
+                style: TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w700,
                 ),
@@ -71,7 +71,7 @@ class AuthLegalNotice extends StatelessWidget {
 
   /// "Logging in" or "Creating an account"
   final String? actionVerb;
-  
+
   /// "I agree to the "
   final String? prefixText;
 
@@ -105,7 +105,7 @@ class AuthLegalNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final prefix = prefixText ?? 'By $actionVerb, you agree to ArangCada\'s ';
-    
+
     return Padding(
       padding: padding ?? const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
       child: RichText(
@@ -116,24 +116,24 @@ class AuthLegalNotice extends StatelessWidget {
             TextSpan(text: prefix),
             TextSpan(
               text: 'Terms of Service',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w600,
               ),
-              recognizer:
-                  (TapGestureRecognizer()
-                    ..onTap = () => _launchURL(context, 'https://arangcada.app/terms')),
+              recognizer: (TapGestureRecognizer()
+                ..onTap = () =>
+                    _launchURL(context, 'https://arangcada.app/terms')),
             ),
             const TextSpan(text: ' and '),
             TextSpan(
               text: 'Privacy Policy',
-              style: const TextStyle(
+              style: TextStyle(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w600,
               ),
-              recognizer:
-                  (TapGestureRecognizer()
-                    ..onTap = () => _launchURL(context, 'https://arangcada.app/policy')),
+              recognizer: (TapGestureRecognizer()
+                ..onTap = () =>
+                    _launchURL(context, 'https://arangcada.app/policy')),
             ),
             const TextSpan(text: '.'),
           ],

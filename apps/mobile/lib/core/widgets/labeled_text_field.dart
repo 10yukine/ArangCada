@@ -92,8 +92,8 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
         labelText: widget.label.isEmpty ? widget.hintText : widget.label,
         hintText: widget.label.isEmpty ? null : widget.hintText,
         helperText: widget.helperText,
-        helperStyle: const TextStyle(fontSize: 13, color: AppColors.textMuted),
-        labelStyle: const TextStyle(fontSize: 15, color: AppColors.textMuted),
+        helperStyle: TextStyle(fontSize: 13, color: AppColors.textMuted),
+        labelStyle: TextStyle(fontSize: 15, color: AppColors.textMuted),
         floatingLabelStyle: WidgetStateTextStyle.resolveWith(
           (states) => TextStyle(
             fontSize: 14,
@@ -110,7 +110,7 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 1),
                     child: Icon(Icons.error, size: 16, color: AppColors.danger),
                   ),
@@ -118,7 +118,7 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
                   Expanded(
                     child: Text(
                       error,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         height: 1.35,
                         color: AppColors.danger,
@@ -127,11 +127,11 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
                   ),
                 ],
               ),
-        errorBorder: const OutlineInputBorder(
+        errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.danger),
         ),
-        focusedErrorBorder: const OutlineInputBorder(
+        focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.danger, width: 2),
         ),

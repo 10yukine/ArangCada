@@ -149,7 +149,7 @@ void main() {
             notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
           ],
           child: MaterialApp(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(
                 context,

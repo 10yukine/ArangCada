@@ -183,7 +183,7 @@ class PushNotificationService {
     if (notification == null) return;
     final tripId = message.data['trip_id'] as String?;
     await _localNotifications.show(
-      id: _notificationId(tripId),
+      id: _notificationId(tripId ?? message.data['document_type'] as String?),
       title: notification.title,
       body: notification.body,
       notificationDetails: NotificationDetails(
@@ -226,6 +226,12 @@ class PushNotificationService {
     final targetRole = data['target_role'] as String?;
     if (targetRole == 'commuter') {
       GoRouter.of(context).go('/trips');
+      return;
+    }
+    if (data['type'] == 'document_expiring') {
+      GoRouter.of(context)
+        ..go('/driver') // where Back leads
+        ..push('/profile/driver-documents');
       return;
     }
     if (targetRole == 'driver') {

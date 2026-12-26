@@ -20,10 +20,17 @@ const turnstileSiteKey = String.fromEnvironment('TURNSTILE_SITE_KEY');
 /// while CAPTCHA is off, a refusal once it is on.
 Future<String?> captchaToken() => turnstileToken(turnstileSiteKey);
 
+/// Starts the check before it is needed, so that a sign-in finds its token
+/// waiting instead of loading Cloudflare's script after the button is pressed.
+void prepareCaptcha() => prepareTurnstile(turnstileSiteKey);
+
 /// Where the human check appears on a form if Cloudflare wants a tap. It takes
 /// up no room otherwise, which is nearly always.
 class CaptchaSlot extends StatefulWidget {
-  const CaptchaSlot({super.key});
+  const CaptchaSlot({this.prepare = false, super.key});
+
+  /// Runs the check as soon as the form is on screen.
+  final bool prepare;
 
   @override
   State<CaptchaSlot> createState() => _CaptchaSlotState();
@@ -63,6 +70,7 @@ class _CaptchaSlotState extends State<CaptchaSlot> {
           onElementCreated: (element) {
             _element = element;
             _name(dark);
+            if (widget.prepare) prepareCaptcha();
           },
         ),
       ),

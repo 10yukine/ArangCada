@@ -14,7 +14,7 @@ Future<void> _open(
   await tester.pumpWidget(
     ProviderScope(
       child: MaterialApp(
-        theme: AppTheme.light,
+        theme: AppTheme.current,
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(

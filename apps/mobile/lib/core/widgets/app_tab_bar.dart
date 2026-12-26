@@ -53,7 +53,7 @@ class AppTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.surface,
         // A hairline, not a shadow. The bar no longer floats, so it has no
         // height to cast from -- a shadow here would imply a depth that is not
@@ -129,7 +129,7 @@ class _AppTabItem extends StatelessWidget {
                       child: Container(
                         width: 13,
                         height: 13,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: AppColors.surface,
                         ),
@@ -137,7 +137,7 @@ class _AppTabItem extends StatelessWidget {
                         child: Container(
                           width: 9,
                           height: 9,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: AppColors.danger,
                           ),

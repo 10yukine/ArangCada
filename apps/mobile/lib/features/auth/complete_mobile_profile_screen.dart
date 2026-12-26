@@ -120,7 +120,7 @@ class _CompleteMobileProfileScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.phone_android_outlined,
                       size: 48,
                       color: AppColors.primary,
@@ -173,10 +173,7 @@ class _CompleteMobileProfileScreenState
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        _error!,
-                        style: const TextStyle(color: AppColors.danger),
-                      ),
+                      Text(_error!, style: TextStyle(color: AppColors.danger)),
                     ],
                     const SizedBox(height: AppSpacing.lg),
                     ArangButton(

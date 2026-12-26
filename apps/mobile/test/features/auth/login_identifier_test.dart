@@ -54,7 +54,7 @@ Future<_Auth> _logIn(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [authRepositoryProvider.overrideWithValue(auth)],
-      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      child: MaterialApp.router(theme: AppTheme.current, routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();

@@ -16,6 +16,7 @@ class AdminSnapshot {
     required this.rides,
     required this.boundaries,
     this.driverCancellations = const [],
+    this.archived = const [],
   });
 
   final List<Driver> drivers;
@@ -27,6 +28,7 @@ class AdminSnapshot {
   final List<Ride> rides;
   final List<Boundary> boundaries;
   final List<DriverCancellation> driverCancellations;
+  final List<ArchivedRecord> archived;
 }
 
 /// LGU-only, loaded on demand by AdminsScreen -- see AdminSnapshot's own
@@ -80,6 +82,7 @@ class SupabaseAdminRepository {
   final Future<String?> Function() captcha;
   RealtimeChannel? _channel;
   Timer? _refreshDebounce;
+  DateTime? _waitingSince;
 
   bool get hasSession => client.auth.currentSession != null;
 
@@ -137,12 +140,16 @@ class SupabaseAdminRepository {
   }
 
   Future<AdminSession> _resolveSession(User user) async {
-    final profile = await client
-        .from('profiles')
-        .select('id, role, display_name, status, avatar_path')
-        .eq('id', user.id)
-        .single();
-    final result = await client.rpc('get_admin_scope');
+    // Side by side: neither needs the other's answer, and someone is waiting
+    // on the sign-in button for both.
+    final (profile, result) = await (
+      client
+          .from('profiles')
+          .select('id, role, display_name, status, avatar_path')
+          .eq('id', user.id)
+          .single(),
+      client.rpc('get_admin_scope'),
+    ).wait;
     if (result is! Map) {
       throw StateError('Administrator scope could not be verified.');
     }
@@ -173,9 +180,13 @@ class SupabaseAdminRepository {
       adminRole: adminRole,
       todaZoneId: todaZoneId,
       toda: toda,
-      avatarUrl: await _signedAvatarUrl(profile['avatar_path'] as String?),
     );
   }
+
+  /// [session] with a link to its profile photo. Asked for after the console
+  /// is open, because the photo is decoration and the link costs a request.
+  Future<AdminSession> withAvatar(AdminSession session) async =>
+      session.withAvatarUrl(await _signedAvatarUrl(session.avatarPath));
 
   /// A fresh signed URL for [avatarPath], or null when there is no photo or
   /// minting one fails -- mirrors apps/mobile's own
@@ -237,7 +248,7 @@ class SupabaseAdminRepository {
     } on PostgrestException {
       throw StateError('Could not save your photo. Try again.');
     }
-    return _resolveSession(user);
+    return withAvatar(await _resolveSession(user));
   }
 
   Future<void> updateOwnPassword({
@@ -275,25 +286,22 @@ class SupabaseAdminRepository {
           .select(
             'driver_id, toda_zone_id, is_online, latitude, longitude, updated_at',
           ),
-      client
-          .from('sos_reports')
-          .select(
-            'id, trip_id, toda_zone_id, reporter_role, reason, status, priority, '
-            'latitude, longitude, reporter_display_name, driver_display_name, '
-            'toda_name, created_at, updated_at, admin_note',
-          )
-          .order('created_at', ascending: false)
-          .limit(100),
+      loadSafetyReports(),
       client.from('toda_zones').select('id, name, boundary'),
       client
           .from('driver_documents')
-          .select('id, driver_id, document_type, status, storage_path'),
+          .select(
+            'id, driver_id, document_type, status, storage_path, '
+            'expires_on, sent_by_driver',
+          ),
       client
           .from('complaints')
           .select(
             'id, trip_id, toda_zone_id, complainant_role, '
             'complainant_display_name, respondent_display_name, toda_name, '
-            'category, description, status, admin_note, created_at, updated_at',
+            'category, description, status, admin_note, created_at, '
+            'updated_at, respondent_id, complaint_answers(statement), '
+            'commuter_strikes(status, paused_until)',
           )
           .order('created_at', ascending: false)
           .limit(100),
@@ -306,6 +314,9 @@ class SupabaseAdminRepository {
           .order('created_at', ascending: false)
           .limit(100),
       if (session.role == AdminRole.lgu) loadReportedChats(session),
+      client.rpc('archived_records_json'),
+      client.rpc('account_flags'),
+      client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
       // already returns zero rows for a TODA-scoped admin, so no client-side
@@ -323,7 +334,7 @@ class SupabaseAdminRepository {
     final driverRows = _rows(results[0]);
     final tripRows = _rows(results[1]);
     final availabilityRows = _rows(results[2]);
-    final reportRows = _rows(results[3]);
+    final reports = results[3] as List<SafetyReport>;
     final zoneRows = _rows(results[4]);
     final documentRows = _rows(results[5]);
     final complaintRows = _rows(results[6]);
@@ -334,12 +345,22 @@ class SupabaseAdminRepository {
     // Always the last element (see the comment where it is queried above),
     // regardless of whether the conditional reportedChats entry shifted it.
     final fareClassClaimRows = _rows(results.last);
+    final averages = {
+      for (final row in _rows(results[results.length - 2]))
+        row['driver_id'].toString(): row,
+    };
+    final flags = {
+      for (final row in _rows(results[results.length - 3]))
+        row['profile_id'].toString(): row,
+    };
     final locations = {
       for (final row in availabilityRows) row['driver_id'].toString(): row,
     };
     final documentStatuses = <String, Map<String, String>>{};
     final documentIds = <String, Map<String, String>>{};
     final documentPaths = <String, Map<String, String>>{};
+    final documentNotes = <String, Map<String, String>>{};
+    final documentDates = <String, Map<String, String>>{};
     for (final row in documentRows) {
       final driverId = row['driver_id']?.toString();
       final type = row['document_type']?.toString();
@@ -350,6 +371,13 @@ class SupabaseAdminRepository {
       if (documentId != null) (documentIds[driverId] ??= {})[type] = documentId;
       final path = row['storage_path']?.toString();
       if (path != null) (documentPaths[driverId] ??= {})[type] = path;
+      if (row['expires_on'] case final String day) {
+        (documentDates[driverId] ??= {})[type] = day;
+      }
+      final notes = [if (row['sent_by_driver'] == true) 'Sent by the driver'];
+      if (notes.isNotEmpty) {
+        (documentNotes[driverId] ??= {})[type] = notes.join(' · ');
+      }
     }
 
     // Known limit: only sees driver cancellations among the 100 most recent
@@ -384,6 +412,10 @@ class SupabaseAdminRepository {
     }
 
     return AdminSnapshot(
+      archived: [
+        for (final row in _rows(results[results.length - 4]))
+          ArchivedRecord.fromRow(row),
+      ],
       drivers: [
         for (final row in driverRows)
           Driver.fromRow({
@@ -397,10 +429,31 @@ class SupabaseAdminRepository {
             'document_paths':
                 documentPaths[row['driver_id']?.toString()] ??
                 const <String, String>{},
+            'rating': averages[row['driver_id']?.toString()],
+            'suspended_until':
+                flags[row['driver_id']?.toString()]?['suspended_until'],
+            'document_expiries': [
+              for (final document in documentRows)
+                if (document['driver_id'] == row['driver_id'] &&
+                    document['status'] == 'approved')
+                  ?document['expires_on'],
+            ],
+            'document_dates':
+                documentDates[row['driver_id']?.toString()] ??
+                const <String, String>{},
+            'document_notes':
+                documentNotes[row['driver_id']?.toString()] ??
+                const <String, String>{},
           }),
       ],
-      reports: [for (final row in reportRows) SafetyReport.fromRow(row)],
-      complaints: [for (final row in complaintRows) Complaint.fromRow(row)],
+      reports: reports,
+      complaints: [
+        for (final row in complaintRows)
+          Complaint.fromRow({
+            ...row,
+            'flags': flags[row['respondent_id']?.toString()],
+          }),
+      ],
       ratings: [for (final row in ratingRows) TripRating.fromRow(row)],
       fareClassClaims: [
         for (final row in fareClassClaimRows) FareClassClaim.fromRow(row),
@@ -410,6 +463,51 @@ class SupabaseAdminRepository {
       driverCancellations: driverCancellations,
       boundaries: _boundaries(zoneRows),
     );
+  }
+
+  Future<AccountRules> loadAccountRules() async => AccountRules.fromRow(
+    await client
+        .from('account_rule_settings')
+        .select('pause_hours, strikes_to_review')
+        .single(),
+  );
+
+  Future<void> saveAccountRules(AccountRules rules) => client.rpc(
+    'set_account_rules',
+    params: {
+      'p_unpaid_fare_hours': rules.unpaidFareHours,
+      'p_damage_hours': rules.damageHours,
+      'p_strikes_to_review': rules.strikesToReview,
+    },
+  );
+
+  /// Suspends any account until [until], or until an administrator lifts it.
+  Future<void> suspendAccount(
+    String profileId, {
+    required DateTime? until,
+    required String reason,
+  }) => client.rpc(
+    'admin_suspend_profile',
+    params: {
+      'p_profile_id': profileId,
+      'p_until': until?.toUtc().toIso8601String(),
+      'p_reason': reason.trim(),
+    },
+  );
+
+  /// Read on its own as well as with everything else, so a missed live event
+  /// costs seconds and one small request, not a report.
+  Future<List<SafetyReport>> loadSafetyReports() async {
+    final rows = await client
+        .from('sos_reports')
+        .select(
+          'id, trip_id, toda_zone_id, reporter_role, reason, status, priority, '
+          'latitude, longitude, reporter_display_name, driver_display_name, '
+          'toda_name, created_at, updated_at, admin_note, trips(driver_id)',
+        )
+        .order('created_at', ascending: false)
+        .limit(100);
+    return [for (final row in rows) SafetyReport.fromRow(row)];
   }
 
   Future<List<ReportedTripChat>> loadReportedChats(AdminSession session) async {
@@ -469,14 +567,30 @@ class SupabaseAdminRepository {
             onSafetyInserted();
           }
           _refreshDebounce?.cancel();
-          _refreshDebounce = Timer(
-            const Duration(milliseconds: 180),
-            onDataChanged,
-          );
+          // Each event restarts the wait. Without a limit, a steady stream of
+          // driver locations could hold every reload back, an SOS included.
+          final waitingSince = _waitingSince ??= DateTime.now();
+          void reload() {
+            _waitingSince = null;
+            onDataChanged();
+          }
+
+          if (DateTime.now().difference(waitingSince) >=
+              const Duration(seconds: 1)) {
+            reload();
+          } else {
+            _refreshDebounce = Timer(const Duration(milliseconds: 180), reload);
+          }
         },
       );
     }
-    _channel = channel.subscribe();
+    var joined = false;
+    _channel = channel.subscribe((status, _) {
+      if (status != RealtimeSubscribeStatus.subscribed) return;
+      // Whatever happened while the connection was down was never announced.
+      if (joined) onDataChanged();
+      joined = true;
+    });
   }
 
   Future<void> updateDriver({
@@ -484,19 +598,13 @@ class SupabaseAdminRepository {
     required DriverStatus status,
     required String reason,
     required AdminSession session,
+    DateTime? until,
   }) async {
     if (status == DriverStatus.suspended) {
       if (session.role != AdminRole.lgu) {
         throw StateError('Only an LGU administrator can suspend a driver.');
       }
-      await client.rpc(
-        'admin_set_profile_status',
-        params: {
-          'p_profile_id': driver.id,
-          'p_status': 'suspended',
-          'p_reason': reason.trim(),
-        },
-      );
+      await suspendAccount(driver.id, until: until, reason: reason);
       return;
     }
     if (driver.status == DriverStatus.suspended &&
@@ -570,6 +678,52 @@ class SupabaseAdminRepository {
       },
     );
   }
+
+  /// Nothing happens when somebody else already took the report up.
+  Future<void> acknowledgeNewReport(String reportId) =>
+      client.rpc('acknowledge_new_sos', params: {'p_report_id': reportId});
+
+  Future<void> archiveRecord(String kind, String id, String reason) =>
+      client.rpc(
+        'archive_record',
+        params: {'p_kind': kind, 'p_record_id': id, 'p_reason': reason},
+      );
+
+  Future<void> restoreRecord(String kind, String id) =>
+      client.rpc('restore_record', params: {'p_kind': kind, 'p_record_id': id});
+
+  /// One page, newest first. [after] is the last line already shown, or a
+  /// moment to start from.
+  Future<List<AuditEntry>> loadAuditLog({
+    String? kind,
+    String search = '',
+    ({DateTime at, String? id})? after,
+  }) async => [
+    for (final row in _rows(
+      await client.rpc(
+        'audit_log',
+        params: {
+          'p_kind': kind,
+          'p_search': search,
+          'p_before': after?.at.toUtc().toIso8601String(),
+          'p_before_id': after?.id,
+          'p_limit': auditPageSize,
+        },
+      ),
+    ))
+      AuditEntry.fromRow(row),
+  ];
+  static const auditPageSize = 50;
+
+  /// Reactivates an account of either kind before its suspension ends.
+  Future<void> liftSuspension(String profileId) => client.rpc(
+    'admin_set_profile_status',
+    params: {
+      'p_profile_id': profileId,
+      'p_status': 'active',
+      'p_reason': 'Lifted by an administrator.',
+    },
+  );
 
   Future<void> updateSafetyReport({
     required String reportId,
@@ -669,16 +823,27 @@ class SupabaseAdminRepository {
   /// the path -- that RPC is what actually resets status to pending and
   /// writes the audit row, not this method. Path convention matches
   /// profile-photos: {driver_id}/{document_type}-{timestamp}.{ext}.
-  Future<void> uploadDriverDocument({
+  /// Answers which document it became and where its file is.
+  Future<({String id, String path})> uploadDriverDocument({
     required String driverId,
     required String documentType,
     required Uint8List bytes,
     required String fileExtension,
+    required String contentType,
   }) async {
     final path =
         '$driverId/$documentType-${DateTime.now().millisecondsSinceEpoch}.$fileExtension';
-    await client.storage.from('driver-documents').uploadBinary(path, bytes);
-    await client.rpc(
+    await client.storage
+        .from('driver-documents')
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType),
+        )
+        // A stalled connection never answers. Ten megabytes over a weak
+        // signal still fits in this.
+        .timeout(const Duration(minutes: 2));
+    final row = await client.rpc(
       'admin_upsert_driver_document',
       params: {
         'p_driver_id': driverId,
@@ -686,17 +851,33 @@ class SupabaseAdminRepository {
         'p_storage_path': path,
       },
     );
+    return (id: (row as Map)['id'].toString(), path: path);
   }
+
+  Future<void> setDocumentExpiry({
+    required String documentId,
+    required String storagePath,
+    required DateTime expiresOn,
+  }) => client.rpc(
+    'admin_set_document_expiry',
+    params: {
+      'p_document_id': documentId,
+      'p_storage_path': storagePath,
+      'p_expires_on': expiresOn.toIso8601String().substring(0, 10),
+    },
+  );
 
   Future<void> reviewDriverDocument({
     required String documentId,
+    required String storagePath,
     required bool approve,
     String? rejectionReason,
   }) async {
     await client.rpc(
-      'admin_review_driver_document',
+      'admin_review_driver_file',
       params: {
         'p_document_id': documentId,
+        'p_storage_path': storagePath,
         'p_approve': approve,
         'p_rejection_reason': rejectionReason?.trim(),
       },

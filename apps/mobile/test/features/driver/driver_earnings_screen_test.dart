@@ -49,7 +49,7 @@ void main() {
             liveRideRepositoryProvider.overrideWithValue(rides),
           ],
           child: MaterialApp(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             home: const DriverEarningsScreen(),
           ),
         ),

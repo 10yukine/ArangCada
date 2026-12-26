@@ -15,7 +15,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const MediaQuery(
             data: MediaQueryData(
               size: Size(320, 640),

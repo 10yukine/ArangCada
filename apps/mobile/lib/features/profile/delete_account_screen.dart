@@ -118,7 +118,7 @@ class _DeleteAccountScreenState extends ConsumerState<DeleteAccountScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('•  ', style: AppTypography.body),
+          Text('•  ', style: AppTypography.body),
           Expanded(child: Text(text, style: AppTypography.body)),
         ],
       ),

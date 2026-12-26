@@ -139,6 +139,12 @@ class RegistrationResult {
   final DemoUser? user;
 }
 
+/// The server checked the password and it was wrong. Only this counts toward
+/// the limit on tries; a dropped connection does not.
+class WrongPasswordException extends DemoAuthException {
+  const WrongPasswordException(super.message);
+}
+
 class DemoAuthException implements Exception {
   const DemoAuthException(this.message);
 

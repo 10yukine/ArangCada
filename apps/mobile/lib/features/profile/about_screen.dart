@@ -41,7 +41,7 @@ class _AboutArangCadaScreenState extends ConsumerState<AboutArangCadaScreen> {
           children: [
             const Center(child: ArangCadaMark(compact: true)),
             const SizedBox(height: AppSpacing.xl),
-            const SectionCard(
+            SectionCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -54,7 +54,7 @@ class _AboutArangCadaScreenState extends ConsumerState<AboutArangCadaScreen> {
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
-            const SectionCard(
+            SectionCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -88,7 +88,7 @@ class _AboutArangCadaScreenState extends ConsumerState<AboutArangCadaScreen> {
             // Moved here from the former standalone Safety row: safety is
             // reference information about how the prototype behaves, which
             // is what this screen is for.
-            const SectionCard(
+            SectionCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -120,7 +120,7 @@ class _AboutArangCadaScreenState extends ConsumerState<AboutArangCadaScreen> {
                 Radius.circular(AppRadii.input),
               ),
               onTap: _tapVersion,
-              child: const Padding(
+              child: Padding(
                 padding: EdgeInsets.all(AppSpacing.sm),
                 child: Text(
                   'Version 1.0.0 · Academic prototype',

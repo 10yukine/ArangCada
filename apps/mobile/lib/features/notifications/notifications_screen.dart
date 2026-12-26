@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -61,6 +63,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     // commuter notifications land on /trips where the existing per-status
     // "Resume" button takes over.
     final targetRole = item.data['target_role'] as String?;
+    if (item.data['type'] == 'document_expiring') {
+      unawaited(GoRouter.maybeOf(context)?.push('/profile/driver-documents'));
+      return;
+    }
     final route = switch (targetRole) {
       'driver' => '/driver',
       'commuter' => '/trips',
@@ -77,6 +83,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
         'ride_offer' => const TricycleIcon(),
         'ride_cancelled' => const Icon(Icons.cancel_outlined),
         'ride_expired' => const Icon(Icons.timer_off_outlined),
+        'document_expiring' => const Icon(Icons.event_busy_outlined),
         'ride_updated' => const Icon(Icons.directions_car_filled_outlined),
         _ => const Icon(Icons.notifications_outlined),
       };
@@ -143,7 +150,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                       ),
                                     ),
                                     if (!item.read)
-                                      const DecoratedBox(
+                                      DecoratedBox(
                                         decoration: BoxDecoration(
                                           color: AppColors.danger,
                                           shape: BoxShape.circle,

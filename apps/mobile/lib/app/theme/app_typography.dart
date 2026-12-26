@@ -5,7 +5,7 @@ import 'app_colors.dart';
 abstract final class AppTypography {
   static const _family = 'Fredoka';
 
-  static const display = TextStyle(
+  static TextStyle get display => TextStyle(
     fontFamily: _family,
     fontSize: 24,
     fontWeight: FontWeight.w600,
@@ -13,7 +13,7 @@ abstract final class AppTypography {
     color: AppColors.ink,
   );
 
-  static const displaySm = TextStyle(
+  static TextStyle get displaySm => TextStyle(
     fontFamily: _family,
     fontSize: 20,
     fontWeight: FontWeight.w600,
@@ -21,35 +21,35 @@ abstract final class AppTypography {
     color: AppColors.ink,
   );
 
-  static const h2 = TextStyle(
+  static TextStyle get h2 => TextStyle(
     fontFamily: _family,
     fontSize: 16,
     fontWeight: FontWeight.w600,
     color: AppColors.ink,
   );
 
-  static const body = TextStyle(
+  static TextStyle get body => TextStyle(
     fontFamily: _family,
     fontSize: 15,
     fontWeight: FontWeight.w400,
     color: AppColors.ink,
   );
 
-  static const bodySm = TextStyle(
+  static TextStyle get bodySm => TextStyle(
     fontFamily: _family,
     fontSize: 14,
     fontWeight: FontWeight.w400,
     color: AppColors.ink,
   );
 
-  static const label = TextStyle(
+  static TextStyle get label => TextStyle(
     fontFamily: _family,
     fontSize: 13,
     fontWeight: FontWeight.w600,
     color: AppColors.label,
   );
 
-  static const caption = TextStyle(
+  static TextStyle get caption => TextStyle(
     fontFamily: _family,
     fontSize: 12,
     fontWeight: FontWeight.w400,
@@ -59,10 +59,10 @@ abstract final class AppTypography {
   static const badge = TextStyle(fontFamily: _family, fontSize: 11);
   static const tab = TextStyle(fontFamily: _family, fontSize: 11);
 
-  static const bodyTag = TextStyle(
+  static TextStyle get bodyTag => TextStyle(
     fontFamily: _family,
     fontSize: 10,
     fontWeight: FontWeight.w700,
-    color: Colors.white,
+    color: AppColors.onPrimary,
   );
 }

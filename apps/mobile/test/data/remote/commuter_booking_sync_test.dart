@@ -410,7 +410,7 @@ void main() {
     await SupabaseAuthRepository(
       client,
       state,
-    ).restoreProfile(client.auth.currentUser!);
+    ).restoreProfile(client.auth.currentUser!, waitForExtras: true);
 
     expect(state.userFareClass, UserFareClass.seniorCitizen);
     expect(state.userFareClass.discountClass, DiscountClass.discounted);
@@ -442,7 +442,7 @@ void main() {
     final user = await SupabaseAuthRepository(
       client,
       state,
-    ).restoreProfile(client.auth.currentUser!);
+    ).restoreProfile(client.auth.currentUser!, waitForExtras: true);
 
     expect(state.driverTodaName, 'Test TODA');
     expect(user.avatarUrl, contains('token=t'));

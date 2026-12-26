@@ -174,6 +174,16 @@ void main() {
       expect(reports, hasLength(1));
       state.liveTripId = 'trip-2';
       await rides.checkRiderDestinationArrival();
+      // The last trip's driver marker is cleared with its match, so a new trip
+      // reports only after its own driver has been seen and then gone quiet.
+      expect(reports, hasLength(1));
+      state.recordLiveDriverLocation(
+        gps.coordinate,
+        driverId: 'driver-2',
+        updatedAt: 'v2',
+      );
+      now = now.add(const Duration(seconds: 31));
+      await rides.checkRiderDestinationArrival();
       expect(reports, hasLength(2));
     },
   );

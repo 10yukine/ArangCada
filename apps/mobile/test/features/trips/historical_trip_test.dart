@@ -75,7 +75,7 @@ void main() {
             liveRideRepositoryProvider.overrideWithValue(rides),
           ],
           child: MaterialApp.router(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             routerConfig: router,
           ),
         ),

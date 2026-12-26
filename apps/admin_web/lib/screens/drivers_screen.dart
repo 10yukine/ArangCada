@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../admin_controller.dart';
+import '../document_file.dart';
 import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'archive_screen.dart';
 import 'shared_widgets.dart';
+import 'suspension_dialog.dart';
 
 class DriversScreen extends ConsumerWidget {
   const DriversScreen({super.key});
@@ -769,6 +771,22 @@ Future<void> _showDriver(
                               width: column,
                             ),
                             LabelValue('License expiry', expiry, width: column),
+                            if (driver.averageRating case final average?)
+                              LabelValue(
+                                'Average rating',
+                                '★ ${average.toStringAsFixed(1)} from '
+                                    '${driver.ratingCount} '
+                                    '${driver.ratingCount == 1 ? 'commuter' : 'commuters'}',
+                                width: column,
+                              ),
+                            if (driver.status == DriverStatus.suspended)
+                              LabelValue(
+                                'Suspended until',
+                                driver.suspendedUntil == null
+                                    ? 'Lifted by an administrator'
+                                    : shortTime(driver.suspendedUntil!),
+                                width: column,
+                              ),
                             OutlinedButton.icon(
                               onPressed: () => _showManageDriverRecord(
                                 screenContext,
@@ -836,7 +854,7 @@ Future<void> _showDriver(
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Uploaded on the driver’s behalf after their paper submission is checked in person. Only this administrator’s view mints a signed link to a file -- never a public URL, and it expires in 5 minutes.',
+                    'Drivers can send photos from the app. Compare each one with the paper before approving it, dates included. You can also upload for a driver who cannot. Only this administrator’s view mints a signed link to a file -- never a public URL, and it expires in 5 minutes.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
@@ -888,6 +906,16 @@ Future<void> _showDriver(
                           ),
                           child: const Text('Suspend'),
                         ),
+                      ArchiveButton(
+                        kind: 'driver',
+                        id: driver.id,
+                        title: driver.name,
+                        onDone: () {
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -1220,47 +1248,132 @@ class _DriverDocumentRow extends ConsumerStatefulWidget {
 
 class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   bool _busy = false;
+  // Shown in the card. A message at the foot of the page sits behind this
+  // dialog, where nobody sees it.
+  String? _problem;
+  // The file that did not go through, kept so it can be sent again.
+  DocumentFile? _unsent;
 
   String? get _status => widget.driver.documentStatuses[widget.documentType];
 
-  Future<void> _upload() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 2000,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _busy = true);
+  Future<void> _choose() async {
     try {
-      final bytes = await picked.readAsBytes();
-      final dotIndex = picked.name.lastIndexOf('.');
-      final extension = dotIndex == -1
-          ? 'jpg'
-          : picked.name.substring(dotIndex + 1).toLowerCase();
-      await ref
-          .read(adminProvider.notifier)
-          .uploadDriverDocument(
-            driverId: widget.driver.id,
-            documentType: widget.documentType,
-            bytes: bytes,
-            fileExtension: extension,
-          );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Document uploaded.')));
+      // Nothing may run ahead of the picker: a browser opens the file window
+      // only straight from the tap.
+      final bytes = await ref.read(documentPickerProvider)();
+      if (bytes == null || !mounted) return;
+      setState(() {
+        _busy = true;
+        _problem = null;
+        _unsent = null;
+      });
+      final file = await prepareDocument(bytes);
+      if (mounted) await _send(file);
+    } on DocumentFileException catch (error) {
+      if (mounted) setState(() => _problem = error.message);
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not upload that document.')),
-      );
+      if (mounted) {
+        setState(
+          () => _problem = 'The browser could not read that file. Try again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  Future<void> _send(DocumentFile file) async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final saved = await ref
+          .read(adminProvider.notifier)
+          .uploadDriverDocument(
+            driverId: widget.driver.id,
+            documentType: widget.documentType,
+            bytes: file.bytes,
+            fileExtension: file.kind.extension,
+            contentType: file.kind.contentType,
+          );
+      _unsent = null;
+      if (mounted && Driver.datedDocuments.contains(widget.documentType)) {
+        await _askForDate(saved);
+      }
+    } catch (error) {
+      _unsent = file;
+      _problem = uploadFailureMessage(error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// True once a date is saved.
+  /// The date is for [file], which may be newer than what this card shows yet.
+  Future<bool> _askForDate(({String id, String path}) file) async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final known = file.path == _shown?.path
+        ? widget.driver.documentDates[widget.documentType]
+        : null;
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Expiry date printed on the document',
+      fieldLabelText: 'Expiry date',
+      initialEntryMode: DatePickerEntryMode.input,
+      initialDate: known,
+      firstDate: DateTime(today.year - 9),
+      lastDate: DateTime(today.year + 10, today.month, today.day),
+    );
+    if (picked == null || !mounted) return false;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      await ref
+          .read(adminProvider.notifier)
+          .setDocumentExpiry(
+            documentId: file.id,
+            storagePath: file.path,
+            expiresOn: picked,
+          );
+      return true;
+    } catch (_) {
+      _problem = 'The expiry date was not saved. Try again.';
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The file on this card right now.
+  ({String id, String path})? get _shown {
+    final id = widget.driver.documentIds[widget.documentType];
+    final path = widget.driver.documentPaths[widget.documentType];
+    return id == null || path == null ? null : (id: id, path: path);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DriverDocumentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final before = oldWidget.driver.documentPaths[widget.documentType];
+    if (!_busy && before != null && before != _shown?.path) {
+      _problem = 'The file here has just changed. Look at this one.';
+    }
+  }
+
   Future<void> _review({required bool approve}) async {
-    final documentId = widget.driver.documentIds[widget.documentType];
-    if (documentId == null) return;
+    // Held on to: the driver may send another file while a window is open.
+    final file = _shown;
+    if (file == null) return;
+    if (approve &&
+        Driver.datedDocuments.contains(widget.documentType) &&
+        widget.driver.documentDates[widget.documentType] == null &&
+        !await _askForDate(file)) {
+      return;
+    }
+    if (!mounted) return;
     String? reason;
     if (!approve) {
       final controller = TextEditingController();
@@ -1274,7 +1387,7 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             maxLines: 3,
             decoration: const InputDecoration(
               labelText: 'Reason',
-              hintText: 'Required -- shown to no one but the audit trail',
+              hintText: 'The driver reads this in the app',
             ),
           ),
           actions: [
@@ -1294,26 +1407,23 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
       controller.dispose();
       if (confirmed != true || !mounted) return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
     try {
       await ref
           .read(adminProvider.notifier)
           .reviewDriverDocument(
-            documentId: documentId,
+            documentId: file.id,
+            storagePath: file.path,
             approve: approve,
             rejectionReason: reason,
           );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(approve ? 'Document approved.' : 'Document rejected.'),
-        ),
-      );
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This document could not be updated.')),
-      );
+      _problem =
+          'Not saved. The driver may have sent a newer file: close this, open '
+          'the driver again and check it.';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1323,6 +1433,9 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   Widget build(BuildContext context) {
     final status = _status;
     final path = widget.driver.documentPaths[widget.documentType];
+    final date = widget.driver.documentDates[widget.documentType];
+    final expired =
+        date != null && date.isBefore(DateUtils.dateOnly(DateTime.now()));
     final approved = status == 'approved';
     final rejected = status == 'rejected';
     final description = switch (status) {
@@ -1365,12 +1478,17 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
                 StatusPill(description, tone: tone),
                 const SizedBox(width: 6),
                 TextButton.icon(
-                  onPressed: _busy ? null : _upload,
+                  onPressed: _busy ? null : _choose,
                   style: TextButton.styleFrom(
                     minimumSize: const Size(40, 38),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  icon: const Icon(Icons.upload_file, size: 17),
+                  icon: _busy
+                      ? const SizedBox.square(
+                          dimension: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.upload_file, size: 17),
                   label: Text(path == null ? 'Upload' : 'Replace'),
                 ),
               ];
@@ -1404,6 +1522,63 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
               );
             },
           ),
+          if (widget.driver.documentNotes[widget.documentType] case final note?)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 4),
+              child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          if (path != null &&
+              (date != null ||
+                  Driver.datedDocuments.contains(widget.documentType)))
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 4),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    date == null
+                        ? 'No expiry date yet'
+                        : '${expired ? 'Expired' : 'Expires'} ${longDate(date)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: expired
+                          ? context.adminColor(AdminColors.danger)
+                          : null,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _busy || _shown == null
+                        ? null
+                        : () => _askForDate(_shown!),
+                    child: Text(date == null ? 'Add the date' : 'Change'),
+                  ),
+                ],
+              ),
+            ),
+          if (_problem case final problem?)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 6),
+              child: Semantics(
+                liveRegion: true,
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      problem,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    if (_unsent case final file? when !_busy)
+                      TextButton(
+                        onPressed: () => _send(file),
+                        child: const Text('Try again'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (path != null)
             Padding(
               padding: const EdgeInsets.only(left: 30, top: 8),
@@ -1457,6 +1632,19 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
     _url = ref.read(adminProvider.notifier).driverDocumentPhotoUrl(widget.path);
   }
 
+  /// The link on screen lasts five minutes, and a review can take longer.
+  Future<void> _open() async {
+    try {
+      openInNewTab(
+        await ref
+            .read(adminProvider.notifier)
+            .driverDocumentPhotoUrl(widget.path),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _url = Future.error('unavailable'));
+    }
+  }
+
   @override
   void didUpdateWidget(covariant _DriverDocumentPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -1491,14 +1679,29 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
             child: Center(child: Text('Could not load this document.')),
           );
         }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.network(
-            snapshot.data!,
-            height: 96,
-            fit: BoxFit.contain,
-            alignment: Alignment.centerLeft,
-          ),
+        final isPdf = widget.path.toLowerCase().endsWith('.pdf');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isPdf)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  snapshot.data!,
+                  height: 96,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  errorBuilder: (_, _, _) =>
+                      const Text('No preview for this file.'),
+                ),
+              ),
+            TextButton.icon(
+              onPressed: _open,
+              icon: Icon(isPdf ? Icons.picture_as_pdf : Icons.open_in_new),
+              label: Text(isPdf ? 'Open PDF' : 'Open full size'),
+            ),
+          ],
         );
       },
     );
@@ -1510,12 +1713,13 @@ Future<void> _applyDriverAction(
   WidgetRef ref,
   Driver driver,
   DriverStatus status,
-  String reason,
-) async {
+  String reason, {
+  DateTime? until,
+}) async {
   try {
     await ref
         .read(adminProvider.notifier)
-        .updateDriver(driver.id, status, reason);
+        .updateDriver(driver.id, status, reason, until: until);
     if (dialogContext.mounted) Navigator.pop(dialogContext);
   } catch (_) {
     if (!dialogContext.mounted) return;
@@ -1535,36 +1739,16 @@ Future<void> _confirmDriverAction(
   Driver driver,
   DriverStatus status,
 ) async {
-  final reason = TextEditingController();
-  final confirmed = await showDialog<bool>(
-    context: dialogContext,
-    builder: (context) => AlertDialog(
-      title: Text('${driverStatusLabel(status)} ${driver.name}?'),
-      content: TextField(
-        controller: reason,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Reason',
-          hintText: 'Required for the audit trail',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, reason.text.trim().isNotEmpty),
-          child: const Text('Confirm'),
-        ),
-      ],
-    ),
+  final chosen = await askForSuspension(dialogContext, driver.name);
+  if (chosen == null || !dialogContext.mounted) return;
+  await _applyDriverAction(
+    dialogContext,
+    ref,
+    driver,
+    status,
+    chosen.reason,
+    until: chosen.until,
   );
-  if (confirmed == true && dialogContext.mounted) {
-    await _applyDriverAction(dialogContext, ref, driver, status, reason.text);
-  }
-  reason.dispose();
 }
 
 class _PhoneDriverFilters extends StatefulWidget {

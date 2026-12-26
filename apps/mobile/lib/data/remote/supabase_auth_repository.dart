@@ -111,7 +111,15 @@ class SupabaseAuthRepository implements AuthRepository {
     phoneVerified: user.phoneConfirmedAt != null,
   );
 
-  Future<DemoUser> restoreProfile(User user) async {
+  /// Loads the account and answers as soon as its role and name are known,
+  /// which is all a sign-in needs to open the right screen. The photo link, the
+  /// TODA name and the discount label each cost another request, so they are
+  /// added to the shown account when they arrive. A caller that is about to
+  /// show the photo asks to [waitForExtras].
+  Future<DemoUser> restoreProfile(
+    User user, {
+    bool waitForExtras = false,
+  }) async {
     final profile = await _client
         .from('profiles')
         .select(
@@ -141,24 +149,69 @@ class SupabaseAuthRepository implements AuthRepository {
           profile['phone_verified_at'] != null || user.phoneConfirmedAt != null,
       phoneReverificationRequired: profile['phone_reverify_since'] != null,
       emailConfirmed: profile['email_confirmed_at'] != null,
-      avatarUrl: await _signedAvatarUrl(profile['avatar_path'] as String?),
     );
-    _state.driverTodaName = role == 'driver'
-        ? await _driverTodaName(user.id)
-        : null;
-    _state.setCurrentUser(mapped);
-    _state.setUserFareClass(
-      await _approvedFareClass(profile['fare_class'] as String?),
+    final shown = _state.currentUser;
+    final sameAccount = shown != null && shown.email == mapped.email;
+    if (!sameAccount || role != 'driver') _state.driverTodaName = null;
+    _state.setCurrentUser(
+      sameAccount ? mapped.copyWithAvatarUrl(shown.avatarUrl) : mapped,
     );
-    return mapped;
+    // Every discount is priced the same, so the fare is right from the start
+    // and only its label waits for the claim.
+    final discounted = profile['fare_class'] == 'discounted';
+    if (!discounted) {
+      _state.setUserFareClass(UserFareClass.regular);
+    } else if (!sameAccount || _state.userFareClass == UserFareClass.regular) {
+      _state.setUserFareClass(UserFareClass.student);
+    }
+
+    final extras = Future.wait([
+      _whenStillShown(
+        mapped.email,
+        _signedAvatarUrl(profile['avatar_path'] as String?),
+        (url) =>
+            _state.setCurrentUser(_state.currentUser!.copyWithAvatarUrl(url)),
+      ),
+      if (role == 'driver')
+        _whenStillShown(
+          mapped.email,
+          _driverTodaName(user.id),
+          _state.setDriverTodaName,
+        ),
+      if (discounted)
+        _whenStillShown(
+          mapped.email,
+          _approvedFareClass(),
+          _state.setUserFareClass,
+        ),
+    ]);
+    if (waitForExtras) {
+      await extras;
+    } else {
+      unawaited(extras);
+    }
+    return _state.currentUser ?? mapped;
+  }
+
+  /// Hands [value] to [apply] unless the person has signed out or into another
+  /// account meanwhile. These are extras: one that fails leaves the account as
+  /// it is shown and never undoes a sign-in.
+  Future<void> _whenStillShown<T>(
+    String email,
+    Future<T> value,
+    void Function(T) apply,
+  ) async {
+    try {
+      final loaded = await value;
+      if (_state.currentUser?.email == email) apply(loaded);
+    } catch (_) {}
   }
 
   /// What the booking screens quote with. The server bills an approved rider
   /// the discounted fare; without this the app quoted, and showed as locked,
   /// the regular one. Student, Senior Citizen and PWD price the same, so the
   /// claim is only read for the label.
-  Future<UserFareClass> _approvedFareClass(String? fareClass) async {
-    if (fareClass != 'discounted') return UserFareClass.regular;
+  Future<UserFareClass> _approvedFareClass() async {
     final claim = await latestFareClassClaim();
     if (claim?.status != FareClassClaimStatus.approved) {
       return UserFareClass.student;
@@ -229,6 +282,11 @@ class SupabaseAuthRepository implements AuthRepository {
       return await restoreProfile(user);
     } catch (error) {
       _checkKnownFailure(error);
+      if (error is AuthException && error.code == 'invalid_credentials') {
+        throw const WrongPasswordException(
+          'Unable to sign in. Check your credentials and try again.',
+        );
+      }
       throw const DemoAuthException(
         'Unable to sign in. Check your credentials and try again.',
       );
@@ -253,6 +311,12 @@ class SupabaseAuthRepository implements AuthRepository {
       _checkKnownFailure(error);
       // Same message whether the number is unknown, unverified or the
       // password is wrong, so the form never confirms who has an account.
+      if (error is AuthException && error.code == 'invalid_credentials') {
+        throw const WrongPasswordException(
+          'Unable to sign in with that number. Check your password, or log in '
+          'with your email if you have not verified this number yet.',
+        );
+      }
       throw const DemoAuthException(
         'Unable to sign in with that number. Check your password, or log in '
         'with your email if you have not verified this number yet.',
@@ -628,7 +692,7 @@ class SupabaseAuthRepository implements AuthRepository {
     }
     // Re-read rather than patching local state, matching updateDisplayName --
     // this is also what mints the signed URL the UI actually displays.
-    return restoreProfile(user);
+    return restoreProfile(user, waitForExtras: true);
   }
 
   /// `rpc()` returns a bare object for a rowtype-returning function on some

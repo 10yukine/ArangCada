@@ -77,7 +77,7 @@ void main() {
         ProviderScope(
           overrides: [authRepositoryProvider.overrideWithValue(fakeRepo)],
           child: MaterialApp.router(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             routerConfig: router,
           ),
         ),
@@ -213,7 +213,7 @@ void main() {
         ProviderScope(
           overrides: [authRepositoryProvider.overrideWithValue(repo)],
           child: MaterialApp.router(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             routerConfig: router,
           ),
         ),

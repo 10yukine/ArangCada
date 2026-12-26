@@ -6,7 +6,7 @@ void main() {
   testWidgets('renders initials when imageUrl is null (every existing call '
       'site keeps working unchanged)', (tester) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(body: ArangAvatar(name: 'Juan Dela Cruz')),
       ),
     );
@@ -19,7 +19,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: ArangAvatar(
             name: 'Juan Dela Cruz',
@@ -31,7 +31,10 @@ void main() {
 
     expect(find.text('JC'), findsNothing);
     final image = tester.widget<Image>(find.byType(Image));
-    expect((image.image as NetworkImage).url, 'https://example.test/signed/photo.jpg');
+    expect(
+      (image.image as NetworkImage).url,
+      'https://example.test/signed/photo.jpg',
+    );
   });
 
   testWidgets('falls back to initials when the network image fails to load '
@@ -39,7 +42,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
           body: ArangAvatar(
             name: 'Juan Dela Cruz',

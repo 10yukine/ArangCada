@@ -28,6 +28,7 @@ class AdminSession {
     this.todaZoneId,
     this.userId,
     this.connected = false,
+    this.avatarPath,
     this.avatarUrl,
   });
 
@@ -54,9 +55,22 @@ class AdminSession {
       todaZoneId: scoped ? todaZoneId : null,
       userId: profile['id']?.toString(),
       connected: true,
+      avatarPath: profile['avatar_path'] as String?,
       avatarUrl: avatarUrl,
     );
   }
+
+  AdminSession withAvatarUrl(String? url) => AdminSession(
+    name: name,
+    email: email,
+    role: role,
+    toda: toda,
+    todaZoneId: todaZoneId,
+    userId: userId,
+    connected: connected,
+    avatarPath: avatarPath,
+    avatarUrl: url,
+  );
 
   final String name;
   final String? email;
@@ -65,6 +79,7 @@ class AdminSession {
   final String? todaZoneId;
   final String? userId;
   final bool connected;
+  final String? avatarPath;
   // Short-lived signed URL into the shared profile-photos bucket (same
   // bucket/RLS the mobile app's own profile photo, already
   // established -- profiles.avatar_path and its Storage policies are
@@ -112,6 +127,12 @@ class Driver {
     this.documentStatuses = const {},
     this.documentIds = const {},
     this.documentPaths = const {},
+    this.documentNotes = const {},
+    this.documentDates = const {},
+    this.suspendedUntil,
+    this.nextExpiry,
+    this.averageRating,
+    this.ratingCount = 0,
     this.firstName,
     this.lastName,
   });
@@ -201,6 +222,23 @@ class Driver {
       documentStatuses: documentStatuses,
       documentIds: documentIds,
       documentPaths: documentPaths,
+      documentNotes: row['document_notes'] is Map
+          ? Map<String, String>.from(row['document_notes'] as Map)
+          : const <String, String>{},
+      documentDates: {
+        for (final MapEntry(:key, :value)
+            in (row['document_dates'] as Map? ?? const {}).entries)
+          key.toString(): ?DateTime.tryParse('$value'),
+      },
+      suspendedUntil: DateTime.tryParse(
+        row['suspended_until']?.toString() ?? '',
+      )?.toLocal(),
+      averageRating: ((row['rating'] as Map?)?['average'] as num?)?.toDouble(),
+      ratingCount: ((row['rating'] as Map?)?['total'] as num?)?.toInt() ?? 0,
+      nextExpiry: _earliest([
+        row['license_expires_on'],
+        ...?(row['document_expiries'] as List?),
+      ]),
     );
   }
 
@@ -224,6 +262,34 @@ class Driver {
   final Map<String, String> documentStatuses;
   final Map<String, String> documentIds;
   final Map<String, String> documentPaths;
+
+  /// Who sent each document and when it expires, ready to show beside it.
+  final Map<String, String> documentNotes;
+
+  /// The expiry date of each document that has one, by document type.
+  final Map<String, DateTime> documentDates;
+
+  /// Documents that are approved only together with their expiry date. The
+  /// server holds to the same two.
+  static const datedDocuments = {'drivers_license', 'or_cr'};
+
+  /// When a suspension ends by itself. Null while suspended: until lifted.
+  final DateTime? suspendedUntil;
+
+  /// The first approved document to run out, the license included.
+  final DateTime? nextExpiry;
+
+  /// From commuters. Null when nobody has rated this driver.
+  final double? averageRating;
+  final int ratingCount;
+
+  static DateTime? _earliest(List<Object?> days) =>
+      (days.map((day) => DateTime.tryParse('$day')).nonNulls.toList()..sort())
+          .firstOrNull;
+
+  /// Whole days until [nextExpiry], negative once it has passed.
+  int? expiryDaysLeft(DateTime now) =>
+      nextExpiry?.difference(DateTime(now.year, now.month, now.day)).inDays;
 
   String get effectiveFirstName {
     if (firstName != null && firstName!.trim().isNotEmpty) {
@@ -288,6 +354,12 @@ class Driver {
     documentStatuses: documentStatuses,
     documentIds: documentIds,
     documentPaths: documentPaths,
+    documentNotes: documentNotes,
+    documentDates: documentDates,
+    suspendedUntil: suspendedUntil,
+    nextExpiry: nextExpiry,
+    averageRating: averageRating,
+    ratingCount: ratingCount,
   );
 }
 
@@ -304,6 +376,14 @@ class Complaint {
     required this.status,
     required this.created,
     required this.notes,
+    this.respondentId,
+    this.answer,
+    this.pausedUntil,
+    this.strikeStands = false,
+    this.suspended = false,
+    this.suspendedUntil,
+    this.strikes = 0,
+    this.needsReview = false,
   });
 
   factory Complaint.fromRow(Map<String, dynamic> row) => Complaint(
@@ -323,7 +403,26 @@ class Complaint {
       if ((row['admin_note'] as String?)?.trim().isNotEmpty ?? false)
         (row['admin_note'] as String).trim(),
     ],
+    respondentId: row['respondent_id']?.toString(),
+    answer: _single(row['complaint_answers'])?['statement']?.toString(),
+    pausedUntil: DateTime.tryParse(
+      _single(row['commuter_strikes'])?['paused_until']?.toString() ?? '',
+    )?.toLocal(),
+    strikeStands: _single(row['commuter_strikes'])?['status'] == 'standing',
+    suspended: _single(row['flags'])?['suspended'] == true,
+    suspendedUntil: DateTime.tryParse(
+      _single(row['flags'])?['suspended_until']?.toString() ?? '',
+    )?.toLocal(),
+    strikes: (_single(row['flags'])?['strikes'] as num?)?.toInt() ?? 0,
+    needsReview: _single(row['flags'])?['needs_review'] == true,
   );
+
+  /// The API answers a one-to-one table as an object or a list of one.
+  static Map<String, dynamic>? _single(Object? value) => switch (value) {
+    final Map<String, dynamic> row => row,
+    [final Map<String, dynamic> row, ...] => row,
+    _ => null,
+  };
 
   final String id;
   final String tripId;
@@ -336,6 +435,23 @@ class Complaint {
   final ReportStatus status;
   final DateTime created;
   final List<String> notes;
+  final String? respondentId;
+
+  /// What the person reported said back, if they did.
+  final String? answer;
+
+  /// Set when the report paused the commuter's booking by itself.
+  final DateTime? pausedUntil;
+
+  /// False once an administrator has dismissed the report.
+  final bool strikeStands;
+
+  /// About the person reported, not this report: their account now, and how
+  /// many strikes stand against them within the period the LGU set.
+  final bool suspended;
+  final DateTime? suspendedUntil;
+  final int strikes;
+  final bool needsReview;
 
   Complaint copyWith({ReportStatus? status, List<String>? notes}) => Complaint(
     id: id,
@@ -349,8 +465,49 @@ class Complaint {
     status: status ?? this.status,
     created: created,
     notes: notes ?? this.notes,
+    respondentId: respondentId,
+    answer: answer,
+    pausedUntil: pausedUntil,
+    strikeStands: strikeStands,
+    suspended: suspended,
+    suspendedUntil: suspendedUntil,
+    strikes: strikes,
+    needsReview: needsReview,
   );
 }
+
+/// The automatic penalties a driver's report can set off.
+class AccountRules {
+  const AccountRules({
+    required this.unpaidFareHours,
+    required this.damageHours,
+    required this.strikesToReview,
+  });
+
+  factory AccountRules.fromRow(Map<String, dynamic> row) {
+    final hours = row['pause_hours'] as Map? ?? const {};
+    int of(String category) => (hours[category] as num?)?.toInt() ?? 0;
+    return AccountRules(
+      unpaidFareHours: of('unpaid_fare'),
+      damageHours: of('damaged_vehicle_non_emergency'),
+      strikesToReview: (row['strikes_to_review'] as num?)?.toInt() ?? 3,
+    );
+  }
+
+  final int unpaidFareHours;
+  final int damageHours;
+  final int strikesToReview;
+}
+
+String documentTypeLabel(String value) => switch (value) {
+  'drivers_license' => 'Driver’s license',
+  'mtop_franchise' => 'MTOP or franchise',
+  'toda_membership' => 'TODA membership',
+  'or_cr' => 'OR/CR',
+  'vehicle_photo' => 'Vehicle photo',
+  'barangay_clearance' => 'Barangay clearance',
+  _ => value.replaceAll('_', ' '),
+};
 
 String complaintCategoryLabel(String value) => switch (value) {
   'driver_late' => 'Driver was late',
@@ -362,6 +519,7 @@ String complaintCategoryLabel(String value) => switch (value) {
   'passenger_late' => 'Passenger was late',
   'damaged_vehicle_non_emergency' => 'Damaged vehicle',
   'disputed_fare' => 'Disputed fare',
+  'unpaid_fare' => 'Did not pay the fare',
   _ => 'Other',
 };
 
@@ -477,6 +635,7 @@ class SafetyReport {
     this.priority = 'normal',
     this.latitude,
     this.longitude,
+    this.driverId,
   });
 
   factory SafetyReport.fromRow(Map<String, dynamic> row) {
@@ -505,6 +664,7 @@ class SafetyReport {
       priority: row['priority']?.toString() ?? 'normal',
       latitude: (row['latitude'] as num?)?.toDouble(),
       longitude: (row['longitude'] as num?)?.toDouble(),
+      driverId: (row['trips'] as Map?)?['driver_id']?.toString(),
     );
   }
 
@@ -521,6 +681,7 @@ class SafetyReport {
   final String priority;
   final double? latitude;
   final double? longitude;
+  final String? driverId;
 
   SafetyReport copyWith({ReportStatus? status, List<String>? notes}) =>
       SafetyReport(
@@ -537,6 +698,7 @@ class SafetyReport {
         priority: priority,
         latitude: latitude,
         longitude: longitude,
+        driverId: driverId,
       );
 }
 
@@ -749,6 +911,83 @@ class Ride {
   final String? destinationLabel;
 }
 
+/// A record taken off the daily lists. The record itself has not moved.
+class ArchivedRecord {
+  const ArchivedRecord({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.toda,
+    required this.reason,
+    required this.archivedBy,
+    required this.archivedAt,
+    required this.keepUntil,
+  });
+
+  factory ArchivedRecord.fromRow(Map<String, dynamic> row) => ArchivedRecord(
+    kind: row['kind'] as String,
+    id: row['record_id'] as String,
+    title: row['title']?.toString() ?? 'Unknown',
+    toda: row['toda_name']?.toString(),
+    reason: row['reason'] as String,
+    archivedBy: row['archived_by_name']?.toString() ?? 'Deleted account',
+    archivedAt: DateTime.parse(row['archived_at'] as String).toLocal(),
+    keepUntil: DateTime.parse(row['keep_until'] as String),
+  );
+
+  final String kind;
+  final String id;
+  final String title;
+  final String? toda;
+  final String reason;
+  final String archivedBy;
+  final DateTime archivedAt;
+
+  /// Nothing deletes the record on this day. It is when somebody may.
+  final DateTime keepUntil;
+}
+
+String recordKindLabel(String kind) => switch (kind) {
+  'driver' => 'Driver',
+  'complaint' => 'Complaint',
+  'sos_report' => 'Safety report',
+  'rating' => 'Review',
+  _ => 'Record',
+};
+
+/// One line of the audit log: who did what, to whom, and when.
+class AuditEntry {
+  const AuditEntry({
+    required this.id,
+    required this.at,
+    required this.action,
+    required this.actor,
+    this.actorRole,
+    this.target,
+    this.detail,
+  });
+
+  factory AuditEntry.fromRow(Map<String, dynamic> row) => AuditEntry(
+    id: row['id'] as String,
+    at: DateTime.parse(row['at'] as String),
+    action: row['action'] as String,
+    actor: row['actor_name']?.toString() ?? 'Deleted account',
+    actorRole: row['actor_role']?.toString(),
+    target: row['target_name']?.toString(),
+    detail: row['detail']?.toString(),
+  );
+
+  final String id;
+
+  /// Kept exactly as the server gave it: the next page starts from here.
+  final DateTime at;
+  final String action;
+  final String actor;
+  final String? actorRole;
+  final String? target;
+  final String? detail;
+}
+
 class AuditEvent {
   const AuditEvent(this.title, this.detail, this.time, {this.toda});
   final String title;
@@ -787,6 +1026,7 @@ class AdminState {
     this.unreadSafetyAlerts = 0,
     this.selectedRide,
     this.adminAccounts = const [],
+    this.archived = const [],
     this.adminInvites = const [],
     this.todaZoneOptions = const [],
     this.driverInvites = const [],
@@ -817,6 +1057,7 @@ class AdminState {
   // establishes: low-frequency, LGU-scoped data does not belong in the
   // snapshot every session polls on every table change.
   final List<AdminAccount> adminAccounts;
+  final List<ArchivedRecord> archived;
   final List<AdminInvite> adminInvites;
   final List<(String id, String name)> todaZoneOptions;
   // LGU-only, loaded on demand by DriversScreen -- same
@@ -849,6 +1090,7 @@ class AdminState {
     String? selectedRide,
     bool clearSelectedRide = false,
     List<AdminAccount>? adminAccounts,
+    List<ArchivedRecord>? archived,
     List<AdminInvite>? adminInvites,
     List<(String id, String name)>? todaZoneOptions,
     List<DriverInvite>? driverInvites,
@@ -876,6 +1118,7 @@ class AdminState {
     unreadSafetyAlerts: unreadSafetyAlerts ?? this.unreadSafetyAlerts,
     selectedRide: clearSelectedRide ? null : selectedRide ?? this.selectedRide,
     adminAccounts: adminAccounts ?? this.adminAccounts,
+    archived: archived ?? this.archived,
     adminInvites: adminInvites ?? this.adminInvites,
     todaZoneOptions: todaZoneOptions ?? this.todaZoneOptions,
     driverInvites: driverInvites ?? this.driverInvites,

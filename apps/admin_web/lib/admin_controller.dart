@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_config.dart';
 import 'models.dart';
+import 'session.dart';
 import 'supabase_admin_repository.dart';
 
 final adminRepositoryProvider = Provider<SupabaseAdminRepository?>((ref) {
@@ -28,6 +29,7 @@ final adminProvider = NotifierProvider<AdminController, AdminState>(
 class AdminController extends Notifier<AdminState> {
   AdminSession? _connectedSession;
   bool _refreshing = false;
+  int _loads = 0; // finished ones, so an older answer can be told apart
   bool _refreshPending = false;
 
   @override
@@ -60,15 +62,6 @@ class AdminController extends Notifier<AdminState> {
       connected: true,
       loading: true,
     );
-    try {
-      await refresh();
-    } catch (_) {
-      // The administrator is signed in; only the first load failed. Letting
-      // this escape made the login page say "Check your credentials" for a
-      // network blip or one failing query. The console opens with the
-      // connection error refresh() recorded, and offers Retry.
-    }
-    if (_connectedSession != session) return;
     ref
         .read(adminRepositoryProvider)!
         .subscribe(
@@ -85,6 +78,27 @@ class AdminController extends Notifier<AdminState> {
           },
           onSafetyInserted: _notifyNewSafetyReport,
         );
+    // Not waited for: the console opens at once and shows that its records are
+    // loading. A failure here is not a failed sign-in either; refresh() records
+    // the connection error and the dashboard offers Retry.
+    unawaited(refresh().catchError((_) {}));
+  }
+
+  /// True while [session] is the account this console is connected as. Compared
+  /// by account, not by object: a new profile photo makes a new session object
+  /// for the same administrator.
+  bool _isConnectedAs(AdminSession session) =>
+      state.connected &&
+      _connectedSession != null &&
+      _connectedSession!.userId == session.userId;
+
+  /// Reloads the records after a write the server has already accepted. A
+  /// reload that fails must not be reported as the write failing: the person
+  /// would do it a second time. refresh() puts the connection error on screen.
+  Future<void> _reloadAfterWrite() async {
+    try {
+      await refresh();
+    } catch (_) {}
   }
 
   Future<void> refresh() async {
@@ -97,13 +111,21 @@ class AdminController extends Notifier<AdminState> {
     }
     _refreshing = true;
     try {
-      final snapshot = await repository.load(session);
+      final snapshot = await repository
+          .load(session)
+          .timeout(const Duration(seconds: 45));
       if (_connectedSession != session) return;
+      final put = {for (final r in snapshot.archived) '${r.kind}:${r.id}'};
+      List<T> daily<T>(String kind, List<T> all, String Function(T) id) => [
+        for (final record in all)
+          if (!put.contains('$kind:${id(record)}')) record,
+      ];
       state = state.copyWith(
-        drivers: snapshot.drivers,
-        reports: snapshot.reports,
-        complaints: snapshot.complaints,
-        ratings: snapshot.ratings,
+        archived: snapshot.archived,
+        drivers: daily('driver', snapshot.drivers, (r) => r.id),
+        reports: daily('sos_report', snapshot.reports, (r) => r.id),
+        complaints: daily('complaint', snapshot.complaints, (r) => r.id),
+        ratings: daily('rating', snapshot.ratings, (r) => r.id),
         // Bug found by the owner, 9 Sep 2026: a real discount claim never
         // appeared on the Claims screen even after a page reload.
         // fareClassClaims was fetched into every AdminSnapshot from the
@@ -129,6 +151,7 @@ class AdminController extends Notifier<AdminState> {
       }
       rethrow;
     } finally {
+      _loads++;
       _refreshing = false;
       if (_refreshPending) {
         _refreshPending = false;
@@ -140,6 +163,7 @@ class AdminController extends Notifier<AdminState> {
   Future<void> disconnect() async {
     final session = _connectedSession;
     _connectedSession = null;
+    safetyFeedDown.value = false;
     if (session != null) await ref.read(adminRepositoryProvider)?.signOut();
     state = emptyAdminState;
   }
@@ -148,6 +172,39 @@ class AdminController extends Notifier<AdminState> {
     state = state.copyWith(unreadSafetyAlerts: state.unreadSafetyAlerts + 1);
     if (state.desktopAlerts) {
       unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
+    }
+  }
+
+  /// Reads the safety reports by themselves. A report this console has not
+  /// seen brings everything else up to date too.
+  Future<void> sweepSafetyReports() async {
+    final session = _connectedSession;
+    final repository = ref.read(adminRepositoryProvider);
+    if (session == null || repository == null) return;
+    try {
+      final loads = _loads;
+      final all = await repository.loadSafetyReports().timeout(
+        const Duration(seconds: 15),
+      );
+      final put = {for (final record in state.archived) record.id};
+      final reports = [
+        for (final report in all)
+          if (!put.contains(report.id)) report,
+      ];
+      if (_connectedSession != session) return;
+      safetyFeedDown.value = false;
+      if (loads != _loads) return; // a whole reload was faster and is newer
+      final known = {for (final report in state.reports) report.id};
+      if (reports.any((report) => !known.contains(report.id))) {
+        _notifyNewSafetyReport();
+        state = state.copyWith(reports: reports);
+        await _reloadAfterWrite();
+      } else {
+        // Someone else may have taken a report up without this console hearing.
+        state = state.copyWith(reports: reports);
+      }
+    } catch (_) {
+      if (_connectedSession == session) safetyFeedDown.value = true;
     }
   }
 
@@ -225,11 +282,11 @@ class AdminController extends Notifier<AdminState> {
     if (session.role != AdminRole.lgu) {
       throw StateError('Reported conversations are restricted to LGU review.');
     }
-    if (!state.connected || _connectedSession != session) return;
+    if (!_isConnectedAs(session)) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
     final reports = await repository.loadReportedChats(session);
-    if (_connectedSession == session) {
+    if (_isConnectedAs(session)) {
       state = state.copyWith(reportedChats: reports);
     }
   }
@@ -304,8 +361,9 @@ class AdminController extends Notifier<AdminState> {
   Future<void> updateDriver(
     String id,
     DriverStatus status,
-    String reason,
-  ) async {
+    String reason, {
+    DateTime? until,
+  }) async {
     final current = state.drivers.firstWhere((driver) => driver.id == id);
     final repository = _live('Updating a driver');
     final session = _connectedSession;
@@ -315,8 +373,21 @@ class AdminController extends Notifier<AdminState> {
       status: status,
       reason: reason,
       session: session,
+      until: until,
     );
-    await refresh();
+    await _reloadAfterWrite();
+  }
+
+  /// For a commuter with several strikes. Drivers go through [updateDriver].
+  Future<void> suspendAccount(
+    String profileId, {
+    required DateTime? until,
+    required String reason,
+  }) async {
+    await _live(
+      'Suspending an account',
+    ).suspendAccount(profileId, until: until, reason: reason);
+    await _reloadAfterWrite();
   }
 
   Future<void> updateDriverName({
@@ -336,7 +407,7 @@ class AdminController extends Notifier<AdminState> {
       lastName: last,
       reason: reason,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> updateDriverRecord({
@@ -367,7 +438,27 @@ class AdminController extends Notifier<AdminState> {
       todaZoneId: zoneId,
       licenseExpiresOn: clearLicenseExpiry ? null : licenseExpiresOn,
     );
-    await refresh();
+    await _reloadAfterWrite();
+  }
+
+  Future<void> acknowledgeNewReport(String id) async {
+    await _live('Acknowledging a safety report').acknowledgeNewReport(id);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> archiveRecord(String kind, String id, String reason) async {
+    await _live('Archiving a record').archiveRecord(kind, id, reason);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> restoreRecord(ArchivedRecord record) async {
+    await _live('Restoring a record').restoreRecord(record.kind, record.id);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> liftSuspension(String profileId) async {
+    await _live('Lifting a suspension').liftSuspension(profileId);
+    await _reloadAfterWrite();
   }
 
   Future<void> transitionReport(
@@ -384,7 +475,7 @@ class AdminController extends Notifier<AdminState> {
       note: note,
       session: session,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> transitionComplaint(
@@ -395,7 +486,7 @@ class AdminController extends Notifier<AdminState> {
     await _live(
       'Updating a complaint',
     ).updateComplaint(complaintId: id, status: status, note: note);
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// A short-lived signed URL for a claim's submitted ID photo. Thin
@@ -436,7 +527,7 @@ class AdminController extends Notifier<AdminState> {
           approve: approve,
           rejectionReason: rejectionReason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// Removes a rejected claim and its ID photo for good. The server refuses
@@ -453,7 +544,7 @@ class AdminController extends Notifier<AdminState> {
           claimId: claim.id,
           idPhotoPath: claim.idPhotoPath,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// A short-lived signed URL for a driver's uploaded document. Same
@@ -471,30 +562,47 @@ class AdminController extends Notifier<AdminState> {
     return repository.driverDocumentPhotoUrl(path);
   }
 
-  Future<void> uploadDriverDocument({
+  Future<({String id, String path})> uploadDriverDocument({
     required String driverId,
     required String documentType,
     required Uint8List bytes,
     required String fileExtension,
+    required String contentType,
   }) async {
     if (!state.connected) {
       throw StateError(
         'Uploading a driver document requires the live Supabase connection.',
       );
     }
-    await ref
+    final saved = await ref
         .read(adminRepositoryProvider)!
         .uploadDriverDocument(
           driverId: driverId,
           documentType: documentType,
           bytes: bytes,
           fileExtension: fileExtension,
+          contentType: contentType,
         );
-    await refresh();
+    await _reloadAfterWrite();
+    return saved;
+  }
+
+  Future<void> setDocumentExpiry({
+    required String documentId,
+    required String storagePath,
+    required DateTime expiresOn,
+  }) async {
+    await _live('Saving an expiry date').setDocumentExpiry(
+      documentId: documentId,
+      storagePath: storagePath,
+      expiresOn: expiresOn,
+    );
+    await _reloadAfterWrite();
   }
 
   Future<void> reviewDriverDocument({
     required String documentId,
+    required String storagePath,
     required bool approve,
     String? rejectionReason,
   }) async {
@@ -507,10 +615,11 @@ class AdminController extends Notifier<AdminState> {
         .read(adminRepositoryProvider)!
         .reviewDriverDocument(
           documentId: documentId,
+          storagePath: storagePath,
           approve: approve,
           rejectionReason: rejectionReason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// LGU-only. Loaded on demand by AdminsScreen, not part of the main
@@ -522,11 +631,11 @@ class AdminController extends Notifier<AdminState> {
         'Administrator accounts are managed by an LGU administrator.',
       );
     }
-    if (!state.connected || _connectedSession != session) return;
+    if (!_isConnectedAs(session)) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
     final snapshot = await repository.loadAdminAccounts();
-    if (_connectedSession == session) {
+    if (_isConnectedAs(session)) {
       state = state.copyWith(
         adminAccounts: snapshot.accounts,
         adminInvites: snapshot.invites,
@@ -639,7 +748,7 @@ class AdminController extends Notifier<AdminState> {
           bodyNumber: bodyNumber,
           reason: reason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> sendDriverInvite({

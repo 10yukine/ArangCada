@@ -83,13 +83,13 @@ class _SosHoldButtonState extends State<SosHoldButton>
                       key: const Key('sos-button-fill'),
                       widthFactor: _controller.value,
                       heightFactor: 1,
-                      child: const ColoredBox(color: AppColors.danger),
+                      child: ColoredBox(color: AppColors.danger),
                     ),
                   ),
-                  const _SosLabel(color: AppColors.danger),
+                  _SosLabel(color: AppColors.danger),
                   ClipRect(
                     clipper: _SosFillClipper(_controller.value),
-                    child: const _SosLabel(color: Colors.white),
+                    child: _SosLabel(color: AppColors.onDanger),
                   ),
                 ],
               ),
@@ -277,7 +277,7 @@ Future<void> showSafetyReportFlow({
   await showDialog<void>(
     context: context,
     builder: (context) => ArangDialog(
-      icon: const Icon(Icons.shield_outlined, color: AppColors.green),
+      icon: Icon(Icons.shield_outlined, color: AppColors.green),
       title: connected ? 'Administrators notified' : 'Safety report recorded',
       content: Text(
         connected

@@ -47,7 +47,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               padding: const EdgeInsets.all(AppSpacing.md),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
-                const Text('Help guide', style: AppTypography.h2),
+                Text('Help guide', style: AppTypography.h2),
                 const SizedBox(height: AppSpacing.xs),
                 const Text(
                   'Search the guides below or tap a topic. These answers work '
@@ -116,7 +116,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                     ),
                 ],
                 const SizedBox(height: AppSpacing.lg),
-                const SectionCard(
+                SectionCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

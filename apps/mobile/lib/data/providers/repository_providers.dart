@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +21,8 @@ import '../mock/local_chat_repository.dart';
 import '../mock/mock_fare_repository.dart';
 import '../mock/mock_safety_repository.dart';
 import '../remote/hive_notifications_repository.dart';
+import '../repositories/account_rules_repository.dart';
+import '../repositories/sign_in_attempts.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/email_confirmation_repository.dart';
 import '../repositories/hybrid_auth_repository.dart';
@@ -33,6 +37,8 @@ import '../repositories/fare_repository.dart';
 import '../repositories/safety_repository.dart';
 import '../repositories/saved_places_repository.dart';
 import '../repositories/driver_documents_repository.dart';
+import '../repositories/expiry_reader.dart';
+import '../../domain/models/demo_user.dart';
 import '../remote/supabase_driver_documents_repository.dart';
 
 final driverDocumentsRepositoryProvider =
@@ -44,6 +50,40 @@ final driverDocumentsRepositoryProvider =
       ref.onDispose(transport.close);
       return SupabaseDriverDocumentsRepository(client, transport);
     });
+
+/// Null in demo mode, which has no reports or blocks.
+final accountRulesRepositoryProvider =
+    Provider.autoDispose<AccountRulesRepository?>((ref) {
+      final user = ref.watch(demoStateProvider).currentUser;
+      final client = _supabaseClient();
+      if (user == null || user.isDemoAccount || client == null) return null;
+      return SupabaseAccountRulesRepository(client);
+    });
+
+final signInAttemptsProvider = Provider<SignInAttempts>(
+  (ref) => SignInAttempts(
+    Hive.isBoxOpen('arangcada_demo')
+        ? Hive.box<String>('arangcada_demo')
+        : null,
+  ),
+);
+
+/// The signed-in driver's papers, for the home card. Null for anyone else and
+/// whenever they cannot be read: a card is a reminder, never an error.
+final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
+  ref,
+) async {
+  final repository = ref.watch(driverDocumentsRepositoryProvider);
+  final role = ref.watch(
+    demoStateProvider.select((state) => state.currentUser?.role),
+  );
+  if (repository == null || role != DemoRole.driver) return null;
+  try {
+    return await repository.load();
+  } catch (_) {
+    return null;
+  }
+}, retry: (_, _) => null);
 
 final savedPlacesRepositoryProvider =
     Provider.autoDispose<SavedPlacesRepository>((ref) {
@@ -261,3 +301,22 @@ final geocodingRepositoryProvider = Provider<GeocodingRepository>((ref) {
 final locationRepositoryProvider = Provider<LocationRepository>((ref) {
   return const GeolocatorLocationRepository();
 });
+
+/// Under a profile photo: the signed-in person's own average, or that of the
+/// other person on the trip. A failed read shows nothing rather than an error.
+final averageRatingProvider = FutureProvider.autoDispose
+    .family<AverageRating?, String?>((ref, tripId) async {
+      try {
+        return await ref
+            .watch(accountRulesRepositoryProvider)
+            ?.averageRating(tripId);
+      } catch (_) {
+        return null;
+      }
+    });
+
+/// Reads the expiry date off a document photo, on the phone. A test puts its
+/// own in place of the camera text reader.
+final expiryReaderProvider = Provider<Future<DateTime?> Function(Uint8List)>(
+  (_) => readExpiryDate,
+);

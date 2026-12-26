@@ -45,7 +45,7 @@ void main() {
       ProviderScope(
         overrides: [demoStateProvider.overrideWithValue(state)],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const DigitalReceiptScreen(),
         ),
       ),

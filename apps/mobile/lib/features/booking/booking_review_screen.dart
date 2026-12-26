@@ -180,7 +180,7 @@ class _BookingReviewScreenState extends ConsumerState<BookingReviewScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
               children: [
-                const Text('Fare', style: AppTypography.label),
+                Text('Fare', style: AppTypography.label),
                 const SizedBox(height: AppSpacing.xxs),
                 Text(
                   formatCentavos(quote.partyTotalCentavos),

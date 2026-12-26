@@ -19,6 +19,10 @@ void main() {
   Completer<bool>? pendingOpen;
 
   setUp(() {
+    // Tall enough to hold the whole page; the list builds only what shows.
+    final view = binding.platformDispatcher.views.first;
+    view.physicalSize = const Size(800, 1400) * view.devicePixelRatio;
+    addTearDown(view.resetPhysicalSize);
     state = DemoState();
     calls = [];
     allowed = true;
@@ -54,6 +58,7 @@ void main() {
   ) async {
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Delete account'), 200);
     expect(find.text('Delete account'), findsOneWidget);
     expect(find.text('Clear Local Data'), findsNothing);
   });

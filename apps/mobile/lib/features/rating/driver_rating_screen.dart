@@ -188,6 +188,9 @@ class _DriverRatingScreenState extends ConsumerState<DriverRatingScreen> {
                     onPressed: () => showReportIssueFlow(
                       context: context,
                       driver: true,
+                      onBlock: rides == null || reportTripId == null
+                          ? null
+                          : () => rides.blockCounterpart(reportTripId),
                       onSubmit: rides == null || reportTripId == null
                           ? null
                           : (category, description) => rides.createComplaint(

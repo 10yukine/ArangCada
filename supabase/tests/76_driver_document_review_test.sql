@@ -276,9 +276,11 @@ select is(
   (select count(*)::integer from storage.buckets
     where id in ('profile-photos', 'discount-eligibility-ids', 'driver-documents')
       and file_size_limit between 1 and 10 * 1024 * 1024
-      and allowed_mime_types = array['image/*']),
+      and allowed_mime_types = case id
+        when 'driver-documents' then array['image/*', 'application/pdf']
+        else array['image/*'] end),
   3,
-  'the three photo buckets accept only images of a bounded size'
+  'the photo buckets take images of a bounded size, and driver documents PDFs too'
 );
 
 select * from finish();

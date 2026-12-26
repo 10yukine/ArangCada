@@ -123,16 +123,14 @@ class AdaptiveTabShell extends StatelessWidget {
               onDestinationSelected: onSelected,
               backgroundColor: AppColors.surface,
               indicatorColor: AppColors.primaryFill,
-              selectedIconTheme: const IconThemeData(color: AppColors.primary),
-              unselectedIconTheme: const IconThemeData(
-                color: AppColors.textMuted,
-              ),
-              selectedLabelTextStyle: const TextStyle(
+              selectedIconTheme: IconThemeData(color: AppColors.primary),
+              unselectedIconTheme: IconThemeData(color: AppColors.textMuted),
+              selectedLabelTextStyle: TextStyle(
                 color: AppColors.primary,
                 fontWeight: FontWeight.w600,
                 fontSize: 11,
               ),
-              unselectedLabelTextStyle: const TextStyle(
+              unselectedLabelTextStyle: TextStyle(
                 color: AppColors.textMuted,
                 fontSize: 11,
               ),
@@ -157,7 +155,7 @@ class AdaptiveTabShell extends StatelessWidget {
               ],
             ),
           ),
-          const VerticalDivider(width: 1, color: AppColors.dividerLight),
+          VerticalDivider(width: 1, color: AppColors.dividerLight),
           Expanded(child: body),
         ],
       ),

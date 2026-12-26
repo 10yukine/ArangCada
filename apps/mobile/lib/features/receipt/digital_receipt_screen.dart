@@ -94,7 +94,7 @@ class DigitalReceiptScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.check_circle,
                         size: 64,
                         color: AppColors.green,
@@ -208,6 +208,9 @@ class DigitalReceiptScreen extends ConsumerWidget {
                         onPressed: () => showReportIssueFlow(
                           context: context,
                           driver: false,
+                          onBlock: rides == null || selectedId == null
+                              ? null
+                              : () => rides.blockCounterpart(selectedId),
                           onSubmit: rides == null || selectedId == null
                               ? null
                               : (category, description) =>

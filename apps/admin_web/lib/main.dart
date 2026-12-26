@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsHandle;
 import 'package:flutter/services.dart' show TextInput;
@@ -15,8 +17,10 @@ import 'captcha.dart';
 import 'models.dart';
 import 'screens.dart';
 import 'session.dart';
+import 'sign_in_limit.dart';
+import 'sos_alert.dart';
 import 'stale_clock_retry.dart';
-import 'supabase_admin_repository.dart' show redeemResetLink;
+import 'supabase_admin_repository.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -63,6 +67,7 @@ Future<void> main() async {
     );
   }
   final preferences = await SharedPreferences.getInstance();
+  signInLimit.load(preferences);
   final savedAppearance = preferences.getString('admin-appearance');
   adminThemeMode.value = ThemeMode.values.firstWhere(
     (mode) => mode.name == savedAppearance,
@@ -88,6 +93,21 @@ Widget _consolePage(Widget child) => LayoutBuilder(
     ),
   ),
 );
+
+/// Adds the profile photo once the console is open, if [session] is still the
+/// one on screen.
+Future<void> _showAvatar(
+  SupabaseAdminRepository repository,
+  AdminSession session,
+) async {
+  if (session.avatarPath == null) return;
+  try {
+    final withPhoto = await repository.withAvatar(session);
+    if (identical(auth.value, session)) auth.value = withPhoto;
+  } catch (_) {
+    // The initials stay.
+  }
+}
 
 class AdminApp extends ConsumerStatefulWidget {
   const AdminApp({super.key, this.initialLocation = '/login'});
@@ -171,7 +191,9 @@ class _AdminAppState extends ConsumerState<AdminApp> {
           ),
           GoRoute(
             path: '/live-map',
-            builder: (context, state) => _consolePage(const LiveMapScreen()),
+            builder: (context, state) => _consolePage(
+              LiveMapScreen(reportId: state.uri.queryParameters['report']),
+            ),
           ),
           GoRoute(
             path: '/drivers',
@@ -196,6 +218,14 @@ class _AdminAppState extends ConsumerState<AdminApp> {
           GoRoute(
             path: '/discount-claims',
             builder: (context, state) => _consolePage(const ClaimsScreen()),
+          ),
+          GoRoute(
+            path: '/audit-log',
+            builder: (context, state) => _consolePage(const AuditLogScreen()),
+          ),
+          GoRoute(
+            path: '/archive',
+            builder: (context, state) => _consolePage(const ArchiveScreen()),
           ),
           GoRoute(
             path: '/settings',
@@ -234,6 +264,7 @@ class _AdminAppState extends ConsumerState<AdminApp> {
       await ref.read(adminProvider.notifier).connect(session);
       if (mounted) {
         auth.value = session;
+        unawaited(_showAvatar(repository, session));
       }
     } catch (_) {
       try {
@@ -258,6 +289,16 @@ class _AdminAppState extends ConsumerState<AdminApp> {
       darkTheme: adminTheme(brightness: Brightness.dark),
       themeMode: mode,
       routerConfig: router,
+      // Over the navigator, so an alert shows above an open dialog too.
+      builder: (context, child) => SosAlertHost(
+        onShowOnMap: (report) {
+          router.routerDelegate.navigatorKey.currentState?.popUntil(
+            (route) => route is! PopupRoute,
+          );
+          router.go('/live-map?report=${report.id}');
+        },
+        child: child!,
+      ),
     ),
   );
 }
@@ -294,8 +335,39 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
+  static String _lockedMessage(int minutes) =>
+      'Too many failed sign-ins. Try again in $minutes '
+      '${minutes == 1 ? 'minute' : 'minutes'}, or use Forgot password.';
+
+  /// Every refused sign-in counts the same, so the count never tells a
+  /// stranger which part was right. A dropped connection does not count.
+  String _failureMessage(Object error) {
+    const message = 'Unable to sign in. Check your credentials and try again.';
+    if (error is AuthRetryableFetchException ||
+        (error is! AuthException && error is! StateError)) {
+      return message;
+    }
+    return switch (signInLimit.recordFailure()) {
+      0 => _lockedMessage(signInLimit.minutesLeft ?? 15),
+      1 => '$message 1 try left.',
+      2 => '$message 2 tries left.',
+      _ => message,
+    };
+  }
+
   Future<void> submit() async {
+    // The last failure is held as the password's error, and it would fail the
+    // form again until somebody retyped the password.
+    if (signInError != null) {
+      setState(() => signInError = null);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
     if (!errors.validate(formKey)) return;
+    if (signInLimit.minutesLeft case final minutes?) {
+      setState(() => signInError = _lockedMessage(minutes));
+      return;
+    }
     setState(() {
       submitting = true;
       signInError = null;
@@ -310,12 +382,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         email: email.text,
         password: password.text,
       );
+      signInLimit.clear();
       await ref.read(adminProvider.notifier).connect(session);
       // Tells the browser the credential form was submitted successfully, so
       // it offers to save or update the password.
       TextInput.finishAutofillContext();
-      if (mounted) auth.value = session;
+      if (mounted) {
+        auth.value = session;
+        unawaited(_showAvatar(repository, session));
+      }
     } catch (error) {
+      prepareCaptcha(); // the token is spent; have the next one ready
       if (mounted) {
         // Firefox: after a failed submit the browser's hidden login form keeps
         // keyboard focus on a stale input, so the password field looked locked
@@ -324,8 +401,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         TextInput.finishAutofillContext(shouldSave: false);
         setState(
           () => signInError =
-              captchaFailureMessage(error) ??
-              'Unable to sign in. Check your credentials and try again.',
+              captchaFailureMessage(error) ?? _failureMessage(error),
         );
       }
     } finally {
@@ -527,7 +603,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 20),
-                            const CaptchaSlot(),
+                            const CaptchaSlot(prepare: true),
                             if (effectiveError != null) ...[
                               Text(
                                 effectiveError,
@@ -740,6 +816,7 @@ class AdminShell extends ConsumerWidget {
   const AdminShell({super.key, required this.location, required this.child});
   final String location;
   final Widget child;
+  static const _lguOnly = {'/admins', '/audit-log', '/archive'};
   static const destinations = [
     ('/dashboard', 'Dashboard', Icons.dashboard_outlined),
     ('/live-map', 'Live map', Icons.map_outlined),
@@ -748,6 +825,8 @@ class AdminShell extends ConsumerWidget {
     ('/admins', 'Admins', Icons.admin_panel_settings_outlined),
     ('/discount-claims', 'Discount claims', Icons.percent_outlined),
     ('/reviews', 'Reviews', Icons.star_outline),
+    ('/audit-log', 'Audit log', Icons.history),
+    ('/archive', 'Archive', Icons.inventory_2_outlined),
     ('/settings', 'Settings', Icons.settings_outlined),
   ];
 
@@ -762,7 +841,8 @@ class AdminShell extends ConsumerWidget {
         final state = ref.watch(adminProvider);
         final visible = [
           for (final item in destinations)
-            if (session.role == AdminRole.lgu || item.$1 != '/admins') item,
+            if (session.role == AdminRole.lgu || !_lguOnly.contains(item.$1))
+              item,
         ];
         // A sub-page belongs to its parent section.
         bool inSection(String path) =>
@@ -994,7 +1074,19 @@ class AdminShell extends ConsumerWidget {
                         children: [
                           toolbar,
                           Expanded(
-                            child: Semantics(container: true, child: child),
+                            child: Semantics(
+                              container: true,
+                              // The console opens before its records arrive.
+                              // An empty list would read as "there are none";
+                              // the dashboard has its own loading state.
+                              child: state.loading && !inSection('/dashboard')
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        semanticsLabel: 'Loading records',
+                                      ),
+                                    )
+                                  : child,
+                            ),
                           ),
                         ],
                       ),

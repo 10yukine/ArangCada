@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -136,7 +137,7 @@ class ProfileScreen extends ConsumerWidget {
           AndroidUiSettings(
             toolbarTitle: 'Crop photo',
             toolbarColor: AppColors.primary,
-            toolbarWidgetColor: Colors.white,
+            toolbarWidgetColor: AppColors.onPrimary,
             activeControlsWidgetColor: AppColors.primary,
             cropStyle: CropStyle.circle,
             lockAspectRatio: true,
@@ -319,6 +320,12 @@ class ProfileScreen extends ConsumerWidget {
                   const Divider(height: 1),
                 ],
                 _ProfileRow(
+                  icon: Icons.shield_outlined,
+                  label: 'Reports and blocks',
+                  onTap: () => context.push('/profile/reports-and-blocks'),
+                ),
+                const Divider(height: 1),
+                _ProfileRow(
                   icon: Icons.support_agent_outlined,
                   label: 'Support',
                   onTap: () => context.push('/profile/support'),
@@ -432,12 +439,14 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        ArangAvatar(
-          name: name,
-          size: 52,
-          background: isDriver ? AppColors.primary : AppColors.primaryFill,
-          foreground: isDriver ? Colors.white : AppColors.primaryText,
-          imageUrl: imageUrl,
+        RatedAvatar(
+          avatar: ArangAvatar(
+            name: name,
+            size: 52,
+            background: isDriver ? AppColors.primary : AppColors.primaryFill,
+            foreground: isDriver ? AppColors.onPrimary : AppColors.primaryText,
+            imageUrl: imageUrl,
+          ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
@@ -448,7 +457,7 @@ class _ProfileHeader extends StatelessWidget {
                 name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -563,7 +572,7 @@ class _ConfirmEmailPromptState extends ConsumerState<_ConfirmEmailPrompt> {
     );
     final address = TextSpan(
       text: widget.email,
-      style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600),
+      style: TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600),
     );
     final waiting = _wait > 0;
     final note = waiting
@@ -583,24 +592,20 @@ class _ConfirmEmailPromptState extends ConsumerState<_ConfirmEmailPrompt> {
         children: [
           Row(
             children: [
-              const ArangRowIcon(
+              ArangRowIcon(
                 Icons.mail_outline_rounded,
                 background: AppColors.surface,
                 foreground: AppColors.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
-              const Expanded(
+              Expanded(
                 child: Text('Confirm your email', style: AppTypography.h2),
               ),
               IconButton(
                 tooltip: 'Hide for now',
                 onPressed: () =>
                     ref.read(_confirmEmailHiddenFor).value = widget.email,
-                icon: const Icon(
-                  Icons.close,
-                  size: 18,
-                  color: AppColors.textMuted,
-                ),
+                icon: Icon(Icons.close, size: 18, color: AppColors.textMuted),
               ),
             ],
           ),
@@ -638,7 +643,7 @@ class _ConfirmEmailPromptState extends ConsumerState<_ConfirmEmailPrompt> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 2),
                         child: Icon(
                           Icons.schedule,
@@ -667,7 +672,7 @@ class _ConfirmEmailPromptState extends ConsumerState<_ConfirmEmailPrompt> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.sm),
-                const Divider(height: 1, color: AppColors.borderStrong),
+                Divider(height: 1, color: AppColors.borderStrong),
                 const SizedBox(height: AppSpacing.xs),
                 SizedBox(
                   width: double.infinity,
@@ -740,7 +745,7 @@ class _ProfileRow extends StatelessWidget {
       leading: AppRowIcon(Icon(icon), danger: danger),
       title: Text(
         label,
-        style: danger ? const TextStyle(color: AppColors.danger) : null,
+        style: danger ? TextStyle(color: AppColors.danger) : null,
       ),
       trailing: showChevron ? const Icon(Icons.chevron_right) : null,
       onTap: onTap,

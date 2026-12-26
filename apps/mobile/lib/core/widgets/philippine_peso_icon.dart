@@ -5,11 +5,8 @@ import '../../app/theme/app_colors.dart';
 
 /// A rounded, vector Philippine Peso icon matching the ArangCada design language.
 class PhilippinePesoIcon extends StatelessWidget {
-  const PhilippinePesoIcon({
-    super.key,
-    this.size = 20,
-    this.color = AppColors.primary,
-  });
+  PhilippinePesoIcon({super.key, this.size = 20, Color? color})
+    : color = color ?? AppColors.primary;
 
   final double size;
   final Color color;
@@ -19,9 +16,7 @@ class PhilippinePesoIcon extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(
-        painter: _PhilippinePesoPainter(color: color),
-      ),
+      child: CustomPaint(painter: _PhilippinePesoPainter(color: color)),
     );
   }
 }

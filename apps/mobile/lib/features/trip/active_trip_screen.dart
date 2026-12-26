@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -403,6 +404,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 driverName: state.liveDriverName ?? 'Your driver',
                 todaName: state.liveTodaName,
                 driverAvatarUrl: state.liveCounterpartAvatarUrl,
+                tripId: state.liveTripId,
                 awaitingConfirmation: _awaitingConfirmation,
                 secondsLeft: _secondsLeft,
                 canConfirmArrival:
@@ -451,7 +453,7 @@ class _TripStatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 8,
             height: 8,
             child: DecoratedBox(
@@ -484,6 +486,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
     required this.etaFallback,
     required this.driverName,
     this.driverAvatarUrl,
+    this.tripId,
     required this.awaitingConfirmation,
     required this.secondsLeft,
     required this.canConfirmArrival,
@@ -503,6 +506,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
   final bool etaFallback;
   final String driverName;
   final String? driverAvatarUrl;
+  final String? tripId;
   final bool awaitingConfirmation;
   final int secondsLeft;
   final bool canConfirmArrival;
@@ -541,10 +545,13 @@ class _ActiveTripSheetBody extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2, right: AppSpacing.sm),
-              child: ArangAvatar(
-                name: driverName,
-                size: 44,
-                imageUrl: driverAvatarUrl,
+              child: RatedAvatar(
+                tripId: tripId,
+                avatar: ArangAvatar(
+                  name: driverName,
+                  size: 44,
+                  imageUrl: driverAvatarUrl,
+                ),
               ),
             ),
             Expanded(
@@ -601,7 +608,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
           else ...[
             const LinearProgressIndicator(minHeight: 3),
             const SizedBox(height: AppSpacing.xs),
-            const Text(
+            Text(
               'On the way to your destination.',
               style: AppTypography.caption,
             ),
@@ -682,7 +689,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
             ],
           ),
         if (!awaitingConfirmation && stopRequested)
-          const Text(
+          Text(
             'You asked to get off early. Your driver will end the trip where '
             'it is safe to stop.',
             style: AppTypography.caption,
@@ -693,7 +700,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
         // vehicle, and they are still at it while they pay.
         SosHoldButton(onCompleted: onSos),
         const SizedBox(height: AppSpacing.xs),
-        const Center(
+        Center(
           child: Text(
             '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
             textAlign: TextAlign.center,
@@ -714,13 +721,13 @@ class _ArrivedBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.greenFill,
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.where_to_vote_outlined,
             size: 18,
             color: AppColors.greenDark,

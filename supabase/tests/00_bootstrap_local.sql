@@ -36,6 +36,16 @@ alter table auth.users add column if not exists phone_confirmed_at timestamptz;
 -- all. A function that deletes users in bulk is the last thing that should be
 -- untestable, so the shim gained the column.
 alter table auth.users add column if not exists created_at timestamptz not null default now();
+
+-- Sessions (26 Dec 2026): one row per sign-in, removed at sign-out. The audit
+-- log listens to it.
+create table if not exists auth.sessions (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz default now(),
+  user_agent text
+);
+
 -- Supabase reads the caller's user id from a request-scoped JWT claim.
 -- Tests impersonate a user with:  set local request.jwt.claim.sub = '<uuid>';
 create or replace function auth.uid()

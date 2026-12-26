@@ -61,9 +61,7 @@ class _NoNotes implements NotificationsRepository {
   Future<void> markRead(String id) async {}
 }
 
-DemoBooking _booking({
-  BookingStatus status = BookingStatus.searching,
-}) {
+DemoBooking _booking({BookingStatus status = BookingStatus.searching}) {
   final booking = DemoBooking.draft(
     pickupName: 'Current location',
     destinationName: 'SM City Calamba, National Highway',
@@ -118,7 +116,12 @@ void main() {
     'terms': (DemoRole.commuter, null, const TermsScreen(), false),
     'sign up': (DemoRole.commuter, null, const SignUpScreen(), false),
     'verify phone': (DemoRole.commuter, null, const VerifyPhoneScreen(), false),
-    'commuter home': (DemoRole.commuter, null, const CommuterHomeScreen(), true),
+    'commuter home': (
+      DemoRole.commuter,
+      null,
+      const CommuterHomeScreen(),
+      true,
+    ),
     'destination search': (
       DemoRole.commuter,
       null,
@@ -255,7 +258,7 @@ void main() {
               notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
             ],
             child: MaterialApp(
-              theme: AppTheme.light,
+              theme: AppTheme.current,
               builder: (context, child) => MediaQuery(
                 data: MediaQuery.of(
                   context,

@@ -35,6 +35,7 @@ import '../features/profile/discount_eligibility_screen.dart';
 import '../features/profile/profile_detail_screens.dart';
 import '../features/profile/profile_screen.dart';
 import '../features/profile/driver_documents_screen.dart';
+import '../features/profile/reports_and_blocks_screen.dart';
 import '../features/profile/support_screen.dart';
 import '../features/rating/driver_rating_screen.dart';
 import '../features/rating/rating_screen.dart';
@@ -343,6 +344,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/profile/support',
         pageBuilder: (context, state) =>
             _screenPage(state, const SupportScreen()),
+      ),
+      GoRoute(
+        path: '/profile/reports-and-blocks',
+        pageBuilder: (context, state) =>
+            _screenPage(state, const ReportsAndBlocksScreen()),
       ),
       GoRoute(
         path: '/profile/app-settings',

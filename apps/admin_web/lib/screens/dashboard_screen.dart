@@ -182,8 +182,20 @@ class DashboardScreen extends ConsumerWidget {
     );
 
     // ------------------------------------------------------------ sections
+    // Approved papers that have run out, or will within a month. An expired one
+    // already stops bookings; this gives the office time to act before that.
+    final today = DateTime.now();
+    final expiring =
+        controller
+            .scopedDrivers(session)
+            .where((driver) => (driver.expiryDaysLeft(today) ?? 31) <= 30)
+            .toList()
+          ..sort((a, b) => a.nextExpiry!.compareTo(b.nextExpiry!));
     final attentionRows = <Widget>[
-      if (reports.isEmpty && pending.isEmpty && cancellations.isEmpty)
+      if (reports.isEmpty &&
+          pending.isEmpty &&
+          cancellations.isEmpty &&
+          expiring.isEmpty)
         const EmptyState(
           message:
               'You’re all caught up. New reports and applications will appear here.',
@@ -208,6 +220,31 @@ class DashboardScreen extends ConsumerWidget {
           action: 'Review drivers',
           onTap: openReviews,
         ),
+      if (expiring.isNotEmpty) ...[
+        if (reports.isNotEmpty || pending.isNotEmpty) const Divider(height: 1),
+        _WorkRow(
+          icon: Icons.event_busy_outlined,
+          tone: expiring.first.expiryDaysLeft(today)! < 0
+              ? AdminColors.danger
+              : AdminColors.warning,
+          title:
+              '${expiring.length} ${expiring.length == 1 ? 'driver has' : 'drivers have'} '
+              'a document that expired or will within 30 days',
+          detail: [
+            for (final driver in expiring.take(3))
+              switch (driver.expiryDaysLeft(today)!) {
+                < 0 => '${driver.name}: expired',
+                0 => '${driver.name}: today',
+                final days => '${driver.name}: $days days',
+              },
+          ].join(', '),
+          action: 'Open drivers',
+          onTap: () {
+            controller.resetViewFilters();
+            context.go('/drivers');
+          },
+        ),
+      ],
       if (cancellations.isNotEmpty) ...[
         if (reports.isNotEmpty || pending.isNotEmpty) const Divider(height: 1),
         _WorkRow(

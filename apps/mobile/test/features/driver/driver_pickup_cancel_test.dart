@@ -61,7 +61,10 @@ Future<(_PickupRide, DemoState)> _pump(
         if (live) liveRideRepositoryProvider.overrideWithValue(rides),
         notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
       ],
-      child: MaterialApp(theme: AppTheme.light, home: const DriverHomeScreen()),
+      child: MaterialApp(
+        theme: AppTheme.current,
+        home: const DriverHomeScreen(),
+      ),
     ),
   );
   await tester.pump();

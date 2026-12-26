@@ -46,8 +46,14 @@ class FareMatrixScreen extends StatelessWidget {
               tone: ArangBadgeTone.green,
               full: FareMatrix.poolingFullCentavos,
               discounted: FareMatrix.poolingDiscountedCentavos,
-              pastTwentyFull: FareMatrix.incrementPast20Centavos(RideType.pooling, DiscountClass.full),
-              pastTwentyDiscounted: FareMatrix.incrementPast20Centavos(RideType.pooling, DiscountClass.discounted),
+              pastTwentyFull: FareMatrix.incrementPast20Centavos(
+                RideType.pooling,
+                DiscountClass.full,
+              ),
+              pastTwentyDiscounted: FareMatrix.incrementPast20Centavos(
+                RideType.pooling,
+                DiscountClass.discounted,
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             _FareTable(
@@ -58,8 +64,14 @@ class FareMatrixScreen extends StatelessWidget {
               tone: ArangBadgeTone.brand,
               full: FareMatrix.specialFullCentavos,
               discounted: FareMatrix.specialDiscountedCentavos,
-              pastTwentyFull: FareMatrix.incrementPast20Centavos(RideType.special, DiscountClass.full),
-              pastTwentyDiscounted: FareMatrix.incrementPast20Centavos(RideType.special, DiscountClass.discounted),
+              pastTwentyFull: FareMatrix.incrementPast20Centavos(
+                RideType.special,
+                DiscountClass.full,
+              ),
+              pastTwentyDiscounted: FareMatrix.incrementPast20Centavos(
+                RideType.special,
+                DiscountClass.discounted,
+              ),
             ),
             const SizedBox(height: AppSpacing.lg),
             const _RulesCard(),
@@ -80,14 +92,14 @@ class _SourceNote extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.amberFill,
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.receipt_long_outlined,
             size: 18,
             color: AppColors.amberText,
@@ -233,7 +245,7 @@ class _HeaderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const style = TextStyle(
+    final style = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w700,
       color: AppColors.textSecondary,
@@ -245,7 +257,7 @@ class _HeaderRow extends StatelessWidget {
         horizontal: AppSpacing.md,
         vertical: AppSpacing.xs,
       ),
-      child: const Row(
+      child: Row(
         children: [
           Expanded(flex: 3, child: Text('Kilometro', style: style)),
           Expanded(
@@ -297,7 +309,7 @@ class _FareRow extends StatelessWidget {
     );
 
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.dividerLight)),
       ),
       padding: const EdgeInsets.symmetric(
@@ -346,7 +358,7 @@ class _RulesCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('How the fare is counted', style: AppTypography.h2),
+          Text('How the fare is counted', style: AppTypography.h2),
           const SizedBox(height: AppSpacing.xs),
           const _Rule(
             'The base fare covers the first 2 kilometres. A trip of exactly '
@@ -383,7 +395,7 @@ class _Rule extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(top: 5, right: 8),
             child: SizedBox(
               width: 5,

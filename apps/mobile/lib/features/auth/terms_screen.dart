@@ -80,7 +80,7 @@ class _TermsScreenState extends ConsumerState<TermsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.xl),
               children: [
-                const Text('Before you sign up', style: AppTypography.display),
+                Text('Before you sign up', style: AppTypography.display),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'Here are the main points of our Terms of Service '

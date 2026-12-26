@@ -50,6 +50,7 @@ void setCaptchaHost(
 }) {
   if (element == null) {
     _hosts.remove(slot);
+    if (_ahead?.slot == slot) _ahead = null;
   } else {
     // Assigning to a slot already in the map keeps its place in the order.
     _hosts[slot] = (
@@ -60,10 +61,40 @@ void setCaptchaHost(
   }
 }
 
+// A check started ahead of time, and the slot whose form it was started for.
+({Object slot, DateTime startedAt, Future<String?> token})? _ahead;
+
+// Cloudflare's tokens last five minutes from the moment they are given, which
+// is later than the moment the check started.
+const _aheadLife = Duration(minutes: 4, seconds: 30);
+
+/// Starts the check for the form in front, once, so [turnstileToken] finds the
+/// answer waiting. Does nothing where the page has no slot for it.
+void prepareTurnstile(String siteKey) {
+  final slot = _hosts.keys.lastOrNull;
+  if (siteKey.isEmpty || slot == null || _ahead?.slot == slot) return;
+  _ahead = (slot: slot, startedAt: DateTime.now(), token: _runCheck(siteKey));
+}
+
+/// The token for one request: the one [prepareTurnstile] started for this
+/// form, or a fresh one. Each token is handed out once.
+Future<String?> turnstileToken(String siteKey) async {
+  final ahead = _ahead;
+  // A dialog over the form has its own slot. Leave the form's check for it.
+  if (ahead != null && ahead.slot == _hosts.keys.lastOrNull) {
+    _ahead = null;
+    if (DateTime.now().difference(ahead.startedAt) < _aheadLife) {
+      final token = await ahead.token;
+      if (token != null) return token;
+    }
+  }
+  return _runCheck(siteKey);
+}
+
 /// Runs the check and answers with its token. Nothing is shown while
 /// Cloudflare can decide by itself. When it wants a tap, its box appears in
 /// the form's own slot, or at the foot of the page where a form has none.
-Future<String?> turnstileToken(String siteKey) async {
+Future<String?> _runCheck(String siteKey) async {
   if (siteKey.isEmpty) return null;
   try {
     await _load().timeout(const Duration(seconds: 15));
@@ -94,7 +125,8 @@ Future<String?> turnstileToken(String siteKey) async {
     ..['sitekey'] = siteKey.toJS
     ..['appearance'] = 'interaction-only'.toJS
     ..['size'] = (host == null ? 'normal' : 'flexible').toJS
-    ..['theme'] = (named == null ? 'auto' : (named.dark ? 'dark' : 'light')).toJS
+    ..['theme'] =
+        (named == null ? 'auto' : (named.dark ? 'dark' : 'light')).toJS
     ..['callback'] = ((JSString value) => finish(value.toDart)).toJS
     ..['error-callback'] = ((JSAny? _) {
       finish(null);

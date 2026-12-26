@@ -392,7 +392,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
                   if (_pendingPhoneE164 != null) ...[
                     const SizedBox(height: AppSpacing.lg),
-                    const Divider(color: AppColors.dividerLight),
+                    Divider(color: AppColors.dividerLight),
                     const SizedBox(height: AppSpacing.sm),
                     Text(
                       'Enter the 6-digit code sent to your new number',

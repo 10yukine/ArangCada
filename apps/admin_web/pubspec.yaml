@@ -38,6 +38,8 @@ dependencies:
   image_cropper: ^12.2.1
   shared_preferences: ^2.5.5
   image_picker: ^1.2.3
+  # Driver documents can be PDFs, which the image picker cannot offer.
+  file_selector: ^1.0.3
   maplibre_gl: ^0.27.1
   supabase_flutter: ^2.16.0
   # Already resolved through supabase_flutter; declared because

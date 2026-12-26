@@ -55,7 +55,9 @@ class _DiscountEligibilityScreenState
       _loadError = null;
     });
     try {
-      final claim = await ref.read(authRepositoryProvider).latestFareClassClaim();
+      final claim = await ref
+          .read(authRepositoryProvider)
+          .latestFareClassClaim();
       if (!mounted) return;
       setState(() {
         _claim = claim;
@@ -228,20 +230,14 @@ class _DiscountEligibilityScreenState
       showDragHandle: true,
       isScrollControlled: true,
       isDismissible: true,
-      builder: (context) => _ClaimSheet(
-        option: option,
-        documentLabel: _documentFor(option),
-      ),
+      builder: (context) =>
+          _ClaimSheet(option: option, documentLabel: _documentFor(option)),
     );
 
     if (claim == null || !context.mounted) return;
     setState(() => _claim = claim);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${option.label} claim submitted for review.',
-        ),
-      ),
+      SnackBar(content: Text('${option.label} claim submitted for review.')),
     );
   }
 }
@@ -333,7 +329,10 @@ class _ClaimSheetState extends ConsumerState<_ClaimSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('${widget.option.label} discount', style: AppTypography.displaySm),
+          Text(
+            '${widget.option.label} discount',
+            style: AppTypography.displaySm,
+          ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Take a clear photo of your ${widget.documentLabel}. The name '
@@ -352,7 +351,7 @@ class _ClaimSheetState extends ConsumerState<_ClaimSheet> {
                 border: Border.all(color: AppColors.borderStrong),
               ),
               child: _photoBytes == null
-                  ? const Column(
+                  ? Column(
                       children: [
                         Icon(
                           Icons.photo_camera_outlined,
@@ -360,7 +359,10 @@ class _ClaimSheetState extends ConsumerState<_ClaimSheet> {
                           color: AppColors.textMuted,
                         ),
                         SizedBox(height: AppSpacing.xs),
-                        Text('Tap to take a photo', style: AppTypography.caption),
+                        Text(
+                          'Tap to take a photo',
+                          style: AppTypography.caption,
+                        ),
                       ],
                     )
                   : ClipRRect(
@@ -456,7 +458,9 @@ class _StatusCard extends StatelessWidget {
         children: [
           ArangRowIcon(
             icon,
-            background: verified || pending ? AppColors.surface : AppColors.neutralFill,
+            background: verified || pending
+                ? AppColors.surface
+                : AppColors.neutralFill,
             foreground: foreground,
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -466,7 +470,10 @@ class _StatusCard extends StatelessWidget {
               children: [
                 Text(title, style: AppTypography.label),
                 const SizedBox(height: 2),
-                Text(subtitle, style: AppTypography.caption.copyWith(height: 1.4)),
+                Text(
+                  subtitle,
+                  style: AppTypography.caption.copyWith(height: 1.4),
+                ),
               ],
             ),
           ),
@@ -489,7 +496,7 @@ class _HowItWorks extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('How verification works', style: AppTypography.h2),
+          Text('How verification works', style: AppTypography.h2),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'A submitted ID photo is reviewed manually by an ArangCada '

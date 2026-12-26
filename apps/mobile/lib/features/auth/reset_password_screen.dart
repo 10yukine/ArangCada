@@ -101,10 +101,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'Choose a new password',
-                    style: AppTypography.displaySm,
-                  ),
+                  Text('Choose a new password', style: AppTypography.displaySm),
                   const SizedBox(height: AppSpacing.xs),
                   const Text(
                     'You opened a password reset link. Set a new password, '

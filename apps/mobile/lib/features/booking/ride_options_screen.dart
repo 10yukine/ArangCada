@@ -61,13 +61,13 @@ class _RideOptionsScreenState extends ConsumerState<RideOptionsScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
+                    Text(
                       'We need your location for pickup',
                       style: AppTypography.h2,
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: AppSpacing.xs),
-                    const Text(
+                    Text(
                       'Turn on precise location, then try again from Home.',
                       style: AppTypography.bodySm,
                       textAlign: TextAlign.center,
@@ -233,7 +233,7 @@ class _LocationCard extends StatelessWidget {
       child: Column(
         children: [
           _Line(destination: false, label: 'Pickup', value: pickupName),
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(left: 32),
             child: Divider(height: 1, color: AppColors.dividerLight),
           ),
@@ -276,7 +276,7 @@ class _Line extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -308,7 +308,7 @@ class _ZoneWarning extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             Icons.wrong_location_outlined,
             size: 18,
             color: AppColors.dangerDeep,
@@ -351,7 +351,7 @@ class _PassengerRow extends StatelessWidget {
           spacing: AppSpacing.sm,
           runSpacing: 2,
           children: [
-            const Text('Espesyal · Passengers', style: AppTypography.label),
+            Text('Espesyal · Passengers', style: AppTypography.label),
             // Espesyal is billed per trip, so the count never moves the
             // price. Saying so stops people under-reporting to save money.
             Text('Same fare for 1–$max', style: AppTypography.caption),
@@ -399,7 +399,7 @@ class _FareSummary extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Espesyal na Byahe', style: AppTypography.h2),
+              Text('Espesyal na Byahe', style: AppTypography.h2),
               const SizedBox(height: 2),
               Text(
                 'Private trip · ${distanceKm.toStringAsFixed(1)} km · '
@@ -436,13 +436,13 @@ class _FareBreakdown extends StatelessWidget {
     );
     return Container(
       padding: const EdgeInsets.only(top: AppSpacing.sm),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.dividerLight)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Fare breakdown', style: AppTypography.label),
+          Text('Fare breakdown', style: AppTypography.label),
           const SizedBox(height: AppSpacing.xs),
           _BreakdownLine(
             label: pooling ? 'Regular na Byahe' : 'Espesyal na Byahe',
@@ -476,7 +476,7 @@ class _FareBreakdown extends StatelessWidget {
           const Divider(height: AppSpacing.lg),
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Total',
                   style: TextStyle(
@@ -488,7 +488,7 @@ class _FareBreakdown extends StatelessWidget {
               ),
               Text(
                 formatCentavos(quote.partyTotalCentavos),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -534,15 +534,12 @@ class _BreakdownLine extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: const TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-              ),
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
           ),
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -583,7 +580,7 @@ class _ReviewBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: enabled ? Colors.white : AppColors.textDisabled,
+                color: enabled ? AppColors.onPrimary : AppColors.textDisabled,
               ),
             ),
           ),
