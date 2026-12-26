@@ -55,6 +55,7 @@ abstract class AccountRulesRepository {
 class SupabaseAccountRulesRepository implements AccountRulesRepository {
   SupabaseAccountRulesRepository(this._client);
   final SupabaseClient _client;
+  static const _timeout = Duration(seconds: 15);
 
   @override
   Future<AverageRating?> averageRating(String? tripId) async {
@@ -71,7 +72,8 @@ class SupabaseAccountRulesRepository implements AccountRulesRepository {
 
   @override
   Future<List<ReportAboutMe>> reportsAboutMe() async => [
-    for (final row in await _client.rpc('reports_about_me') as List)
+    for (final row
+        in await _client.rpc('reports_about_me').timeout(_timeout) as List)
       ReportAboutMe.fromRow(row as Map<String, dynamic>),
   ];
 

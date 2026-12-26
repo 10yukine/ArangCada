@@ -1340,11 +1340,14 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
           .read(adminProvider.notifier)
           .reviewDriverDocument(
             documentId: documentId,
+            storagePath: widget.driver.documentPaths[widget.documentType] ?? '',
             approve: approve,
             rejectionReason: reason,
           );
     } catch (_) {
-      _problem = 'This document could not be updated. Try again.';
+      _problem =
+          'Not saved. The driver may have sent a newer file: close this, open '
+          'the driver again and check it.';
     } finally {
       if (mounted) setState(() => _busy = false);
     }

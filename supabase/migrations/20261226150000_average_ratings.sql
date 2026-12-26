@@ -3,7 +3,8 @@
 -- Comments stay LGU-only, and so does each single rating (see
 -- 20260905030000_trip_ratings.sql). An average of one or two ratings would give
 -- away who gave which, so people see theirs, or the other person's, only once
--- there are three. Administrators already read the ratings themselves.
+-- there are three, and as they stood last midnight, so that a change cannot be
+-- traced to the trip that just ended. Administrators already read the ratings themselves.
 
 -- Without a trip: the caller's own. With one: the other person's, for somebody
 -- on that trip, and only while it is live, like the photo next to it.
@@ -13,13 +14,14 @@ language plpgsql stable security definer set search_path = '' as $$
 declare
   v_uid uuid := (select auth.uid());
   v_person uuid := v_uid;
+  v_drives boolean;
 begin
   if v_uid is null then
     return;
   end if;
   if p_trip_id is not null then
-    select case v_uid when t.rider_id then t.driver_id else t.rider_id end
-      into v_person
+    select case v_uid when t.rider_id then t.driver_id else t.rider_id end, v_uid = t.rider_id
+      into v_person, v_drives
       from public.trips t
      where t.id = p_trip_id
        and v_uid in (t.rider_id, t.driver_id)
@@ -28,11 +30,16 @@ begin
     if v_person is null then
       return;
     end if;
+  else
+    select p.role = 'driver' into v_drives from public.profiles p where p.id = v_uid;
   end if;
   return query
     select case when count(*) >= 3 then round(avg(r.stars), 1) end, count(*)::integer
       from public.trip_ratings r
-     where r.ratee_id = v_person;
+     where r.ratee_id = v_person
+       -- A driver may have been a commuter before. Only the current side counts.
+       and r.rater_role = case when v_drives then 'commuter' else 'driver' end
+       and r.created_at < date_trunc('day', now() at time zone 'Asia/Manila') at time zone 'Asia/Manila';
 end;
 $$;
 revoke all on function public.average_rating(uuid) from public, anon;

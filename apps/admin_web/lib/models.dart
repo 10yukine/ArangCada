@@ -366,6 +366,10 @@ class Complaint {
     this.answer,
     this.pausedUntil,
     this.strikeStands = false,
+    this.suspended = false,
+    this.suspendedUntil,
+    this.strikes = 0,
+    this.needsReview = false,
   });
 
   factory Complaint.fromRow(Map<String, dynamic> row) => Complaint(
@@ -391,6 +395,12 @@ class Complaint {
       _single(row['commuter_strikes'])?['paused_until']?.toString() ?? '',
     )?.toLocal(),
     strikeStands: _single(row['commuter_strikes'])?['status'] == 'standing',
+    suspended: _single(row['flags'])?['suspended'] == true,
+    suspendedUntil: DateTime.tryParse(
+      _single(row['flags'])?['suspended_until']?.toString() ?? '',
+    )?.toLocal(),
+    strikes: (_single(row['flags'])?['strikes'] as num?)?.toInt() ?? 0,
+    needsReview: _single(row['flags'])?['needs_review'] == true,
   );
 
   /// The API answers a one-to-one table as an object or a list of one.
@@ -422,6 +432,13 @@ class Complaint {
   /// False once an administrator has dismissed the report.
   final bool strikeStands;
 
+  /// About the person reported, not this report: their account now, and how
+  /// many strikes stand against them within the period the LGU set.
+  final bool suspended;
+  final DateTime? suspendedUntil;
+  final int strikes;
+  final bool needsReview;
+
   Complaint copyWith({ReportStatus? status, List<String>? notes}) => Complaint(
     id: id,
     tripId: tripId,
@@ -438,6 +455,10 @@ class Complaint {
     answer: answer,
     pausedUntil: pausedUntil,
     strikeStands: strikeStands,
+    suspended: suspended,
+    suspendedUntil: suspendedUntil,
+    strikes: strikes,
+    needsReview: needsReview,
   );
 }
 

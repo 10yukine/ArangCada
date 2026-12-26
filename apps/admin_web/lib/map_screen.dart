@@ -816,9 +816,12 @@ class _ReportPanel extends StatelessWidget {
     final body = driver?.bodyNumber;
     final driverLine = '${report.driver}${body == null ? '' : ', body $body'}';
     final spot = (report.latitude, report.longitude);
-    final now = driver?.online ?? false
-        ? (driver?.latitude, driver?.longitude)
-        : (null, null);
+    // Not `online`: that is off for the whole of a trip, which is when an SOS
+    // is sent. A recent position is what counts.
+    final fresh =
+        driver != null &&
+        DateTime.now().difference(driver!.updated) < const Duration(minutes: 3);
+    final now = fresh ? (driver?.latitude, driver?.longitude) : (null, null);
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

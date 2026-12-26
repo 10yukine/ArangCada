@@ -60,7 +60,16 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
             type: row['document_type'] as String,
             status: row['status'] as String,
             rejectionReason: row['rejection_reason'] as String?,
-            expiresOn: DateTime.tryParse(row['expires_on'] as String? ?? ''),
+            // A licence approved before documents had dates keeps its date on
+            // the driver's record, and the server goes by that one too.
+            expiresOn: DateTime.tryParse(
+              (row['expires_on'] ??
+                          (row['document_type'] == 'drivers_license'
+                              ? profile['license_expires_on']
+                              : null))
+                      as String? ??
+                  '',
+            ),
           ),
       ],
     );

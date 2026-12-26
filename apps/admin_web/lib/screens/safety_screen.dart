@@ -750,32 +750,43 @@ class _ComplaintDetail extends ConsumerWidget {
         ],
         if (complaint.pausedUntil case final until?) ...[
           const SizedBox(height: 18),
-          Builder(
-            builder: (context) {
-              final strikes = ref
-                  .watch(adminProvider)
-                  .complaints
-                  .where(
-                    (other) =>
-                        other.strikeStands &&
-                        other.respondentId == complaint.respondentId,
-                  )
-                  .length;
-              return Text(
-                !complaint.strikeStands
-                    ? 'The booking pause from this report was lifted.'
-                    : 'This report paused the commuter’s booking until '
-                          '${shortTime(until)}. Dismissing it lifts the pause. '
-                          '$strikes ${strikes == 1 ? 'strike' : 'strikes'} '
-                          'standing.',
-              );
-            },
+          Text(
+            !complaint.strikeStands
+                ? 'The booking pause from this report was lifted.'
+                : 'This report paused the commuter’s booking until '
+                      '${shortTime(until)}. Dismissing it lifts the pause.',
           ),
+          if (complaint.strikes > 0)
+            Text(
+              '${complaint.strikes} '
+              '${complaint.strikes == 1 ? 'strike stands' : 'strikes stand'} '
+              'against this commuter'
+              '${complaint.needsReview ? '. Time to review the account.' : '.'}',
+              style: complaint.needsReview
+                  ? TextStyle(
+                      color: context.adminColor(AdminColors.danger),
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+          if (complaint.suspended)
+            Text(
+              complaint.suspendedUntil == null
+                  ? 'The account is suspended until an administrator lifts it.'
+                  : 'The account is suspended until '
+                        '${shortTime(complaint.suspendedUntil!)}.',
+            ),
           if (auth.value?.role == AdminRole.lgu &&
               complaint.respondentId != null)
             TextButton(
-              onPressed: () => _suspendCommuter(context, ref, complaint),
-              child: const Text('Suspend this commuter…'),
+              onPressed: () => complaint.suspended
+                  ? _liftSuspension(context, ref, complaint.respondentId!)
+                  : _suspendCommuter(context, ref, complaint),
+              child: Text(
+                complaint.suspended
+                    ? 'Lift the suspension'
+                    : 'Suspend this commuter…',
+              ),
             ),
         ],
         const SizedBox(height: 22),
@@ -905,6 +916,22 @@ Future<void> _suspendCommuter(
   } catch (_) {
     messenger.showSnackBar(
       const SnackBar(content: Text('Not suspended. Try again.')),
+    );
+  }
+}
+
+Future<void> _liftSuspension(
+  BuildContext context,
+  WidgetRef ref,
+  String profileId,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await ref.read(adminProvider.notifier).liftSuspension(profileId);
+    messenger.showSnackBar(const SnackBar(content: Text('Suspension lifted.')));
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Not lifted. Try again.')),
     );
   }
 }

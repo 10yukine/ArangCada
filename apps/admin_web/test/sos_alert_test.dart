@@ -50,25 +50,20 @@ class _Repository extends Fake implements SupabaseAdminRepository {
     required VoidCallback onSafetyInserted,
   }) => changed = onDataChanged;
   @override
-  Future<void> updateSafetyReport({
-    required String reportId,
-    required ReportStatus status,
-    required String note,
-    required AdminSession session,
-  }) async {
+  Future<void> acknowledgeNewReport(String reportId) async {
     if (down) throw StateError('offline');
     server = [
       for (final report in server)
-        report.id == reportId ? report.copyWith(status: status) : report,
+        report.id == reportId && report.status == ReportStatus.newReport
+            ? report.copyWith(status: ReportStatus.acknowledged)
+            : report,
     ];
   }
 
   @override
   Future<({List<DriverInvite> invites, List<(String, String)> zones})>
-  loadDriverInvites() async => (
-    invites: const <DriverInvite>[],
-    zones: const <(String, String)>[],
-  );
+  loadDriverInvites() async =>
+      (invites: const <DriverInvite>[], zones: const <(String, String)>[]);
   @override
   void dispose() {}
 }
@@ -162,6 +157,19 @@ void main() {
     await tester.pump();
     expect(find.textContaining('Connection lost'), findsNothing);
     expect(find.text('Help a'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('one that somebody else took up goes away with the next check', (
+    tester,
+  ) async {
+    repository.server = [_sos('a')];
+    await open(tester);
+    expect(find.text('Help a'), findsOneWidget);
+    repository.server = [_sos('a').copyWith(status: ReportStatus.escalated)];
+    await tester.pump(SosAlertHost.sweepEvery);
+    await tester.pump();
+    expect(find.text('Help a'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

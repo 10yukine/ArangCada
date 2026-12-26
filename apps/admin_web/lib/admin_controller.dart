@@ -110,7 +110,9 @@ class AdminController extends Notifier<AdminState> {
     }
     _refreshing = true;
     try {
-      final snapshot = await repository.load(session);
+      final snapshot = await repository
+          .load(session)
+          .timeout(const Duration(seconds: 45));
       if (_connectedSession != session) return;
       state = state.copyWith(
         drivers: snapshot.drivers,
@@ -170,9 +172,11 @@ class AdminController extends Notifier<AdminState> {
   Future<void> sweepSafetyReports() async {
     final session = _connectedSession;
     final repository = ref.read(adminRepositoryProvider);
-    if (session == null || repository == null || _refreshing) return;
+    if (session == null || repository == null) return;
     try {
-      final reports = await repository.loadSafetyReports();
+      final reports = await repository.loadSafetyReports().timeout(
+        const Duration(seconds: 15),
+      );
       if (_connectedSession != session) return;
       safetyFeedDown.value = false;
       final known = {for (final report in state.reports) report.id};
@@ -180,6 +184,9 @@ class AdminController extends Notifier<AdminState> {
         _notifyNewSafetyReport();
         state = state.copyWith(reports: reports);
         await _reloadAfterWrite();
+      } else {
+        // Someone else may have taken a report up without this console hearing.
+        state = state.copyWith(reports: reports);
       }
     } catch (_) {
       if (_connectedSession == session) safetyFeedDown.value = true;
@@ -419,6 +426,16 @@ class AdminController extends Notifier<AdminState> {
     await _reloadAfterWrite();
   }
 
+  Future<void> acknowledgeNewReport(String id) async {
+    await _live('Acknowledging a safety report').acknowledgeNewReport(id);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> liftSuspension(String profileId) async {
+    await _live('Lifting a suspension').liftSuspension(profileId);
+    await _reloadAfterWrite();
+  }
+
   Future<void> transitionReport(
     String id,
     ReportStatus status,
@@ -546,6 +563,7 @@ class AdminController extends Notifier<AdminState> {
 
   Future<void> reviewDriverDocument({
     required String documentId,
+    required String storagePath,
     required bool approve,
     String? rejectionReason,
   }) async {
@@ -558,6 +576,7 @@ class AdminController extends Notifier<AdminState> {
         .read(adminRepositoryProvider)!
         .reviewDriverDocument(
           documentId: documentId,
+          storagePath: storagePath,
           approve: approve,
           rejectionReason: rejectionReason,
         );

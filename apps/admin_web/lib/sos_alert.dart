@@ -94,13 +94,7 @@ class _SosAlertHostState extends ConsumerState<SosAlertHost> {
       _problem = null;
     });
     try {
-      await ref
-          .read(adminProvider.notifier)
-          .transitionReport(
-            report.id,
-            ReportStatus.acknowledged,
-            'Acknowledged from the SOS pop-up.',
-          );
+      await ref.read(adminProvider.notifier).acknowledgeNewReport(report.id);
       // The reload may have failed even though the server took the change.
       _seen.add(report.id);
     } catch (_) {

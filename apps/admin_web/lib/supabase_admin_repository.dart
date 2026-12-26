@@ -312,10 +312,7 @@ class SupabaseAdminRepository {
           .order('created_at', ascending: false)
           .limit(100),
       if (session.role == AdminRole.lgu) loadReportedChats(session),
-      client
-          .from('profiles')
-          .select('id, suspended_until')
-          .not('suspended_until', 'is', null),
+      client.rpc('account_flags'),
       client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
@@ -349,9 +346,9 @@ class SupabaseAdminRepository {
       for (final row in _rows(results[results.length - 2]))
         row['driver_id'].toString(): row,
     };
-    final suspensionEnds = {
+    final flags = {
       for (final row in _rows(results[results.length - 3]))
-        row['id'].toString(): row['suspended_until'],
+        row['profile_id'].toString(): row,
     };
     final locations = {
       for (final row in availabilityRows) row['driver_id'].toString(): row,
@@ -425,7 +422,8 @@ class SupabaseAdminRepository {
                 documentPaths[row['driver_id']?.toString()] ??
                 const <String, String>{},
             'rating': averages[row['driver_id']?.toString()],
-            'suspended_until': suspensionEnds[row['driver_id']?.toString()],
+            'suspended_until':
+                flags[row['driver_id']?.toString()]?['suspended_until'],
             'document_expiries': [
               for (final document in documentRows)
                 if (document['driver_id'] == row['driver_id'] &&
@@ -438,7 +436,13 @@ class SupabaseAdminRepository {
           }),
       ],
       reports: reports,
-      complaints: [for (final row in complaintRows) Complaint.fromRow(row)],
+      complaints: [
+        for (final row in complaintRows)
+          Complaint.fromRow({
+            ...row,
+            'flags': flags[row['respondent_id']?.toString()],
+          }),
+      ],
       ratings: [for (final row in ratingRows) TripRating.fromRow(row)],
       fareClassClaims: [
         for (final row in fareClassClaimRows) FareClassClaim.fromRow(row),
@@ -664,6 +668,20 @@ class SupabaseAdminRepository {
     );
   }
 
+  /// Nothing happens when somebody else already took the report up.
+  Future<void> acknowledgeNewReport(String reportId) =>
+      client.rpc('acknowledge_new_sos', params: {'p_report_id': reportId});
+
+  /// Reactivates an account of either kind before its suspension ends.
+  Future<void> liftSuspension(String profileId) => client.rpc(
+    'admin_set_profile_status',
+    params: {
+      'p_profile_id': profileId,
+      'p_status': 'active',
+      'p_reason': 'Lifted by an administrator.',
+    },
+  );
+
   Future<void> updateSafetyReport({
     required String reportId,
     required ReportStatus status,
@@ -793,13 +811,15 @@ class SupabaseAdminRepository {
 
   Future<void> reviewDriverDocument({
     required String documentId,
+    required String storagePath,
     required bool approve,
     String? rejectionReason,
   }) async {
     await client.rpc(
-      'admin_review_driver_document',
+      'admin_review_driver_file',
       params: {
         'p_document_id': documentId,
+        'p_storage_path': storagePath,
         'p_approve': approve,
         'p_rejection_reason': rejectionReason?.trim(),
       },
