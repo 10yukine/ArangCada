@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../admin_controller.dart';
 import '../models.dart';
@@ -440,9 +441,23 @@ class _SafetyDetail extends ConsumerWidget {
             if (report.priority == 'critical')
               const LabelValue('Priority', 'Critical SOS'),
             if (report.latitude != null && report.longitude != null)
-              LabelValue(
-                'Reported location',
-                '${report.latitude!.toStringAsFixed(5)}, ${report.longitude!.toStringAsFixed(5)}',
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Reported location',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        context.go('/live-map?report=${report.id}'),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    icon: const Icon(Icons.location_on_outlined, size: 18),
+                    label: Text(
+                      '${report.latitude!.toStringAsFixed(5)}, ${report.longitude!.toStringAsFixed(5)} · Show on map',
+                    ),
+                  ),
+                ],
               ),
           ],
         ),

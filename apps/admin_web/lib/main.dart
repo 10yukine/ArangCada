@@ -17,6 +17,7 @@ import 'captcha.dart';
 import 'models.dart';
 import 'screens.dart';
 import 'session.dart';
+import 'sos_alert.dart';
 import 'stale_clock_retry.dart';
 import 'supabase_admin_repository.dart';
 import 'theme.dart';
@@ -188,7 +189,9 @@ class _AdminAppState extends ConsumerState<AdminApp> {
           ),
           GoRoute(
             path: '/live-map',
-            builder: (context, state) => _consolePage(const LiveMapScreen()),
+            builder: (context, state) => _consolePage(
+              LiveMapScreen(reportId: state.uri.queryParameters['report']),
+            ),
           ),
           GoRoute(
             path: '/drivers',
@@ -276,6 +279,16 @@ class _AdminAppState extends ConsumerState<AdminApp> {
       darkTheme: adminTheme(brightness: Brightness.dark),
       themeMode: mode,
       routerConfig: router,
+      // Over the navigator, so an alert shows above an open dialog too.
+      builder: (context, child) => SosAlertHost(
+        onShowOnMap: (report) {
+          router.routerDelegate.navigatorKey.currentState?.popUntil(
+            (route) => route is! PopupRoute,
+          );
+          router.go('/live-map?report=${report.id}');
+        },
+        child: child!,
+      ),
     ),
   );
 }

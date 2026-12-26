@@ -17,3 +17,7 @@ final authError = ValueNotifier<String?>(null);
 /// redeemResetLink). The reset page sets a new password without asking for the
 /// current one, so merely being signed in must not be enough to reach it.
 final passwordRecovery = ValueNotifier<bool>(false);
+
+/// True while the safety reports cannot be read, so the console can say that
+/// new alerts may be late instead of looking quiet.
+final safetyFeedDown = ValueNotifier<bool>(false);

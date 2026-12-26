@@ -80,6 +80,7 @@ class SupabaseAdminRepository {
   final Future<String?> Function() captcha;
   RealtimeChannel? _channel;
   Timer? _refreshDebounce;
+  DateTime? _waitingSince;
 
   bool get hasSession => client.auth.currentSession != null;
 
@@ -283,15 +284,7 @@ class SupabaseAdminRepository {
           .select(
             'driver_id, toda_zone_id, is_online, latitude, longitude, updated_at',
           ),
-      client
-          .from('sos_reports')
-          .select(
-            'id, trip_id, toda_zone_id, reporter_role, reason, status, priority, '
-            'latitude, longitude, reporter_display_name, driver_display_name, '
-            'toda_name, created_at, updated_at, admin_note',
-          )
-          .order('created_at', ascending: false)
-          .limit(100),
+      loadSafetyReports(),
       client.from('toda_zones').select('id, name, boundary'),
       client
           .from('driver_documents')
@@ -334,7 +327,7 @@ class SupabaseAdminRepository {
     final driverRows = _rows(results[0]);
     final tripRows = _rows(results[1]);
     final availabilityRows = _rows(results[2]);
-    final reportRows = _rows(results[3]);
+    final reports = results[3] as List<SafetyReport>;
     final zoneRows = _rows(results[4]);
     final documentRows = _rows(results[5]);
     final complaintRows = _rows(results[6]);
@@ -421,7 +414,7 @@ class SupabaseAdminRepository {
                 const <String, String>{},
           }),
       ],
-      reports: [for (final row in reportRows) SafetyReport.fromRow(row)],
+      reports: reports,
       complaints: [for (final row in complaintRows) Complaint.fromRow(row)],
       ratings: [for (final row in ratingRows) TripRating.fromRow(row)],
       fareClassClaims: [
@@ -432,6 +425,21 @@ class SupabaseAdminRepository {
       driverCancellations: driverCancellations,
       boundaries: _boundaries(zoneRows),
     );
+  }
+
+  /// Read on its own as well as with everything else, so a missed live event
+  /// costs seconds and one small request, not a report.
+  Future<List<SafetyReport>> loadSafetyReports() async {
+    final rows = await client
+        .from('sos_reports')
+        .select(
+          'id, trip_id, toda_zone_id, reporter_role, reason, status, priority, '
+          'latitude, longitude, reporter_display_name, driver_display_name, '
+          'toda_name, created_at, updated_at, admin_note, trips(driver_id)',
+        )
+        .order('created_at', ascending: false)
+        .limit(100);
+    return [for (final row in rows) SafetyReport.fromRow(row)];
   }
 
   Future<List<ReportedTripChat>> loadReportedChats(AdminSession session) async {
@@ -491,14 +499,30 @@ class SupabaseAdminRepository {
             onSafetyInserted();
           }
           _refreshDebounce?.cancel();
-          _refreshDebounce = Timer(
-            const Duration(milliseconds: 180),
-            onDataChanged,
-          );
+          // Each event restarts the wait. Without a limit, a steady stream of
+          // driver locations could hold every reload back, an SOS included.
+          final waitingSince = _waitingSince ??= DateTime.now();
+          void reload() {
+            _waitingSince = null;
+            onDataChanged();
+          }
+
+          if (DateTime.now().difference(waitingSince) >=
+              const Duration(seconds: 1)) {
+            reload();
+          } else {
+            _refreshDebounce = Timer(const Duration(milliseconds: 180), reload);
+          }
         },
       );
     }
-    _channel = channel.subscribe();
+    var joined = false;
+    _channel = channel.subscribe((status, _) {
+      if (status != RealtimeSubscribeStatus.subscribed) return;
+      // Whatever happened while the connection was down was never announced.
+      if (joined) onDataChanged();
+      joined = true;
+    });
   }
 
   Future<void> updateDriver({

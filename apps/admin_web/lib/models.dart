@@ -500,6 +500,7 @@ class SafetyReport {
     this.priority = 'normal',
     this.latitude,
     this.longitude,
+    this.driverId,
   });
 
   factory SafetyReport.fromRow(Map<String, dynamic> row) {
@@ -528,6 +529,7 @@ class SafetyReport {
       priority: row['priority']?.toString() ?? 'normal',
       latitude: (row['latitude'] as num?)?.toDouble(),
       longitude: (row['longitude'] as num?)?.toDouble(),
+      driverId: (row['trips'] as Map?)?['driver_id']?.toString(),
     );
   }
 
@@ -544,6 +546,7 @@ class SafetyReport {
   final String priority;
   final double? latitude;
   final double? longitude;
+  final String? driverId;
 
   SafetyReport copyWith({ReportStatus? status, List<String>? notes}) =>
       SafetyReport(
@@ -560,6 +563,7 @@ class SafetyReport {
         priority: priority,
         latitude: latitude,
         longitude: longitude,
+        driverId: driverId,
       );
 }
 

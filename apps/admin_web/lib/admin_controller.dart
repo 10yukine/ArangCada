@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app_config.dart';
 import 'models.dart';
+import 'session.dart';
 import 'supabase_admin_repository.dart';
 
 final adminRepositoryProvider = Provider<SupabaseAdminRepository?>((ref) {
@@ -152,6 +153,7 @@ class AdminController extends Notifier<AdminState> {
   Future<void> disconnect() async {
     final session = _connectedSession;
     _connectedSession = null;
+    safetyFeedDown.value = false;
     if (session != null) await ref.read(adminRepositoryProvider)?.signOut();
     state = emptyAdminState;
   }
@@ -160,6 +162,27 @@ class AdminController extends Notifier<AdminState> {
     state = state.copyWith(unreadSafetyAlerts: state.unreadSafetyAlerts + 1);
     if (state.desktopAlerts) {
       unawaited(SystemSound.play(SystemSoundType.alert).catchError((_) {}));
+    }
+  }
+
+  /// Reads the safety reports by themselves. A report this console has not
+  /// seen brings everything else up to date too.
+  Future<void> sweepSafetyReports() async {
+    final session = _connectedSession;
+    final repository = ref.read(adminRepositoryProvider);
+    if (session == null || repository == null || _refreshing) return;
+    try {
+      final reports = await repository.loadSafetyReports();
+      if (_connectedSession != session) return;
+      safetyFeedDown.value = false;
+      final known = {for (final report in state.reports) report.id};
+      if (reports.any((report) => !known.contains(report.id))) {
+        _notifyNewSafetyReport();
+        state = state.copyWith(reports: reports);
+        await _reloadAfterWrite();
+      }
+    } catch (_) {
+      if (_connectedSession == session) safetyFeedDown.value = true;
     }
   }
 
