@@ -6,6 +6,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'archive_screen.dart';
 
 /// Read-only -- LGU/TODA administrators read both directions' stars and
 /// comments here, but there is no status workflow: a rating is not a case to
@@ -145,6 +146,11 @@ class _RatingTile extends StatelessWidget {
           const SizedBox(height: 6),
           Text(rating.comment!, style: Theme.of(context).textTheme.bodyMedium),
         ],
+        ArchiveButton(
+          kind: 'rating',
+          id: rating.id,
+          title: 'this review by ${rating.raterName}',
+        ),
       ],
     ),
   );

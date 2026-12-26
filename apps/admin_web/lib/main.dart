@@ -220,6 +220,14 @@ class _AdminAppState extends ConsumerState<AdminApp> {
             builder: (context, state) => _consolePage(const ClaimsScreen()),
           ),
           GoRoute(
+            path: '/audit-log',
+            builder: (context, state) => _consolePage(const AuditLogScreen()),
+          ),
+          GoRoute(
+            path: '/archive',
+            builder: (context, state) => _consolePage(const ArchiveScreen()),
+          ),
+          GoRoute(
             path: '/settings',
             builder: (context, state) => _consolePage(const SettingsScreen()),
           ),
@@ -808,6 +816,7 @@ class AdminShell extends ConsumerWidget {
   const AdminShell({super.key, required this.location, required this.child});
   final String location;
   final Widget child;
+  static const _lguOnly = {'/admins', '/audit-log', '/archive'};
   static const destinations = [
     ('/dashboard', 'Dashboard', Icons.dashboard_outlined),
     ('/live-map', 'Live map', Icons.map_outlined),
@@ -816,6 +825,8 @@ class AdminShell extends ConsumerWidget {
     ('/admins', 'Admins', Icons.admin_panel_settings_outlined),
     ('/discount-claims', 'Discount claims', Icons.percent_outlined),
     ('/reviews', 'Reviews', Icons.star_outline),
+    ('/audit-log', 'Audit log', Icons.history),
+    ('/archive', 'Archive', Icons.inventory_2_outlined),
     ('/settings', 'Settings', Icons.settings_outlined),
   ];
 
@@ -830,7 +841,8 @@ class AdminShell extends ConsumerWidget {
         final state = ref.watch(adminProvider);
         final visible = [
           for (final item in destinations)
-            if (session.role == AdminRole.lgu || item.$1 != '/admins') item,
+            if (session.role == AdminRole.lgu || !_lguOnly.contains(item.$1))
+              item,
         ];
         // A sub-page belongs to its parent section.
         bool inSection(String path) =>

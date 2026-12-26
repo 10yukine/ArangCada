@@ -114,11 +114,17 @@ class AdminController extends Notifier<AdminState> {
           .load(session)
           .timeout(const Duration(seconds: 45));
       if (_connectedSession != session) return;
+      final put = {for (final r in snapshot.archived) '${r.kind}:${r.id}'};
+      List<T> daily<T>(String kind, List<T> all, String Function(T) id) => [
+        for (final record in all)
+          if (!put.contains('$kind:${id(record)}')) record,
+      ];
       state = state.copyWith(
-        drivers: snapshot.drivers,
-        reports: snapshot.reports,
-        complaints: snapshot.complaints,
-        ratings: snapshot.ratings,
+        archived: snapshot.archived,
+        drivers: daily('driver', snapshot.drivers, (r) => r.id),
+        reports: daily('sos_report', snapshot.reports, (r) => r.id),
+        complaints: daily('complaint', snapshot.complaints, (r) => r.id),
+        ratings: daily('rating', snapshot.ratings, (r) => r.id),
         // Bug found by the owner, 9 Sep 2026: a real discount claim never
         // appeared on the Claims screen even after a page reload.
         // fareClassClaims was fetched into every AdminSnapshot from the
@@ -174,9 +180,14 @@ class AdminController extends Notifier<AdminState> {
     final repository = ref.read(adminRepositoryProvider);
     if (session == null || repository == null) return;
     try {
-      final reports = await repository.loadSafetyReports().timeout(
+      final all = await repository.loadSafetyReports().timeout(
         const Duration(seconds: 15),
       );
+      final put = {for (final record in state.archived) record.id};
+      final reports = [
+        for (final report in all)
+          if (!put.contains(report.id)) report,
+      ];
       if (_connectedSession != session) return;
       safetyFeedDown.value = false;
       final known = {for (final report in state.reports) report.id};
@@ -428,6 +439,16 @@ class AdminController extends Notifier<AdminState> {
 
   Future<void> acknowledgeNewReport(String id) async {
     await _live('Acknowledging a safety report').acknowledgeNewReport(id);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> archiveRecord(String kind, String id, String reason) async {
+    await _live('Archiving a record').archiveRecord(kind, id, reason);
+    await _reloadAfterWrite();
+  }
+
+  Future<void> restoreRecord(ArchivedRecord record) async {
+    await _live('Restoring a record').restoreRecord(record.kind, record.id);
     await _reloadAfterWrite();
   }
 

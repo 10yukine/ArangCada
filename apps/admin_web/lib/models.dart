@@ -485,6 +485,16 @@ class AccountRules {
   final int strikesToReview;
 }
 
+String documentTypeLabel(String value) => switch (value) {
+  'drivers_license' => 'Driver’s license',
+  'mtop_franchise' => 'MTOP or franchise',
+  'toda_membership' => 'TODA membership',
+  'or_cr' => 'OR/CR',
+  'vehicle_photo' => 'Vehicle photo',
+  'barangay_clearance' => 'Barangay clearance',
+  _ => value.replaceAll('_', ' '),
+};
+
 String complaintCategoryLabel(String value) => switch (value) {
   'driver_late' => 'Driver was late',
   'unsafe_driving_non_emergency' => 'Unsafe driving',
@@ -887,6 +897,83 @@ class Ride {
   final String? destinationLabel;
 }
 
+/// A record taken off the daily lists. The record itself has not moved.
+class ArchivedRecord {
+  const ArchivedRecord({
+    required this.kind,
+    required this.id,
+    required this.title,
+    required this.toda,
+    required this.reason,
+    required this.archivedBy,
+    required this.archivedAt,
+    required this.keepUntil,
+  });
+
+  factory ArchivedRecord.fromRow(Map<String, dynamic> row) => ArchivedRecord(
+    kind: row['kind'] as String,
+    id: row['record_id'] as String,
+    title: row['title']?.toString() ?? 'Unknown',
+    toda: row['toda_name']?.toString(),
+    reason: row['reason'] as String,
+    archivedBy: row['archived_by_name']?.toString() ?? 'Deleted account',
+    archivedAt: DateTime.parse(row['archived_at'] as String).toLocal(),
+    keepUntil: DateTime.parse(row['keep_until'] as String),
+  );
+
+  final String kind;
+  final String id;
+  final String title;
+  final String? toda;
+  final String reason;
+  final String archivedBy;
+  final DateTime archivedAt;
+
+  /// Nothing deletes the record on this day. It is when somebody may.
+  final DateTime keepUntil;
+}
+
+String recordKindLabel(String kind) => switch (kind) {
+  'driver' => 'Driver',
+  'complaint' => 'Complaint',
+  'sos_report' => 'Safety report',
+  'rating' => 'Review',
+  _ => 'Record',
+};
+
+/// One line of the audit log: who did what, to whom, and when.
+class AuditEntry {
+  const AuditEntry({
+    required this.id,
+    required this.at,
+    required this.action,
+    required this.actor,
+    this.actorRole,
+    this.target,
+    this.detail,
+  });
+
+  factory AuditEntry.fromRow(Map<String, dynamic> row) => AuditEntry(
+    id: row['id'] as String,
+    at: DateTime.parse(row['at'] as String),
+    action: row['action'] as String,
+    actor: row['actor_name']?.toString() ?? 'Deleted account',
+    actorRole: row['actor_role']?.toString(),
+    target: row['target_name']?.toString(),
+    detail: row['detail']?.toString(),
+  );
+
+  final String id;
+
+  /// Kept exactly as the server gave it: the next page starts from here.
+  final DateTime at;
+  final String action;
+  final String actor;
+  final String? actorRole;
+  final String? target;
+  final String? detail;
+}
+
 class AuditEvent {
   const AuditEvent(this.title, this.detail, this.time, {this.toda});
   final String title;
@@ -925,6 +1012,7 @@ class AdminState {
     this.unreadSafetyAlerts = 0,
     this.selectedRide,
     this.adminAccounts = const [],
+    this.archived = const [],
     this.adminInvites = const [],
     this.todaZoneOptions = const [],
     this.driverInvites = const [],
@@ -955,6 +1043,7 @@ class AdminState {
   // establishes: low-frequency, LGU-scoped data does not belong in the
   // snapshot every session polls on every table change.
   final List<AdminAccount> adminAccounts;
+  final List<ArchivedRecord> archived;
   final List<AdminInvite> adminInvites;
   final List<(String id, String name)> todaZoneOptions;
   // LGU-only, loaded on demand by DriversScreen -- same
@@ -987,6 +1076,7 @@ class AdminState {
     String? selectedRide,
     bool clearSelectedRide = false,
     List<AdminAccount>? adminAccounts,
+    List<ArchivedRecord>? archived,
     List<AdminInvite>? adminInvites,
     List<(String id, String name)>? todaZoneOptions,
     List<DriverInvite>? driverInvites,
@@ -1014,6 +1104,7 @@ class AdminState {
     unreadSafetyAlerts: unreadSafetyAlerts ?? this.unreadSafetyAlerts,
     selectedRide: clearSelectedRide ? null : selectedRide ?? this.selectedRide,
     adminAccounts: adminAccounts ?? this.adminAccounts,
+    archived: archived ?? this.archived,
     adminInvites: adminInvites ?? this.adminInvites,
     todaZoneOptions: todaZoneOptions ?? this.todaZoneOptions,
     driverInvites: driverInvites ?? this.driverInvites,

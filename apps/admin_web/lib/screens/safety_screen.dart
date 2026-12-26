@@ -8,6 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'archive_screen.dart';
 import 'shared_widgets.dart';
 import 'suspension_dialog.dart';
 
@@ -515,6 +516,13 @@ class _SafetyDetail extends ConsumerWidget {
                     _updateReport(context, ref, ReportStatus.dismissed),
                 child: const Text('Dismiss'),
               ),
+              if (report.status == ReportStatus.resolved ||
+                  report.status == ReportStatus.dismissed)
+                ArchiveButton(
+                  kind: 'sos_report',
+                  id: report.id,
+                  title: safetyReportLabel(report.id),
+                ),
             ],
           ),
       ],
@@ -834,6 +842,13 @@ class _ComplaintDetail extends ConsumerWidget {
                   _updateComplaint(context, ref, ReportStatus.dismissed),
               child: const Text('Dismiss'),
             ),
+            if (complaint.status == ReportStatus.resolved ||
+                complaint.status == ReportStatus.dismissed)
+              ArchiveButton(
+                kind: 'complaint',
+                id: complaint.id,
+                title: 'this complaint by ${complaint.complainantName}',
+              ),
           ],
         ),
       ],

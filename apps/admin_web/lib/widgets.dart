@@ -597,3 +597,24 @@ class AdminPasswordRequirements extends StatelessWidget {
     },
   );
 }
+
+const _months = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// Dec 26, 2026. For records old enough that the year matters.
+String longDate(DateTime value) =>
+    '${_months[value.month - 1]} ${value.day}, ${value.year}';
+
+String clockTime(DateTime value) => shortTime(value).split(' · ').last;

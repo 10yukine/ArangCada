@@ -16,6 +16,7 @@ class AdminSnapshot {
     required this.rides,
     required this.boundaries,
     this.driverCancellations = const [],
+    this.archived = const [],
   });
 
   final List<Driver> drivers;
@@ -27,6 +28,7 @@ class AdminSnapshot {
   final List<Ride> rides;
   final List<Boundary> boundaries;
   final List<DriverCancellation> driverCancellations;
+  final List<ArchivedRecord> archived;
 }
 
 /// LGU-only, loaded on demand by AdminsScreen -- see AdminSnapshot's own
@@ -312,6 +314,7 @@ class SupabaseAdminRepository {
           .order('created_at', ascending: false)
           .limit(100),
       if (session.role == AdminRole.lgu) loadReportedChats(session),
+      client.rpc('archived_records'),
       client.rpc('account_flags'),
       client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
@@ -408,6 +411,10 @@ class SupabaseAdminRepository {
     }
 
     return AdminSnapshot(
+      archived: [
+        for (final row in _rows(results[results.length - 4]))
+          ArchivedRecord.fromRow(row),
+      ],
       drivers: [
         for (final row in driverRows)
           Driver.fromRow({
@@ -671,6 +678,38 @@ class SupabaseAdminRepository {
   /// Nothing happens when somebody else already took the report up.
   Future<void> acknowledgeNewReport(String reportId) =>
       client.rpc('acknowledge_new_sos', params: {'p_report_id': reportId});
+
+  Future<void> archiveRecord(String kind, String id, String reason) =>
+      client.rpc(
+        'archive_record',
+        params: {'p_kind': kind, 'p_record_id': id, 'p_reason': reason},
+      );
+
+  Future<void> restoreRecord(String kind, String id) =>
+      client.rpc('restore_record', params: {'p_kind': kind, 'p_record_id': id});
+
+  /// One page, newest first. [after] is the last line already shown, or a
+  /// moment to start from.
+  Future<List<AuditEntry>> loadAuditLog({
+    String? kind,
+    String search = '',
+    ({DateTime at, String? id})? after,
+  }) async => [
+    for (final row in _rows(
+      await client.rpc(
+        'audit_log',
+        params: {
+          'p_kind': kind,
+          'p_search': search,
+          'p_before': after?.at.toUtc().toIso8601String(),
+          'p_before_id': after?.id,
+          'p_limit': auditPageSize,
+        },
+      ),
+    ))
+      AuditEntry.fromRow(row),
+  ];
+  static const auditPageSize = 50;
 
   /// Reactivates an account of either kind before its suspension ends.
   Future<void> liftSuspension(String profileId) => client.rpc(

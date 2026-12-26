@@ -8,6 +8,7 @@ import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'archive_screen.dart';
 import 'shared_widgets.dart';
 import 'suspension_dialog.dart';
 
@@ -905,6 +906,16 @@ Future<void> _showDriver(
                           ),
                           child: const Text('Suspend'),
                         ),
+                      ArchiveButton(
+                        kind: 'driver',
+                        id: driver.id,
+                        title: driver.name,
+                        onDone: () {
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                        },
+                      ),
                     ],
                   ),
                 ),
