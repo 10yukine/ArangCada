@@ -39,12 +39,13 @@ class MapMarker {
 
 /// A visual-only map polygon. Jurisdiction remains a server-side decision.
 class MapBoundary {
-  const MapBoundary({
+  MapBoundary({
     required this.points,
-    this.fillColor = AppColors.primary,
+    Color? fillColor,
     this.fillOpacity = 0.08,
-    this.outlineColor = AppColors.primary,
-  });
+    Color? outlineColor,
+  }) : fillColor = fillColor ?? AppColors.primary,
+       outlineColor = outlineColor ?? AppColors.primary;
 
   final List<GeoCoordinate> points;
   final Color fillColor;
@@ -760,7 +761,7 @@ class _LiveMapViewState extends State<LiveMapView> {
                   ),
           ),
           if (!_styleReady)
-            const ColoredBox(
+            ColoredBox(
               color: AppColors.neutralFill,
               child: Center(
                 child: SizedBox(
@@ -815,9 +816,7 @@ class MapCompass extends StatelessWidget {
           message: 'Reset map north',
           child: Material(
             color: AppColors.surface,
-            shape: const CircleBorder(
-              side: BorderSide(color: AppColors.border),
-            ),
+            shape: CircleBorder(side: BorderSide(color: AppColors.border)),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
@@ -826,7 +825,7 @@ class MapCompass extends StatelessWidget {
                 height: AppSizes.iconButton,
                 child: Transform.rotate(
                   angle: -bearing * math.pi / 180,
-                  child: const Icon(
+                  child: Icon(
                     Icons.navigation_rounded,
                     color: AppColors.danger,
                     size: 20,
@@ -865,7 +864,7 @@ class MapAttribution extends StatelessWidget {
         ),
         child: Text(
           text,
-          style: const TextStyle(fontSize: 9, color: AppColors.textSecondary),
+          style: TextStyle(fontSize: 9, color: AppColors.textSecondary),
         ),
       ),
     );
@@ -887,11 +886,7 @@ class _MapUnavailable extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.map_outlined,
-                size: 28,
-                color: AppColors.textMuted,
-              ),
+              Icon(Icons.map_outlined, size: 28, color: AppColors.textMuted),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Map unavailable',
@@ -900,7 +895,7 @@ class _MapUnavailable extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              const Text(
+              Text(
                 'Everything else still works.',
                 textAlign: TextAlign.center,
                 style: AppTypography.caption,

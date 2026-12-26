@@ -7,7 +7,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: TextDirection.ltr,
         child: Center(child: PhilippinePesoIcon()),
       ),
@@ -26,13 +26,10 @@ void main() {
     const customColor = Colors.orange;
 
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: TextDirection.ltr,
         child: Center(
-          child: PhilippinePesoIcon(
-            size: customSize,
-            color: customColor,
-          ),
+          child: PhilippinePesoIcon(size: customSize, color: customColor),
         ),
       ),
     );

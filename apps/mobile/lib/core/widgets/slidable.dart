@@ -82,7 +82,7 @@ class _SlidableState extends State<Slidable> {
                       child: Semantics(
                         button: true,
                         label: 'Chat options',
-                        child: const Icon(
+                        child: Icon(
                           Icons.more_horiz,
                           size: 22,
                           color: AppColors.primaryText,

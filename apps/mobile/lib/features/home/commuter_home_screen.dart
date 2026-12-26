@@ -194,7 +194,7 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                   color: AppColors.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadii.lg),
-                    side: const BorderSide(color: AppColors.border, width: 1.2),
+                    side: BorderSide(color: AppColors.border, width: 1.2),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Column(
@@ -207,11 +207,11 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                             Container(
                               width: 36,
                               height: 36,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 color: AppColors.primaryFill,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(
+                              child: Icon(
                                 Icons.my_location,
                                 color: AppColors.primary,
                                 size: 18,
@@ -222,7 +222,7 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
+                                  Text(
                                     'Pickup',
                                     style: TextStyle(
                                       fontSize: 11,
@@ -244,7 +244,7 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                                           ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.ink,
@@ -255,7 +255,7 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                             ),
                             IconButton(
                               tooltip: 'Adjust pickup pin',
-                              icon: const Icon(
+                              icon: Icon(
                                 Icons.edit_location_alt_outlined,
                                 size: 20,
                                 color: AppColors.primary,
@@ -293,10 +293,10 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                             ),
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.search,
                                   size: 20,
-                                  color: Colors.white,
+                                  color: AppColors.onPrimary,
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
@@ -305,10 +305,10 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                                         'Where are you going?',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,
-                                      color: Colors.white,
+                                      color: AppColors.onPrimary,
                                     ),
                                   ),
                                 ),
@@ -316,13 +316,15 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                                   width: 28,
                                   height: 28,
                                   decoration: BoxDecoration(
-                                    color: Colors.white.withValues(alpha: 0.2),
+                                    color: AppColors.onPrimary.withValues(
+                                      alpha: 0.2,
+                                    ),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.arrow_forward,
                                     size: 16,
-                                    color: Colors.white,
+                                    color: AppColors.onPrimary,
                                   ),
                                 ),
                               ],
@@ -346,7 +348,7 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                 // "Out of Service Area" pickup is shown.
                 if (_pickupLabel('') == 'Out of Service Area') ...[
                   const SizedBox(height: AppSpacing.xs),
-                  const Text(
+                  Text(
                     'Rides can only be booked inside Calamba City.',
                     style: AppTypography.caption,
                   ),
@@ -354,12 +356,12 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                 const SizedBox(height: 12),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const ArangRowIcon(
+                  leading: ArangRowIcon(
                     Icons.bookmark_border,
                     background: AppColors.primaryFill,
                     foreground: AppColors.primary,
                   ),
-                  title: const Text(
+                  title: Text(
                     'Saved places',
                     style: TextStyle(
                       fontSize: 15,
@@ -367,14 +369,14 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                       color: AppColors.ink,
                     ),
                   ),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Keep your usual stops close',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.chevron_right,
                     size: 20,
                     color: AppColors.textSecondary,
@@ -392,12 +394,12 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                       borderRadius: BorderRadius.circular(10),
                     ),
                     alignment: Alignment.center,
-                    child: const PhilippinePesoIcon(
+                    child: PhilippinePesoIcon(
                       size: 20,
                       color: AppColors.primary,
                     ),
                   ),
-                  title: const Text(
+                  title: Text(
                     'Know your fare',
                     style: TextStyle(
                       fontSize: 15,
@@ -405,14 +407,14 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                       color: AppColors.ink,
                     ),
                   ),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Official Calamba LGU rates & eligible discounts',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.chevron_right,
                     size: 20,
                     color: AppColors.textSecondary,
@@ -574,7 +576,7 @@ class _HomeHeader extends StatelessWidget {
                 'Hello, $name',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
@@ -582,7 +584,7 @@ class _HomeHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              const Text(
+              Text(
                 'Ready for your next ride?',
                 style: TextStyle(
                   fontSize: 12,
@@ -622,15 +624,15 @@ class _ResumeRideBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.primaryFill,
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.lg)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.local_taxi_outlined, color: AppColors.primary),
+          Icon(Icons.local_taxi_outlined, color: AppColors.primary),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Text(
               'You have a ride in progress',
               style: TextStyle(
@@ -662,7 +664,7 @@ class _LocationNotice extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.amberFill,
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.lg)),
       ),
@@ -671,13 +673,13 @@ class _LocationNotice extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.location_off_outlined,
                 size: 18,
                 color: AppColors.amberText,
               ),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Location unavailable',
                   style: TextStyle(
@@ -692,7 +694,7 @@ class _LocationNotice extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             failure.message,
-            style: const TextStyle(fontSize: 12, color: AppColors.amberText),
+            style: TextStyle(fontSize: 12, color: AppColors.amberText),
           ),
           const SizedBox(height: AppSpacing.xs),
           Align(

@@ -220,7 +220,7 @@ Future<void> showReportIssueFlow({
   await showDialog<void>(
     context: context,
     builder: (context) => ArangDialog(
-      icon: const Icon(Icons.shield_outlined, color: AppColors.green),
+      icon: Icon(Icons.shield_outlined, color: AppColors.green),
       title: 'Report sent',
       content: const Text(
         'ArangCada administrators received your report and will follow up '

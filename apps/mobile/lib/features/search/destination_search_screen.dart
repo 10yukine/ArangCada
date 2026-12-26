@@ -353,7 +353,7 @@ class _DestinationSearchScreenState
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                const Text(
+                                                Text(
                                                   'Pickup',
                                                   style: AppTypography.caption,
                                                 ),
@@ -495,7 +495,7 @@ class _GoogleMapsCredit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
       child: Align(
         alignment: Alignment.centerRight,
@@ -504,7 +504,8 @@ class _GoogleMapsCredit extends StatelessWidget {
           style: TextStyle(
             fontFamily: 'Roboto',
             fontSize: 12,
-            color: Color(0xFF5E5E5E),
+            // Google allows this gray or white for its name.
+            color: AppColors.dark ? Colors.white : const Color(0xFF5E5E5E),
           ),
         ),
       ),

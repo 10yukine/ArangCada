@@ -94,7 +94,7 @@ class DigitalReceiptScreen extends ConsumerWidget {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.check_circle,
                         size: 64,
                         color: AppColors.green,

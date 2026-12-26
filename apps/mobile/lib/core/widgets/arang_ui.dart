@@ -55,7 +55,7 @@ class ArangButton extends StatelessWidget {
     switch (variant) {
       case ArangButtonVariant.primary:
         background = enabled ? AppColors.primary : AppColors.disabledFill;
-        foreground = enabled ? Colors.white : AppColors.textDisabled;
+        foreground = enabled ? AppColors.onPrimary : AppColors.textDisabled;
         borderColor = null;
       case ArangButtonVariant.ghost:
         background = AppColors.surface;
@@ -255,13 +255,14 @@ class ArangCard extends StatelessWidget {
 
 /// Rounded square icon tile used at the head of prototype list rows.
 class ArangRowIcon extends StatelessWidget {
-  const ArangRowIcon(
+  ArangRowIcon(
     this.icon, {
-    this.background = AppColors.neutralFill,
-    this.foreground = AppColors.textSecondary,
+    Color? background,
+    Color? foreground,
     this.size = AppSizes.rowIcon,
     super.key,
-  });
+  }) : background = background ?? AppColors.neutralFill,
+       foreground = foreground ?? AppColors.textSecondary;
 
   final IconData icon;
   final Color background;
@@ -286,18 +287,19 @@ class ArangRowIcon extends StatelessWidget {
 /// The prototype uses these directly on the page background rather than
 /// wrapping each one in its own card.
 class ArangRow extends StatelessWidget {
-  const ArangRow({
+  ArangRow({
     required this.icon,
     required this.title,
     this.subtitle,
     this.onTap,
     this.trailing,
-    this.iconBackground = AppColors.neutralFill,
-    this.iconForeground = AppColors.textSecondary,
+    Color? iconBackground,
+    Color? iconForeground,
     this.showChevron = true,
     this.showDivider = true,
     super.key,
-  });
+  }) : iconBackground = iconBackground ?? AppColors.neutralFill,
+       iconForeground = iconForeground ?? AppColors.textSecondary;
 
   final IconData icon;
   final String title;
@@ -317,7 +319,7 @@ class ArangRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           decoration: showDivider
-              ? const BoxDecoration(
+              ? BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.dividerLight),
                   ),
@@ -338,10 +340,7 @@ class ArangRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textRow,
-                      ),
+                      style: TextStyle(fontSize: 14, color: AppColors.textRow),
                     ),
                     if (subtitle != null)
                       Padding(
@@ -358,11 +357,7 @@ class ArangRow extends StatelessWidget {
               ),
               ?trailing,
               if (trailing == null && showChevron)
-                const Icon(
-                  Icons.chevron_right,
-                  size: 20,
-                  color: AppColors.textMuted,
-                ),
+                Icon(Icons.chevron_right, size: 20, color: AppColors.textMuted),
             ],
           ),
         ),
@@ -373,14 +368,15 @@ class ArangRow extends StatelessWidget {
 
 /// Circular initials avatar. Avoids shipping any photo assets.
 class ArangAvatar extends StatelessWidget {
-  const ArangAvatar({
+  ArangAvatar({
     required this.name,
     this.size = AppSizes.avatar,
-    this.background = AppColors.primaryFill,
-    this.foreground = AppColors.primaryText,
+    Color? background,
+    Color? foreground,
     this.imageUrl,
     super.key,
-  });
+  }) : background = background ?? AppColors.primaryFill,
+       foreground = foreground ?? AppColors.primaryText;
 
   final String name;
   final double size;
@@ -602,7 +598,7 @@ class ArangField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.surface,
-      shape: const RoundedRectangleBorder(
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
         side: BorderSide(color: AppColors.border),
       ),
@@ -650,11 +646,11 @@ class ArangRouteMarker extends StatelessWidget {
       height: 20,
       child: Center(
         child: destination
-            ? const Icon(Icons.location_on, size: 16, color: AppColors.primary)
+            ? Icon(Icons.location_on, size: 16, color: AppColors.primary)
             : Container(
                 width: 10,
                 height: 10,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: AppColors.primary,
                   shape: BoxShape.circle,
                 ),

@@ -54,7 +54,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                   AppSpacing.md,
                   10,
                 ),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(color: AppColors.dividerLight),
                   ),
@@ -126,20 +126,17 @@ class _ThreadRow extends ConsumerWidget {
                           viewerIsDriver
                               ? thread.commuterName
                               : thread.driverName,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        const Text(
-                          'Chat options',
-                          style: AppTypography.caption,
-                        ),
+                        Text('Chat options', style: AppTypography.caption),
                       ],
                     ),
                   ),
-                  const Divider(height: 1, color: AppColors.dividerLight),
+                  Divider(height: 1, color: AppColors.dividerLight),
                   _OptionButton(
                     label: thread.unreadCount > 0
                         ? 'Mark as read'
@@ -153,7 +150,7 @@ class _ThreadRow extends ConsumerWidget {
                       }
                     },
                   ),
-                  const Divider(height: 1, color: AppColors.dividerLight),
+                  Divider(height: 1, color: AppColors.dividerLight),
                   // Real complaint flow, the same one the receipt uses. Mute
                   // was removed: nothing implemented it, so it only claimed
                   // to work.
@@ -218,7 +215,7 @@ class _ThreadRow extends ConsumerWidget {
           onTap: () => context.push('/chat/${thread.id}'),
           onLongPress: () => _showOptions(context, ref, thread),
           child: Container(
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(bottom: BorderSide(color: AppColors.dividerLight)),
             ),
             padding: const EdgeInsets.symmetric(
@@ -234,7 +231,7 @@ class _ThreadRow extends ConsumerWidget {
                       ? AppColors.primary
                       : AppColors.primaryFill,
                   foreground: thread.isActiveTrip
-                      ? Colors.white
+                      ? AppColors.onPrimary
                       : AppColors.primaryText,
                   imageUrl: thread.counterpartAvatarUrl,
                 ),
@@ -312,16 +309,16 @@ class _ThreadRow extends ConsumerWidget {
                         height: 20,
                         alignment: Alignment.center,
                         padding: const EdgeInsets.symmetric(horizontal: 6),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.danger,
                           borderRadius: BorderRadius.all(Radius.circular(10)),
                         ),
                         child: Text(
                           '${thread.unreadCount}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: AppColors.onDanger,
                           ),
                         ),
                       ),
@@ -349,7 +346,7 @@ class _EmptyChats extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const ArangRowIcon(
+            ArangRowIcon(
               Icons.forum_outlined,
               size: 56,
               background: AppColors.neutralFill,

@@ -5,23 +5,24 @@ import 'app_dimensions.dart';
 import 'app_typography.dart';
 
 abstract final class AppTheme {
-  static ThemeData get light {
-    const colorScheme = ColorScheme.light(
+  /// In the colors AppColors holds at this moment, light or dark.
+  static ThemeData get current {
+    final colorScheme = ColorScheme.light(
       primary: AppColors.primary,
-      onPrimary: Colors.white,
+      onPrimary: AppColors.onPrimary,
       primaryContainer: AppColors.primaryFill,
       onPrimaryContainer: AppColors.primaryText,
       secondary: AppColors.sky,
-      onSecondary: Colors.white,
+      onSecondary: AppColors.onPrimary,
       surface: AppColors.surface,
       onSurface: AppColors.ink,
       error: AppColors.danger,
-      onError: Colors.white,
+      onError: AppColors.onDanger,
       outline: AppColors.borderStrong,
       outlineVariant: AppColors.border,
-    );
+    ).copyWith(brightness: AppColors.dark ? Brightness.dark : Brightness.light);
 
-    const textTheme = TextTheme(
+    final textTheme = TextTheme(
       displaySmall: AppTypography.display,
       headlineSmall: AppTypography.displaySm,
       titleLarge: AppTypography.h2,
@@ -49,7 +50,7 @@ abstract final class AppTheme {
       colorScheme: colorScheme,
       scaffoldBackgroundColor: AppColors.screenBackground,
       textTheme: textTheme,
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: AppColors.screenBackground,
         foregroundColor: AppColors.ink,
         surfaceTintColor: Colors.transparent,
@@ -70,7 +71,7 @@ abstract final class AppTheme {
         leadingWidth: 44,
         titleSpacing: 8,
       ),
-      cardTheme: const CardThemeData(
+      cardTheme: CardThemeData(
         color: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -90,7 +91,7 @@ abstract final class AppTheme {
           horizontal: 16,
           vertical: 13,
         ),
-        hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 15),
+        hintStyle: TextStyle(color: AppColors.textMuted, fontSize: 15),
         labelStyle: AppTypography.label,
         prefixIconColor: AppColors.textMuted,
         suffixIconColor: AppColors.textMuted,
@@ -102,19 +103,19 @@ abstract final class AppTheme {
           minWidth: 46,
           minHeight: 46,
         ),
-        border: const OutlineInputBorder(
+        border: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.borderStrong),
         ),
-        enabledBorder: const OutlineInputBorder(
+        enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.borderStrong),
         ),
-        focusedBorder: const OutlineInputBorder(
+        focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.primary),
         ),
-        disabledBorder: const OutlineInputBorder(
+        disabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
           borderSide: BorderSide(color: AppColors.border),
         ),
@@ -140,7 +141,7 @@ abstract final class AppTheme {
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             return states.contains(WidgetState.disabled)
                 ? AppColors.textDisabled
-                : Colors.white;
+                : AppColors.onPrimary;
           }),
         ),
       ),
@@ -158,8 +159,8 @@ abstract final class AppTheme {
                 ? AppColors.pressedFill
                 : AppColors.surface;
           }),
-          foregroundColor: const WidgetStatePropertyAll(AppColors.textRow),
-          side: const WidgetStatePropertyAll(
+          foregroundColor: WidgetStatePropertyAll(AppColors.textRow),
+          side: WidgetStatePropertyAll(
             BorderSide(color: AppColors.borderStrong),
           ),
         ),
@@ -179,7 +180,7 @@ abstract final class AppTheme {
           animationDuration: AppMotion.button,
         ),
       ),
-      chipTheme: const ChipThemeData(
+      chipTheme: ChipThemeData(
         backgroundColor: AppColors.surface,
         selectedColor: AppColors.primaryFill,
         disabledColor: AppColors.neutralFill,
@@ -197,7 +198,7 @@ abstract final class AppTheme {
         ),
         checkmarkColor: AppColors.primaryText,
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
@@ -216,12 +217,12 @@ abstract final class AppTheme {
       // screen. Buttons that do want a filled circle (map controls, the
       // profile edit pencil) already build their own via ArangIconButton
       // and are unaffected.
-      iconButtonTheme: const IconButtonThemeData(
+      iconButtonTheme: IconButtonThemeData(
         style: ButtonStyle(
           foregroundColor: WidgetStatePropertyAll(AppColors.ink),
         ),
       ),
-      listTileTheme: const ListTileThemeData(
+      listTileTheme: ListTileThemeData(
         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         textColor: AppColors.textRow,
         iconColor: AppColors.textMuted,
@@ -232,12 +233,12 @@ abstract final class AppTheme {
         ),
         subtitleTextStyle: AppTypography.caption,
       ),
-      dividerTheme: const DividerThemeData(
+      dividerTheme: DividerThemeData(
         color: AppColors.dividerLight,
         thickness: 1,
         space: 1,
       ),
-      dialogTheme: const DialogThemeData(
+      dialogTheme: DialogThemeData(
         backgroundColor: AppColors.surface,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: AppTypography.displaySm,

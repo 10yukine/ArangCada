@@ -246,7 +246,7 @@ class _SearchingForDriverScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (noDrivers)
-                  const Icon(
+                  Icon(
                     Icons.no_transfer_outlined,
                     size: 38,
                     color: AppColors.primary,
@@ -273,7 +273,7 @@ class _SearchingForDriverScreenState
                 ),
                 if (!noDrivers) ...[
                   const SizedBox(height: AppSpacing.md),
-                  const Text(
+                  Text(
                     'We will connect you as soon as a nearby driver accepts.',
                     style: AppTypography.caption,
                   ),

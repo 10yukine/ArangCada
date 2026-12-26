@@ -453,7 +453,7 @@ class _TripStatusPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(
+          SizedBox(
             width: 8,
             height: 8,
             child: DecoratedBox(
@@ -608,7 +608,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
           else ...[
             const LinearProgressIndicator(minHeight: 3),
             const SizedBox(height: AppSpacing.xs),
-            const Text(
+            Text(
               'On the way to your destination.',
               style: AppTypography.caption,
             ),
@@ -689,7 +689,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
             ],
           ),
         if (!awaitingConfirmation && stopRequested)
-          const Text(
+          Text(
             'You asked to get off early. Your driver will end the trip where '
             'it is safe to stop.',
             style: AppTypography.caption,
@@ -700,7 +700,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
         // vehicle, and they are still at it while they pay.
         SosHoldButton(onCompleted: onSos),
         const SizedBox(height: AppSpacing.xs),
-        const Center(
+        Center(
           child: Text(
             '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
             textAlign: TextAlign.center,
@@ -721,13 +721,13 @@ class _ArrivedBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.greenFill,
         borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.where_to_vote_outlined,
             size: 18,
             color: AppColors.greenDark,

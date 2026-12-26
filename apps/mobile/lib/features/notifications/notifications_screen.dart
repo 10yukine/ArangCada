@@ -150,7 +150,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                       ),
                                     ),
                                     if (!item.read)
-                                      const DecoratedBox(
+                                      DecoratedBox(
                                         decoration: BoxDecoration(
                                           color: AppColors.danger,
                                           shape: BoxShape.circle,

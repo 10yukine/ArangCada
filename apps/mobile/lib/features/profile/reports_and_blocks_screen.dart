@@ -107,10 +107,13 @@ class _ReportsAndBlocksScreenState
       appBar: AppBar(title: const Text('Reports and blocks')),
       body: SafeArea(
         child: repository == null
-            ? const EmptyStateCard(
-                icon: Icons.shield_outlined,
-                title: 'Sign in to see this',
-                message: 'Demo accounts have no reports or blocks.',
+            ? const Align(
+                alignment: Alignment.topCenter,
+                child: EmptyStateCard(
+                  icon: Icons.shield_outlined,
+                  title: 'Sign in to see this',
+                  message: 'Demo accounts have no reports or blocks.',
+                ),
               )
             : FutureBuilder(
                 future: _loading ??= _load(repository),
@@ -119,12 +122,15 @@ class _ReportsAndBlocksScreenState
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return EmptyStateCard(
-                      icon: Icons.cloud_off,
-                      title: 'Could not load this',
-                      message: 'Check your connection and try again.',
-                      actionLabel: 'Retry',
-                      onAction: _reload,
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: EmptyStateCard(
+                        icon: Icons.cloud_off,
+                        title: 'Could not load this',
+                        message: 'Check your connection and try again.',
+                        actionLabel: 'Retry',
+                        onAction: _reload,
+                      ),
                     );
                   }
                   final (reports, blocked) = snapshot.data!;

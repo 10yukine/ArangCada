@@ -60,7 +60,7 @@ Future<void> _pumpLive(WidgetTester tester, _Rides rides) async {
         demoStateProvider.overrideWithValue(state),
         liveRideRepositoryProvider.overrideWithValue(rides),
       ],
-      child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      child: MaterialApp.router(theme: AppTheme.current, routerConfig: router),
     ),
   );
   await tester.tap(find.text('Skip'));
@@ -121,7 +121,7 @@ void main() {
       ProviderScope(
         overrides: [demoStateProvider.overrideWithValue(state)],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const DriverRatingScreen(),
         ),
       ),

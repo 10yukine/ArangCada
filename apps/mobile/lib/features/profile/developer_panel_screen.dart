@@ -21,7 +21,6 @@ class DeveloperPanelScreen extends ConsumerStatefulWidget {
 }
 
 class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
-
   @override
   void dispose() {
     super.dispose();
@@ -124,7 +123,7 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AppColors.amberFill,
                     borderRadius: BorderRadius.all(
                       Radius.circular(AppRadii.lg),
@@ -225,13 +224,10 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           foregroundColor: AppColors.dangerDark,
-                          side: const BorderSide(
-                            color: AppColors.dangerBorder,
-                          ),
+                          side: BorderSide(color: AppColors.dangerBorder),
                         ),
                         onPressed:
-                            state.driverTrip.status ==
-                                DriverTripStatus.offline
+                            state.driverTrip.status == DriverTripStatus.offline
                             ? null
                             : _forceResetDriverSession,
                         icon: const Icon(Icons.restart_alt),
@@ -244,7 +240,7 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.dangerDark,
-                    side: const BorderSide(color: AppColors.dangerBorder),
+                    side: BorderSide(color: AppColors.dangerBorder),
                   ),
                   onPressed: _reset,
                   icon: const Icon(Icons.restart_alt),

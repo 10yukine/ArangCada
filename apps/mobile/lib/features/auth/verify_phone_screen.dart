@@ -381,10 +381,7 @@ class _VerifyPhoneScreenState extends ConsumerState<VerifyPhoneScreen>
                           ),
                         ),
                         const SizedBox(height: AppSpacing.xxs),
-                        const Text(
-                          'Enter your code',
-                          style: AppTypography.display,
-                        ),
+                        Text('Enter your code', style: AppTypography.display),
                         const SizedBox(height: AppSpacing.xs),
                         if (isReconfirming) ...[
                           Text(

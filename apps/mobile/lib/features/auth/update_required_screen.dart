@@ -48,7 +48,7 @@ class UpdateRequiredScreen extends StatelessWidget {
                         color: AppColors.primaryFill,
                         borderRadius: BorderRadius.circular(AppRadii.card),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.system_update_outlined,
                         size: 28,
                         color: AppColors.primaryText,
@@ -56,10 +56,7 @@ class UpdateRequiredScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  const Text(
-                    'Update ArangCada',
-                    style: AppTypography.displaySm,
-                  ),
+                  Text('Update ArangCada', style: AppTypography.displaySm),
                   const SizedBox(height: AppSpacing.xs),
                   const Text(
                     'This version can no longer be used. Install the latest '

@@ -125,11 +125,14 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                 child: Text('These records are available to drivers.'),
               )
             : repository == null
-            ? const EmptyStateCard(
-                icon: Icons.description_outlined,
-                title: 'Records unavailable',
-                message:
-                    'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
+            ? const Align(
+                alignment: Alignment.topCenter,
+                child: EmptyStateCard(
+                  icon: Icons.description_outlined,
+                  title: 'Records unavailable',
+                  message:
+                      'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
+                ),
               )
             : FutureBuilder<DriverRecords?>(
                 future: _records ??= repository.load(),
@@ -138,23 +141,29 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return EmptyStateCard(
-                      icon: Icons.cloud_off,
-                      title: 'Could not load your records',
-                      message: 'Check your connection and try again.',
-                      actionLabel: 'Retry',
-                      onAction: _reload,
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: EmptyStateCard(
+                        icon: Icons.cloud_off,
+                        title: 'Could not load your records',
+                        message: 'Check your connection and try again.',
+                        actionLabel: 'Retry',
+                        onAction: _reload,
+                      ),
                     );
                   }
                   final records = snapshot.data;
                   if (records == null) {
-                    return EmptyStateCard(
-                      icon: Icons.description_outlined,
-                      title: 'No driver records yet',
-                      message:
-                          'Contact your LGU/TODA office to check your registration.',
-                      actionLabel: 'Refresh',
-                      onAction: _reload,
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: EmptyStateCard(
+                        icon: Icons.description_outlined,
+                        title: 'No driver records yet',
+                        message:
+                            'Contact your LGU/TODA office to check your registration.',
+                        actionLabel: 'Refresh',
+                        onAction: _reload,
+                      ),
                     );
                   }
                   return ListView(
@@ -342,13 +351,16 @@ class _DocumentViewerState extends State<_DocumentViewer> {
     super.dispose();
   }
 
-  Widget _error() => EmptyStateCard(
-    icon: Icons.broken_image_outlined,
-    title: 'Could not open this document',
-    message:
-        'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
-    actionLabel: 'Retry',
-    onAction: _retry,
+  Widget _error() => Align(
+    alignment: Alignment.topCenter,
+    child: EmptyStateCard(
+      icon: Icons.broken_image_outlined,
+      title: 'Could not open this document',
+      message:
+          'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
+      actionLabel: 'Retry',
+      onAction: _retry,
+    ),
   );
 
   @override
@@ -371,11 +383,14 @@ class _DocumentViewerState extends State<_DocumentViewer> {
             }
             if (snapshot.hasError || !snapshot.hasData) return _error();
             if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
-              return const EmptyStateCard(
-                icon: Icons.picture_as_pdf_outlined,
-                title: 'Saved as a PDF',
-                message:
-                    'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+              return const Align(
+                alignment: Alignment.topCenter,
+                child: EmptyStateCard(
+                  icon: Icons.picture_as_pdf_outlined,
+                  title: 'Saved as a PDF',
+                  message:
+                      'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+                ),
               );
             }
             _image ??= MemoryImage(snapshot.data!);

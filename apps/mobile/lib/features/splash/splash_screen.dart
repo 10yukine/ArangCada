@@ -26,12 +26,12 @@ class SplashScreen extends ConsumerWidget {
                 alignment: Alignment.center,
                 children: [
                   DecoratedBox(
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: [
                           AppColors.primaryFill,
-                          Color(0x00E4F0FE),
+                          AppColors.primaryFill.withValues(alpha: 0),
                         ],
                       ),
                     ),
@@ -69,7 +69,7 @@ class SplashScreen extends ConsumerWidget {
                         child: const Text('Try again'),
                       ),
                     ] else
-                      const SizedBox(
+                      SizedBox(
                         width: 160,
                         child: LinearProgressIndicator(
                           minHeight: 3,

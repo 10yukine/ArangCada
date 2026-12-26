@@ -35,11 +35,7 @@ class RatedAvatar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (average != null)
-                const Icon(
-                  Icons.star_rounded,
-                  size: 14,
-                  color: AppColors.primary,
-                ),
+                Icon(Icons.star_rounded, size: 14, color: AppColors.primary),
               Text(text, style: AppTypography.caption),
             ],
           ),

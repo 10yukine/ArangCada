@@ -122,7 +122,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.xl),
               children: [
-                const Text('How old are you?', style: AppTypography.display),
+                Text('How old are you?', style: AppTypography.display),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   'We need your date of birth before you create an account.',
@@ -131,7 +131,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                const Text('Date of birth', style: AppTypography.label),
+                Text('Date of birth', style: AppTypography.label),
                 const SizedBox(height: AppSpacing.xs),
                 OutlinedButton.icon(
                   key: const ValueKey('birth-date-button'),
@@ -155,7 +155,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
                 ),
                 if (eligibility == AgeEligibility.tooYoung) ...[
                   const SizedBox(height: AppSpacing.lg),
-                  const _Notice(
+                  _Notice(
                     color: AppColors.dangerFill,
                     textColor: AppColors.dangerDeep,
                     text:
@@ -165,7 +165,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
                 ],
                 if (eligibility == AgeEligibility.needsGuardianConsent) ...[
                   const SizedBox(height: AppSpacing.lg),
-                  const _Notice(
+                  _Notice(
                     color: AppColors.amberFill,
                     textColor: AppColors.amberText,
                     text:
@@ -192,7 +192,7 @@ class _AgeCheckScreenState extends ConsumerState<AgeCheckScreen> {
                           }),
                         ),
                         const SizedBox(width: AppSpacing.xxs),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'My parent or guardian has agreed and will '
                             'supervise my use of ArangCada.',

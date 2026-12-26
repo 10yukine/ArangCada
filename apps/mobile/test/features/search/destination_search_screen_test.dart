@@ -61,7 +61,7 @@ void main() {
       ProviderScope(
         overrides: [demoStateProvider.overrideWithValue(state)],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
               context,

@@ -29,7 +29,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [demoStateProvider.overrideWithValue(state)],
-        child: MaterialApp(theme: AppTheme.light, home: const TripsScreen()),
+        child: MaterialApp(theme: AppTheme.current, home: const TripsScreen()),
       ),
     );
   }
@@ -96,7 +96,10 @@ void main() {
           demoStateProvider.overrideWithValue(state),
           liveRideRepositoryProvider.overrideWithValue(null),
         ],
-        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+        child: MaterialApp.router(
+          theme: AppTheme.current,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -136,7 +139,10 @@ void main() {
           demoStateProvider.overrideWithValue(state),
           liveRideRepositoryProvider.overrideWithValue(rides),
         ],
-        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+        child: MaterialApp.router(
+          theme: AppTheme.current,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -174,7 +180,10 @@ void main() {
           demoStateProvider.overrideWithValue(state),
           liveRideRepositoryProvider.overrideWithValue(null),
         ],
-        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+        child: MaterialApp.router(
+          theme: AppTheme.current,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -201,7 +210,10 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [demoStateProvider.overrideWithValue(state)],
-          child: MaterialApp(theme: AppTheme.light, home: const TripsScreen()),
+          child: MaterialApp(
+            theme: AppTheme.current,
+            home: const TripsScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();

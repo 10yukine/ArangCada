@@ -77,7 +77,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
                         color: AppColors.primaryFill,
                         borderRadius: BorderRadius.circular(AppRadii.card),
                       ),
-                      child: const Icon(
+                      child: Icon(
                         Icons.mark_email_unread_outlined,
                         size: 28,
                         color: AppColors.primaryText,

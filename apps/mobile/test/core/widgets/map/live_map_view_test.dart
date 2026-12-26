@@ -24,8 +24,8 @@ void main() {
 
     expect(
       mapMarkersEquivalent(
-        const [MapMarker(coordinate: point, color: AppColors.primary)],
-        const [MapMarker(coordinate: point, color: AppColors.green)],
+        [MapMarker(coordinate: point, color: AppColors.primary)],
+        [MapMarker(coordinate: point, color: AppColors.green)],
       ),
       isFalse,
     );
@@ -38,7 +38,7 @@ void main() {
     );
     expect(
       mapBoundariesEquivalent(
-        const [
+        [
           MapBoundary(
             points: [
               point,
@@ -47,7 +47,7 @@ void main() {
             ],
           ),
         ],
-        const [
+        [
           MapBoundary(
             points: [
               point,
@@ -82,7 +82,7 @@ void main() {
     await tester.pumpWidget(sheet(320));
     var viewport = mapRouteViewport(
       route: const [snappedStart, snappedEnd],
-      markers: const [
+      markers: [
         MapMarker(coordinate: current, color: AppColors.green),
         MapMarker(coordinate: pickup, color: AppColors.primary),
       ],
@@ -192,7 +192,10 @@ void main() {
 
     // On a Google basemap, Google's own logo is the basemap credit.
     await show(
-      const MapAttribution(basemap: false, routing: 'Routing: Google Routes API'),
+      const MapAttribution(
+        basemap: false,
+        routing: 'Routing: Google Routes API',
+      ),
     );
     expect(find.textContaining('MapTiler'), findsNothing);
     expect(find.text('Routing: Google Routes API'), findsOneWidget);
@@ -237,10 +240,9 @@ void main() {
       reason: 'the tap target must remain 48dp',
     );
     expect(
-      tester.getSize(find.descendant(
-        of: resetNorth,
-        matching: find.byType(SizedBox),
-      ).first),
+      tester.getSize(
+        find.descendant(of: resetNorth, matching: find.byType(SizedBox)).first,
+      ),
       const Size(42, 42),
       reason: 'the visible circle matches ArangIconButton',
     );

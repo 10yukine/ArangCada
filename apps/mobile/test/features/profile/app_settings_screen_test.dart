@@ -19,6 +19,10 @@ void main() {
   Completer<bool>? pendingOpen;
 
   setUp(() {
+    // Tall enough to hold the whole page; the list builds only what shows.
+    final view = binding.platformDispatcher.views.first;
+    view.physicalSize = const Size(800, 1400) * view.devicePixelRatio;
+    addTearDown(view.resetPhysicalSize);
     state = DemoState();
     calls = [];
     allowed = true;

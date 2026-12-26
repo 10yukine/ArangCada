@@ -83,7 +83,7 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const CommuterHomeScreen(),
         ),
       ),

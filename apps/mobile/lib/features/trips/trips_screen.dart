@@ -404,7 +404,7 @@ class _TripSummary extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: AppSpacing.xxs),
-              const Icon(
+              Icon(
                 Icons.chevron_right,
                 size: 20,
                 color: AppColors.textSecondary,
@@ -544,11 +544,7 @@ void _showDriverTripSummarySheet(
           children: [
             Row(
               children: [
-                const Icon(
-                  Icons.check_circle,
-                  color: AppColors.green,
-                  size: 28,
-                ),
+                Icon(Icons.check_circle, color: AppColors.green, size: 28),
                 const SizedBox(width: AppSpacing.xs),
                 Text(
                   'Trip summary',

@@ -485,7 +485,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                         child: ArangAvatar(
                           name: state.currentUser?.displayName ?? 'Driver',
                           background: AppColors.primary,
-                          foreground: Colors.white,
+                          foreground: AppColors.onPrimary,
                           imageUrl: state.currentUser?.avatarUrl,
                         ),
                       ),
@@ -499,7 +499,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                             'Hello, ${(state.currentUser?.displayName ?? 'Driver').split(' ').first}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
@@ -509,7 +509,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                             state.driverTodaName == null
                                 ? 'Driver account'
                                 : 'Driver · ${state.driverTodaName}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               color: AppColors.textSecondary,
                             ),
@@ -598,12 +598,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                 // Same row treatment as the commuter dashboard's shortcuts.
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const ArangRowIcon(
+                  leading: ArangRowIcon(
                     Icons.payments_outlined,
                     background: AppColors.primaryFill,
                     foreground: AppColors.primary,
                   ),
-                  title: const Text(
+                  title: Text(
                     'Earnings & settlements',
                     style: TextStyle(
                       fontSize: 15,
@@ -611,14 +611,14 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                       color: AppColors.ink,
                     ),
                   ),
-                  subtitle: const Text(
+                  subtitle: Text(
                     'Review your trip earnings',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.textSecondary,
                     ),
                   ),
-                  trailing: const Icon(
+                  trailing: Icon(
                     Icons.chevron_right,
                     size: 20,
                     color: AppColors.textSecondary,
@@ -708,7 +708,7 @@ class _TripCompletedCard extends StatelessWidget {
     return SectionCard(
       child: Column(
         children: [
-          const Icon(Icons.check_circle, color: AppColors.green, size: 42),
+          Icon(Icons.check_circle, color: AppColors.green, size: 42),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Trip completed',
@@ -799,7 +799,7 @@ class _IncomingRequestCard extends ConsumerWidget {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text('New ride request', style: AppTypography.h2),
               ),
               Text(
@@ -893,7 +893,7 @@ class _IncomingRequestCard extends ConsumerWidget {
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.dangerDark,
-                    side: const BorderSide(color: AppColors.dangerBorder),
+                    side: BorderSide(color: AppColors.dangerBorder),
                   ),
                   onPressed: onDecline,
                   child: const Text('Decline'),
@@ -940,7 +940,7 @@ class _DriverCancelDialogState extends State<_DriverCancelDialog> {
             'ride, decline it instead of accepting.',
           ),
           const SizedBox(height: AppSpacing.sm),
-          const Text('Why are you cancelling?', style: AppTypography.label),
+          Text('Why are you cancelling?', style: AppTypography.label),
           const SizedBox(height: AppSpacing.xxs),
           for (final MapEntry(key: key, value: label)
               in SupabaseRideRepository.driverCancelReasons.entries)
@@ -1402,7 +1402,7 @@ class _DriverMapSheetState extends State<_DriverMapSheet>
             constraints: BoxConstraints(
               maxHeight: MediaQuery.sizeOf(context).height * 0.52,
             ),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.surface,
               borderRadius: BorderRadius.vertical(
                 top: Radius.circular(AppRadii.sheet),
@@ -1469,7 +1469,7 @@ class _VisibleMapAttribution extends StatelessWidget {
             ? 'Routing: Google Routes API'
             : '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 9, color: AppColors.textMuted),
+        style: TextStyle(fontSize: 9, color: AppColors.textMuted),
       ),
     );
   }

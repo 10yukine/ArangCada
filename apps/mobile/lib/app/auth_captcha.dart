@@ -198,7 +198,7 @@ class CaptchaSlotLayout extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'I-tap ang kahon para magpatuloy.',
                       style: AppTypography.bodySm,
                     ),

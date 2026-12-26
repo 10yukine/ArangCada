@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/appearance.dart';
 import '../../app/text_size.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
@@ -67,7 +68,7 @@ class _SavedPlacesScreenState extends ConsumerState<SavedPlacesScreen> {
         const Text('Saved on this device for your account.'),
         const SizedBox(height: AppSpacing.sm),
         if (_error != null)
-          Text(_error!, style: const TextStyle(color: AppColors.danger)),
+          Text(_error!, style: TextStyle(color: AppColors.danger)),
         if (_busy) const LinearProgressIndicator(),
         if (places.isEmpty)
           EmptyStateCard(
@@ -122,6 +123,20 @@ class AppSettingsScreen extends ConsumerWidget {
     return _DetailScaffold(
       title: 'Settings',
       children: [
+        Text('Theme', style: AppTypography.h2),
+        const SizedBox(height: AppSpacing.xs),
+        SegmentedButton<Appearance>(
+          showSelectedIcon: false,
+          expandedInsets: EdgeInsets.zero,
+          segments: [
+            for (final appearance in Appearance.values)
+              ButtonSegment(value: appearance, label: Text(appearance.label)),
+          ],
+          selected: {ref.watch(appearanceProvider)},
+          onSelectionChanged: (chosen) =>
+              ref.read(appearanceProvider.notifier).choose(chosen.single),
+        ),
+        const SizedBox(height: AppSpacing.xl),
         Text('Text size', style: AppTypography.h2),
         const SizedBox(height: AppSpacing.xs),
         SectionCard(
@@ -259,11 +274,11 @@ class AppSettingsScreen extends ConsumerWidget {
           const SizedBox(height: AppSpacing.xs),
           Container(
             padding: const EdgeInsets.all(AppSpacing.sm),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.amberFill,
               borderRadius: BorderRadius.all(Radius.circular(AppRadii.card)),
             ),
-            child: const Text(
+            child: Text(
               'Visible because this is a seeded demo account. Session-only '
               'controls for a live walkthrough or defence -- never shown on a '
               'real account.',
@@ -274,10 +289,7 @@ class AppSettingsScreen extends ConsumerWidget {
           SectionCard(
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(
-                Icons.build_outlined,
-                color: AppColors.primary,
-              ),
+              leading: Icon(Icons.build_outlined, color: AppColors.primary),
               title: const Text('Demo Tools'),
               subtitle: const Text(
                 'Force driver match, incoming requests and other outcomes '

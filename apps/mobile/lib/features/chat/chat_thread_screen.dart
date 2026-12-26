@@ -164,7 +164,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                   name: counterparty,
                   size: 34,
                   background: AppColors.primary,
-                  foreground: Colors.white,
+                  foreground: AppColors.onPrimary,
                   imageUrl: thread.counterpartAvatarUrl,
                 ),
                 const SizedBox(width: AppSpacing.xs),
@@ -180,7 +180,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                               counterparty,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.ink,
@@ -189,7 +189,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                           ),
                           if (!viewerIsDriver && thread.driverVerified) ...[
                             const SizedBox(width: 4),
-                            const Icon(
+                            Icon(
                               Icons.verified,
                               size: 14,
                               color: AppColors.green,
@@ -235,7 +235,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                     value: 'report',
                     child: Text(
                       viewerIsDriver ? 'Report commuter' : 'Report driver',
-                      style: const TextStyle(color: AppColors.danger),
+                      style: TextStyle(color: AppColors.danger),
                     ),
                   ),
                 ],
@@ -279,7 +279,7 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
                               thread.messages[i].id,
                             ),
                             color: thread.messages[i].author == ownAuthor
-                                ? Colors.white
+                                ? AppColors.onPrimary
                                 : AppColors.ink,
                           )
                         : null,
@@ -531,7 +531,7 @@ class _Bubble extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     height: 1.35,
-                    color: mine ? Colors.white : AppColors.ink,
+                    color: mine ? AppColors.onPrimary : AppColors.ink,
                   ),
                 ),
           ),
@@ -557,7 +557,7 @@ class _Bubble extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.error_outline,
                           size: 12,
                           color: AppColors.danger,
@@ -596,11 +596,11 @@ class _ClosedConversationNotice extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AppColors.neutralFill,
           border: Border(top: BorderSide(color: AppColors.border)),
         ),
-        child: const Text(
+        child: Text(
           'This ride is complete. The conversation is read-only.',
           textAlign: TextAlign.center,
           style: AppTypography.caption,
@@ -714,7 +714,9 @@ class _ComposerState extends State<_Composer> {
                           child: Icon(
                             Icons.send_rounded,
                             size: 20,
-                            color: hasText ? Colors.white : AppColors.textMuted,
+                            color: hasText
+                                ? AppColors.onPrimary
+                                : AppColors.textMuted,
                           ),
                         ),
                       ),

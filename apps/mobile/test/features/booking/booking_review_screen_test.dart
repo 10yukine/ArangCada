@@ -60,7 +60,7 @@ void main() {
             liveRideRepositoryProvider.overrideWithValue(rides),
           ],
           child: MaterialApp(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(
                 context,
@@ -124,7 +124,7 @@ void main() {
             liveRideRepositoryProvider.overrideWithValue(_PendingRide()),
           ],
           child: MaterialApp(
-            theme: AppTheme.light,
+            theme: AppTheme.current,
             home: const BookingReviewScreen(),
           ),
         ),
@@ -182,7 +182,7 @@ void main() {
           liveRideRepositoryProvider.overrideWithValue(rides),
         ],
         child: MaterialApp(
-          theme: AppTheme.light,
+          theme: AppTheme.current,
           home: const BookingReviewScreen(),
         ),
       ),

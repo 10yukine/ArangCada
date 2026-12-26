@@ -254,10 +254,7 @@ class _TapHint extends StatelessWidget {
         borderRadius: const BorderRadius.all(Radius.circular(AppRadii.pill)),
         border: Border.all(color: AppColors.border),
       ),
-      child: const Text(
-        'Tap the map to drop a pin',
-        style: AppTypography.caption,
-      ),
+      child: Text('Tap the map to drop a pin', style: AppTypography.caption),
     );
   }
 }

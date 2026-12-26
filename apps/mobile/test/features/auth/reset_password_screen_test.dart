@@ -25,7 +25,7 @@ class _App extends ConsumerWidget {
   const _App();
   @override
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
-    theme: AppTheme.light,
+    theme: AppTheme.current,
     routerConfig: ref.watch(appRouterProvider),
   );
 }
