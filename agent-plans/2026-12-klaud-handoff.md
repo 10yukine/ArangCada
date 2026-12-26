@@ -9,9 +9,9 @@ For ArangCada, fetched and read both plan documents from their respective branch
 | Repository (10yukine/) | Branch | Base | Verified remote head |
 | --- | --- | --- | --- |
 | ArangCada | klaud/dead-code | eval-6 above | 6c499b2c266ac95887a8075d9bec1ef5cad3f5c8 |
-| ArangCada | klaud/admin-live-updates | eval-6 above | 8300152360b2e00b342a846b10eaedf114e2cebf |
+| ArangCada | klaud/admin-live-updates | eval-6 above | e3c19b6db16baa015fbef3662f9dc080424120dc |
 | ArangCada | klaud/chat-streams | eval-6 above | a09da5b182f1f7122791997a57534d6bb3e19c0f |
-| ArangCada | klaud/gps-loop | eval-6 above | 69052ff7de135bf08e864e90da8ce5561cc8639f |
+| ArangCada | klaud/gps-loop | eval-6 above | 00b2157337b267775bde86421e9c5cb598b90ba0 |
 | p2p-server-client-setup | klaud/audit-fixes | 2bb22c6f623e9c338cd17ebee63cdaac6f080cd1 | 623525c9048dbf4c32554b7f8f764a0a72b56c0e |
 | pan-tilt-pd-vision-tracker | klaud/audit-fixes | c258a3cbfe5b6b411e5eeb37c385eb27125e78b0 | 3d4ed098d93493597aa5d6c15f6152481c6e793c |
 | computer-vision-lab | klaud/audit-fixes | 614b7ee63e2540cc910c75262173971e3ccae300 | 5e3fd2c40a38c19ac4d346a591049637cc8a5a81 |
@@ -71,24 +71,60 @@ Only these paths under apps/admin_web changed:
 - test/sos_alert_test.dart
 - test/support/admin_fixture.dart
 
-Two commits: initial `03f84d4fda310215e2354946fc1d572c89e4d51a`, followed by the final verified head `8300152360b2e00b342a846b10eaedf114e2cebf`. Availability updates coalesce by driver for one second, patch Driver and Ride together and reject older state; unknown drivers, changed zones and stale delivery recover from a snapshot. Key-only deletions clear pins. Other updates retain short debounce with a one-second maximum. SOS INSERT still notifies immediately and requests direct refresh; lib/sos_alert.dart and its independent 30-second recovery sweep are unchanged. Visible 60-second snapshots, focus/resubscribe and timestamp-based ride age replace heartbeat-driven reloads. Reported chats poll only the visible ID/timestamp window every 30 seconds and on focus; transcripts fetched when that window changes, not in background full snapshots.
+Four commits: initial `03f84d4fda310215e2354946fc1d572c89e4d51a`; delayed-heartbeat follow-up `8300152360b2e00b342a846b10eaedf114e2cebf`; safety-recovery/freshness follow-up `7abb78aec891c02d39a0f501be0f04b5d4507589`; final verified head `e3c19b6db16baa015fbef3662f9dc080424120dc`. Availability updates coalesce by driver for one second, patch Driver and Ride together and reject older state; unknown drivers, changed zones and stale delivery recover from a snapshot. Key-only deletions clear pins. Other updates retain short debounce with a one-second maximum. SOS INSERT still notifies immediately and requests direct refresh; lib/sos_alert.dart and its independent 30-second recovery sweep are unchanged. Visible 60-second snapshots, focus/resubscribe and timestamp-based ride age replace heartbeat-driven full reloads; the follow-ups below retain a separate safety-only heartbeat read. Reported chats poll only the visible ID/timestamp window every 30 seconds and on focus; transcripts fetched when that window changes, not in background full snapshots.
 
 From apps/admin_web:
-- `flutter test --no-pub --reporter expanded test/admin_live_updates_test.dart`: initial red run 2 passed, 6 failed. Final 11 passed, including stale rows, bounded debounce, SOS and resubscription.
-- `flutter test --no-pub --reporter expanded --plain-name "a heartbeat fresh at commit but delayed on arrival uses a snapshot" test/admin_live_updates_test.dart`: 1 expected failure before the follow-up fix, included in final green suite.
-- `flutter analyze`: no issues; `flutter test`: 166 passed, 2 pre-existing skips; admin guard command: 2 passed separately, 0 skipped.
+- `flutter test --no-pub --reporter expanded test/admin_live_updates_test.dart`: initial red run 2 passed, 6 failed. 11 passed at 8300152, including stale rows, bounded debounce, SOS and resubscription.
+- `flutter test --no-pub --reporter expanded --plain-name "a heartbeat fresh at commit but delayed on arrival uses a snapshot" test/admin_live_updates_test.dart`: 1 expected failure before the first follow-up fix, included in the green 8300152 suite.
+- At 8300152: `flutter analyze`: no issues; `flutter test`: 166 passed, 2 pre-existing skips; admin guard command: 2 passed separately, 0 skipped.
 
-**Measured local browser comparison** (exact baseline eval-6 and final review commit; real Flutter controller/repository, synthetic idle-driver events and local fake PostgREST endpoints, not hosted traffic). Real 10-minute windows:
+**Historical measured local browser comparison at 8300152** (exact baseline eval-6 vs 8300152, before the later SOS timing follow-ups; real Flutter controller/repository, synthetic idle-driver events and local fake PostgREST endpoints, not hosted traffic). Real 10-minute windows:
 
 | Synthetic idle drivers | 1 | 5 | 10 |
 | --- | ---: | ---: | ---: |
 | Heartbeats delivered per lane | 40 | 200 | 400 |
 | Baseline REST/RPC request starts | 620 | 3,020 | 6,020 |
-| Final REST/RPC request starts | 160 | 160 | 160 |
+| 8300152 REST/RPC request starts | 160 | 160 | 160 |
 
-Chrome DevTools starts matched individual local receipt/response counts (9,660 baseline and 480 final), all HTTP 200, no unaccounted requests within the drain window. Setup, static assets and maps excluded. In a local 30-second simulated outage, a missed synthetic SOS appeared after simulated resubscribe in 0.34s baseline / 0.30s final (100ms observation interval). In a separate Safety test of the initial review commit, a new visible report appeared in 29.67s; 35.01s hidden made zero chat requests; a newly pending report appeared 0.15s after refocus. Transcript requests contained only newly needed IDs, and the next unchanged poll fetched none. No external browser requests or uncaught exceptions. These timings are fixture observations, not production guarantees.
+Chrome DevTools starts matched individual local receipt/response counts (9,660 baseline and 480 at 8300152), all HTTP 200, no unaccounted requests within the drain window. Setup, static assets and maps excluded. In a local 30-second simulated outage, a missed synthetic SOS appeared after simulated resubscribe in 0.34s baseline / 0.30s at 8300152 (100ms observation interval). In a separate Safety test of the initial review commit, a new visible report appeared in 29.67s; 35.01s hidden made zero chat requests; a newly pending report appeared 0.15s after refocus. Transcript requests contained only newly needed IDs, and the next unchanged poll fetched none. No external browser requests or uncaught exceptions. These timings are fixture observations, not production guarantees.
 
 Scratch-only browser harness commands (from job1c-bench, not checked in): `python chat_visibility.py`; `.\build.ps1 before`; `.\build.ps1 final`; `python measure.py --seconds 600 --outage 30 --final`. The harness, fixtures and receipts remain local and can be requested for review. Real Supabase WebSocket reconnect, production delivery timing, live authentication/data and a physical dispatcher/device were not exercised.
+
+### Follow-ups: SOS recovery timing, map timestamp consistency, and independent read lanes
+
+The review found that direct INSERT, recovery after reconnect, and the independent periodic sweep were not by themselves enough to establish the stricter heartbeat-recovery timing requirement. The follow-ups retain the previous heartbeat-driven safety recovery cadence (180ms debounce, maximum one second), reading the scoped safety list alone instead of the full console data. Direct INSERT alert and the independent 30-second host sweep are unchanged. The full snapshot and SOS-map freshness now use a consistent selected availability timestamp/coordinate pair, with RPC timestamp fallback when there is no availability row. Shared read sequencing and session guards preserve newer results and warning state; report IDs dedupe notifications from direct INSERT and reads, and an unchanged list avoids unnecessary redraws.
+
+The intermediate commit 7abb78a changed only lib/admin_controller.dart, lib/models.dart, lib/supabase_admin_repository.dart and test/admin_live_updates_test.dart, test/archive_and_audit_test.dart, test/fast_sign_in_test.dart, test/page_reload_and_deep_link_test.dart, test/sos_alert_test.dart. The final e3c19b6 only changes lib/admin_controller.dart and test/admin_live_updates_test.dart further. Paths are under apps/admin_web, all already listed above. **lib/sos_alert.dart remains unchanged.** The final revision preserves two independent single-flight safety read lanes (heartbeat and periodic sweep), each with at most one queued refresh, so neither lane waits on a deliberately delayed request in the other. Direct notifications remain immediate.
+
+Tests using isolated mocks and fake time, from apps/admin_web:
+- Exact eval-6 scratch baseline, `flutter test --no-pub --reporter expanded test/local_sos_heartbeat_baseline_test.dart`: first 1 passed, extended baseline 2 passed. In both ordinary and held-periodic-response cases a synthetic report not delivered via the notification appeared at 4.180s (heartbeat at 4.000s); in the ordinary case it was absent at 4.179s. The scratch baseline test is not checked in.
+- RED before production changes at 8300152: `flutter test --no-pub --reporter expanded test/admin_live_updates_test.dart`: 12 passed, 5 failed. Further RED with the same command: 19 passed, 1 failed; a separate `flutter test --no-pub --reporter expanded --plain-name "a full reload and delayed INSERT announce just once" test/admin_live_updates_test.dart`: 1 failed before repair. Coverage includes bounded heartbeat recovery, stale snapshot/results, request coalescing, consistent coordinates/timestamps and alert deduplication.
+- Intermediate 7abb78a green: `flutter test --no-pub --reporter expanded test/admin_live_updates_test.dart test/sos_alert_test.dart`: 30 passed. `flutter analyze` no issues; `flutter test` 176 passed, 2 pre-existing skips; admin guard command above 2 passed, no skips.
+- RED at 7abb78a: `flutter test --no-pub --reporter expanded --plain-name "a stalled periodic sweep cannot delay heartbeat SOS recovery" test/admin_live_updates_test.dart`: 1 expected failure.
+- Final e3c19b6 green: `flutter test --no-pub --reporter expanded test/admin_live_updates_test.dart test/sos_alert_test.dart`: 32 passed (23 live-update and 9 SOS-host tests), including both lane directions, same-lane coalescing, stale result ordering, session replacement, deduplicated notifications/redraws and snapshot freshness consistency.
+- Exact final head: `flutter analyze`: no issues, exit 0; `flutter test`: 178 passed, 2 pre-existing skips, exit 0; admin guard command above: 2 passed separately, no skips, exit 0. `git diff --cached --check`: passed.
+
+These deterministic tests preserve the original observed synthetic timing in the covered conditions, not a guarantee about a production network or actual emergency dispatch.
+
+### Measured final-head browser comparison (e3c19b6)
+
+Another real 600-second window comparing exact eval-6 with final e3c19b6, using the same local synthetic driver/heartbeat fixtures and the unchanged independent 30-second SOS sweep. The measurements below supersede the historical review-head traffic counts at 8300152; the latter remain above for transparency.
+
+| Synthetic idle drivers | 1 | 5 | 10 | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Heartbeats delivered (one every 15s per driver) | 40 | 200 | 400 | 640 |
+| Eval-6 attempted REST/RPC data requests | 620 | 3,020 | 6,020 | 9,660 |
+| e3c19b6 attempted REST/RPC data requests | 200 | 360 | 560 | 1,120 |
+| Eval-6 SOS-only requests (included above) | 60 | 220 | 420 | 700 |
+| e3c19b6 SOS-only requests (included above) | 70 | 230 | 430 | 730 |
+
+The heartbeat-driven safety read is retained. The ten additional SOS-only reads per lane in the final build correspond to the visible-minute recovery.
+
+Receipt check: all 1,120 final requests matched local server receipts with HTTP 200, zero failed/pending requests and no uncaught exceptions. In this baseline run 9,659 of 9,660 attempted requests matched HTTP 200 receipts; one request failed in the browser with net::ERR_NO_BUFFER_SPACE, and one generic "Uncaught" event was recorded. Neither run had pending requests after the five-second drain or contacted an external browser host. The previous eval-6 run measured the same 620/3,020/6,020 request starts with 9,660/9,660 HTTP 200 receipts. Counts are request starts, not billable production usage.
+
+Actual Chrome offline mode lasted 30.02s. A synthetic report was inserted in the local fixture during that interval, without sending its real-time INSERT event. A real request was rejected while offline; after network restore and a synthetic subscribed callback, all three fixture console states recovered on each build. Observed elapsed times were 0.251s baseline and 0.299s final, using a 100ms observation interval. The difference is below that resolution and does not establish faster or equivalent production delivery. The deterministic heartbeat-recovery baseline test above remains the separate timing acceptance check for its covered cases.
+
+Scratch-only reproduction (from job1c-bench): exact e3c19b6 Git archive into sos-lanes-src, then `.\build_sos_lanes.ps1` (34.2s build, exit 0); return to the scratch root, then `python .\measure_sos_lanes.py --seconds 600 --outage 30 --final` (exit 0). Matching browser/request receipts and raw before/after reports retained locally, not committed. All local fixture processes closed. No actual WebSocket outage, hosted RLS, production dispatchers, live request volumes or real emergency-delivery latency were tested.
 
 ## 1d. Chat streams (plan 6)
 
@@ -105,6 +141,8 @@ From apps/mobile:
 
 ## 1e. Shared GPS publishing (plan 7)
 
+Two commits: initial `69052ff7de135bf08e864e90da8ce5561cc8639f`, then final verified `00b2157337b267775bde86421e9c5cb598b90ba0`.
+
 Only paths changed:
 - apps/mobile/lib/features/driver/driver_screens.dart
 - apps/mobile/lib/data/remote/supabase_ride_repository.dart (location publishing only; trips stream unchanged)
@@ -117,8 +155,19 @@ From apps/mobile:
 - `flutter test --reporter expanded test/data/remote/driver_availability_lifecycle_test.dart`: first red 6 passed, 2 failed.
 - `flutter test --no-pub --reporter expanded test/data/remote/driver_availability_lifecycle_test.dart --plain-name "changing drivers clears the shared sample during a pending read"`: expected 1 failure before session guard; included in final green.
 - `flutter test --no-pub --reporter expanded test/data/remote/driver_availability_lifecycle_test.dart test/features/driver/driver_home_offer_expiry_test.dart test/features/driver/driver_step_proximity_test.dart test/features/driver/driver_pickup_cancel_test.dart`: 23 passed, no skips.
-- `flutter analyze`: no issues; `flutter test`: 608 passed, 13 pre-existing skips; mobile guard command: 13 passed separately, 0 skipped.
+- Initial commit: `flutter analyze`: no issues; `flutter test`: 608 passed, 13 pre-existing skips; mobile guard command: 13 passed separately, 0 skipped.
 - No real phone, GPS permission UI/background throttling or Battery Historian run. No measured battery-savings claim. Test items 6 and 7 on real phones before a pilot build.
+
+### Follow-up: sampling during delayed writes
+
+Only the same GPS sections of apps/mobile/lib/data/remote/supabase_ride_repository.dart and apps/mobile/lib/features/driver/driver_screens.dart, plus apps/mobile/test/data/remote/driver_availability_lifecycle_test.dart, changed in the follow-up. The adaptive timer now waits for the shared GPS read rather than waiting for a routine HTTP write. Routine writes remain single-flight across sessions; a held write does not prevent later fixes or errors reaching the local dashboard, and does not queue more writes. The next scheduled/manual sample can write after release without replaying stale fixes. Explicit proximity actions still await current-session publication; dashboard retry reads a fresh fix even while routine writing is blocked. Teardown/session guards prevent outdated completion from restoring or updating another session's sample or timer. Intervals remain 15s idle, 5s approaching/at pickup, 4s in progress. Direct user availability changes remain their own RPC; a transmitted request cannot be recalled. No claim about remote execution order.
+
+From apps/mobile, exact final commit:
+- Tests-first `flutter test --no-pub --reporter expanded test/data/remote/driver_availability_lifecycle_test.dart --plain-name "a blocked heartbeat does not freeze the online dashboard GPS"`: 1 expected failure on the initial commit; the held synthetic write kept the earlier coordinate past the next sampling tick.
+- Five new regressions: local GPS and typed error/coarse/recovery updates during a held write, retry, teardown, pending-read deduplication, cross-session behavior, and 5s/4s active-trip sampling. Checked no duplicate routine writes/backlog; existing proximity-action ordering tests remain unchanged.
+- `flutter test --no-pub --reporter expanded test/data/remote/driver_availability_lifecycle_test.dart test/data/remote/trip_step_consent_rpc_test.dart test/features/driver/driver_home_offer_expiry_test.dart test/features/driver/driver_step_proximity_test.dart test/features/driver/driver_pickup_cancel_test.dart`: 33 passed, no failures/skips.
+- `flutter analyze`: no issues, exit 0; `flutter test`: 613 passed, 13 pre-existing config-gated skips, 0 failures, exit 0; mobile guard command above: all 13 passed separately, 0 skips/failures, exit 0. `git diff --check`: passed.
+- Real GPS provider/device, slow production network, OS lifecycle and Battery Historian remain untested. Retain real-phone and 30-minute Battery Historian validation before a pilot; no measured battery-savings claim.
 
 ## 2. P2P compatibility (items 1 and 2)
 
