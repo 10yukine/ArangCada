@@ -128,6 +128,7 @@ class Driver {
     this.documentIds = const {},
     this.documentPaths = const {},
     this.documentNotes = const {},
+    this.documentDates = const {},
     this.suspendedUntil,
     this.nextExpiry,
     this.averageRating,
@@ -224,6 +225,11 @@ class Driver {
       documentNotes: row['document_notes'] is Map
           ? Map<String, String>.from(row['document_notes'] as Map)
           : const <String, String>{},
+      documentDates: {
+        for (final MapEntry(:key, :value)
+            in (row['document_dates'] as Map? ?? const {}).entries)
+          key.toString(): ?DateTime.tryParse('$value'),
+      },
       suspendedUntil: DateTime.tryParse(
         row['suspended_until']?.toString() ?? '',
       )?.toLocal(),
@@ -259,6 +265,13 @@ class Driver {
 
   /// Who sent each document and when it expires, ready to show beside it.
   final Map<String, String> documentNotes;
+
+  /// The expiry date of each document that has one, by document type.
+  final Map<String, DateTime> documentDates;
+
+  /// Documents that are approved only together with their expiry date. The
+  /// server holds to the same two.
+  static const datedDocuments = {'drivers_license', 'or_cr'};
 
   /// When a suspension ends by itself. Null while suspended: until lifted.
   final DateTime? suspendedUntil;
@@ -342,6 +355,7 @@ class Driver {
     documentIds: documentIds,
     documentPaths: documentPaths,
     documentNotes: documentNotes,
+    documentDates: documentDates,
     suspendedUntil: suspendedUntil,
     nextExpiry: nextExpiry,
     averageRating: averageRating,

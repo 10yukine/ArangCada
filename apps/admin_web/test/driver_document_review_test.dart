@@ -12,6 +12,26 @@ import 'support/admin_fixture.dart';
 /// Approve/Reject, the inline photo) is what renders, not the disconnected
 /// local-demo placeholder text.
 class _DriverDocumentFixtureController extends AdminController {
+  static String licenseStatus = 'approved';
+  final calls = <String>[];
+
+  @override
+  Future<void> setDocumentExpiry({
+    required String documentId,
+    required String storagePath,
+    required DateTime expiresOn,
+  }) async => calls.add(
+    '$documentId $storagePath ${expiresOn.toIso8601String().substring(0, 10)}',
+  );
+
+  @override
+  Future<void> reviewDriverDocument({
+    required String documentId,
+    required String storagePath,
+    required bool approve,
+    String? rejectionReason,
+  }) async => calls.add('$documentId approve=$approve');
+
   @override
   AdminState build() => testAdminState().copyWith(
     connected: true,
@@ -27,7 +47,7 @@ class _DriverDocumentFixtureController extends AdminController {
         enrollmentCode: 'Body 42',
         updated: DateTime(2026, 9, 8),
         documentStatuses: {
-          'drivers_license': 'approved',
+          'drivers_license': licenseStatus,
           'mtop_franchise': 'pending',
           'toda_membership': 'rejected',
         },
@@ -153,4 +173,36 @@ void main() {
       expect(find.textContaining('mints a signed link'), findsOneWidget);
     },
   );
+
+  testWidgets('a license is approved together with its expiry date', (
+    tester,
+  ) async {
+    _DriverDocumentFixtureController.licenseStatus = 'pending';
+    addTearDown(
+      () => _DriverDocumentFixtureController.licenseStatus = 'approved',
+    );
+    await openDriverDialog(tester);
+    expect(find.text('No expiry date yet'), findsOneWidget);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AlertDialog)),
+    );
+    final calls =
+        (container.read(adminProvider.notifier)
+                as _DriverDocumentFixtureController)
+            .calls;
+    await tester.tap(find.text('Approve').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty, reason: 'no date, no approval');
+    await tester.tap(find.text('Approve').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '05/12/2030');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(calls, [
+      'doc-license driver-1/drivers_license-1.jpg 2030-05-12',
+      'doc-license approve=true',
+    ]);
+  });
 }

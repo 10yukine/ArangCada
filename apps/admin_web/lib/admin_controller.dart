@@ -582,6 +582,19 @@ class AdminController extends Notifier<AdminState> {
     await _reloadAfterWrite();
   }
 
+  Future<void> setDocumentExpiry({
+    required String documentId,
+    required String storagePath,
+    required DateTime expiresOn,
+  }) async {
+    await _live('Saving an expiry date').setDocumentExpiry(
+      documentId: documentId,
+      storagePath: storagePath,
+      expiresOn: expiresOn,
+    );
+    await _reloadAfterWrite();
+  }
+
   Future<void> reviewDriverDocument({
     required String documentId,
     required String storagePath,

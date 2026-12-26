@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -35,6 +37,7 @@ import '../repositories/fare_repository.dart';
 import '../repositories/safety_repository.dart';
 import '../repositories/saved_places_repository.dart';
 import '../repositories/driver_documents_repository.dart';
+import '../repositories/expiry_reader.dart';
 import '../../domain/models/demo_user.dart';
 import '../remote/supabase_driver_documents_repository.dart';
 
@@ -311,3 +314,9 @@ final averageRatingProvider = FutureProvider.autoDispose
         return null;
       }
     });
+
+/// Reads the expiry date off a document photo, on the phone. A test puts its
+/// own in place of the camera text reader.
+final expiryReaderProvider = Provider<Future<DateTime?> Function(Uint8List)>(
+  (_) => readExpiryDate,
+);

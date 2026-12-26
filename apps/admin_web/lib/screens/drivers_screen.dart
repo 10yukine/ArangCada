@@ -1298,6 +1298,10 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             contentType: file.kind.contentType,
           );
       _unsent = null;
+      // The new file is on the driver now, so the date goes to that one.
+      if (mounted && Driver.datedDocuments.contains(widget.documentType)) {
+        await _askForDate();
+      }
     } catch (error) {
       _unsent = file;
       _problem = uploadFailureMessage(error);
@@ -1306,9 +1310,65 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
     }
   }
 
+  /// The driver as the console has them now. After an upload the one this card
+  /// was opened with still names the previous file.
+  Driver get _current =>
+      ref
+          .read(adminProvider)
+          .drivers
+          .where((driver) => driver.id == widget.driver.id)
+          .firstOrNull ??
+      widget.driver;
+
+  /// True once a date is saved.
+  Future<bool> _askForDate() async {
+    final driver = _current;
+    final documentId = driver.documentIds[widget.documentType];
+    final path = driver.documentPaths[widget.documentType];
+    if (documentId == null || path == null) return false;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final known = driver.documentDates[widget.documentType];
+    final picked = await showDatePicker(
+      context: context,
+      helpText: 'Expiry date printed on the document',
+      fieldLabelText: 'Expiry date',
+      initialEntryMode: DatePickerEntryMode.input,
+      initialDate: known,
+      firstDate: DateTime(today.year - 9),
+      lastDate: DateTime(today.year + 10, today.month, today.day),
+    );
+    if (picked == null || !mounted) return false;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      await ref
+          .read(adminProvider.notifier)
+          .setDocumentExpiry(
+            documentId: documentId,
+            storagePath: path,
+            expiresOn: picked,
+          );
+      return true;
+    } catch (_) {
+      _problem = 'The expiry date was not saved. Try again.';
+      return false;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _review({required bool approve}) async {
     final documentId = widget.driver.documentIds[widget.documentType];
     if (documentId == null) return;
+    if (approve &&
+        Driver.datedDocuments.contains(widget.documentType) &&
+        _current.documentDates[widget.documentType] == null &&
+        !await _askForDate()) {
+      return;
+    }
+    if (!mounted) return;
     String? reason;
     if (!approve) {
       final controller = TextEditingController();
@@ -1368,6 +1428,9 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   Widget build(BuildContext context) {
     final status = _status;
     final path = widget.driver.documentPaths[widget.documentType];
+    final date = widget.driver.documentDates[widget.documentType];
+    final expired =
+        date != null && date.isBefore(DateUtils.dateOnly(DateTime.now()));
     final approved = status == 'approved';
     final rejected = status == 'rejected';
     final description = switch (status) {
@@ -1458,6 +1521,32 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             Padding(
               padding: const EdgeInsets.only(left: 30, top: 4),
               child: Text(note, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          if (path != null &&
+              (date != null ||
+                  Driver.datedDocuments.contains(widget.documentType)))
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 4),
+              child: Wrap(
+                spacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    date == null
+                        ? 'No expiry date yet'
+                        : '${expired ? 'Expired' : 'Expires'} ${longDate(date)}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: expired
+                          ? context.adminColor(AdminColors.danger)
+                          : null,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _askForDate,
+                    child: Text(date == null ? 'Add the date' : 'Change'),
+                  ),
+                ],
+              ),
             ),
           if (_problem case final problem?)
             Padding(

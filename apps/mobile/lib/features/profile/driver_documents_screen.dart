@@ -72,15 +72,33 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     if (bytes == null || !mounted) return;
     DateTime? expiresOn;
     if (DriverDocument.dated.contains(type)) {
-      final today = DateTime.now();
+      // Shows the card as busy while the photo is read.
+      setState(() => _sending = type);
+      final read = await ref.read(expiryReaderProvider)(bytes);
+      if (!mounted) return;
+      setState(() => _sending = null);
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final last = DateTime(today.year + 10, today.month, today.day);
+      final usable =
+          read != null && !read.isBefore(today) && !read.isAfter(last);
       expiresOn = await showDatePicker(
         context: context,
-        helpText: 'Expiry date printed on the document',
-        initialDate: today,
+        helpText: usable
+            ? 'Read from your photo. Check it against the document.'
+            : read != null && read.isBefore(today)
+            ? 'The date on this photo has passed. Is it the renewed one?'
+            : 'Expiry date printed on the document',
+        // No date of ours to press OK on by mistake.
+        initialDate: usable ? read : null,
         firstDate: today,
         lastDate: DateTime(today.year + 10, today.month, today.day),
       );
-      if (expiresOn == null || !mounted) return;
+      if (!mounted) return;
+      if (expiresOn == null) {
+        _say('Not sent. The expiry date goes with this document.');
+        return;
+      }
     }
     setState(() => _sending = type);
     try {

@@ -66,7 +66,9 @@ class _Repository implements DriverDocumentsRepository {
 void main() {
   late _Repository repository;
   late DemoState state;
+  DateTime? onPhoto;
   setUp(() {
+    onPhoto = null;
     repository = _Repository();
     state = DemoState(
       initialUser: const DemoUser(
@@ -87,6 +89,7 @@ void main() {
       documentPhotoProvider.overrideWithValue(
         (source) async => Uint8List.fromList(const [0xFF, 0xD8]),
       ),
+      expiryReaderProvider.overrideWithValue((photo) async => onPhoto),
     ],
     child: const MaterialApp(home: DriverDocumentsScreen()),
   );
@@ -128,13 +131,31 @@ void main() {
   testWidgets('a licence photo is sent with the date printed on it', (
     tester,
   ) async {
+    final now = DateTime.now();
+    onPhoto = DateTime(now.year + 2, 3, 14);
     await choosePhoto(tester, 'Driver’s licence');
     expect(repository.submitted, isEmpty, reason: 'the date is asked first');
+    expect(find.textContaining('Read from your photo'), findsOneWidget);
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(repository.submitted.single.$1, 'drivers_license');
-    expect(repository.submitted.single.$2, isNotNull);
+    expect(repository.submitted.single.$2, onPhoto);
     expect(find.textContaining('will review it'), findsOneWidget);
+  });
+
+  testWidgets('an unread date is never made up', (tester) async {
+    await choosePhoto(tester, 'Driver’s licence');
+    expect(find.textContaining('printed on the document'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(repository.submitted, isEmpty);
+    expect(find.textContaining('The expiry date goes'), findsOneWidget);
+  });
+
+  testWidgets('a passed date is pointed out', (tester) async {
+    onPhoto = DateTime(2024, 1, 5);
+    await choosePhoto(tester, 'Driver’s licence');
+    expect(find.textContaining('has passed'), findsOneWidget);
   });
 
   testWidgets('no date means nothing is sent', (tester) async {

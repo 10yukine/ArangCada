@@ -360,6 +360,7 @@ class SupabaseAdminRepository {
     final documentIds = <String, Map<String, String>>{};
     final documentPaths = <String, Map<String, String>>{};
     final documentNotes = <String, Map<String, String>>{};
+    final documentDates = <String, Map<String, String>>{};
     for (final row in documentRows) {
       final driverId = row['driver_id']?.toString();
       final type = row['document_type']?.toString();
@@ -370,10 +371,10 @@ class SupabaseAdminRepository {
       if (documentId != null) (documentIds[driverId] ??= {})[type] = documentId;
       final path = row['storage_path']?.toString();
       if (path != null) (documentPaths[driverId] ??= {})[type] = path;
-      final notes = [
-        if (row['sent_by_driver'] == true) 'Sent by the driver',
-        if (row['expires_on'] case final String day) 'Expires $day',
-      ];
+      if (row['expires_on'] case final String day) {
+        (documentDates[driverId] ??= {})[type] = day;
+      }
+      final notes = [if (row['sent_by_driver'] == true) 'Sent by the driver'];
       if (notes.isNotEmpty) {
         (documentNotes[driverId] ??= {})[type] = notes.join(' · ');
       }
@@ -437,6 +438,9 @@ class SupabaseAdminRepository {
                     document['status'] == 'approved')
                   ?document['expires_on'],
             ],
+            'document_dates':
+                documentDates[row['driver_id']?.toString()] ??
+                const <String, String>{},
             'document_notes':
                 documentNotes[row['driver_id']?.toString()] ??
                 const <String, String>{},
@@ -847,6 +851,19 @@ class SupabaseAdminRepository {
       },
     );
   }
+
+  Future<void> setDocumentExpiry({
+    required String documentId,
+    required String storagePath,
+    required DateTime expiresOn,
+  }) => client.rpc(
+    'admin_set_document_expiry',
+    params: {
+      'p_document_id': documentId,
+      'p_storage_path': storagePath,
+      'p_expires_on': expiresOn.toIso8601String().substring(0, 10),
+    },
+  );
 
   Future<void> reviewDriverDocument({
     required String documentId,
