@@ -151,6 +151,9 @@ class _ExpiringRide implements SupabaseRideRepository {
   int expireCalls = 0;
 
   @override
+  Null get publishedGps => null;
+
+  @override
   Map<String, dynamic>? get activeTrip => {
     'id': 'test-trip',
     'status': 'driver_assigned',
