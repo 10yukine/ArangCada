@@ -30,8 +30,11 @@ final adminProvider = NotifierProvider<AdminController, AdminState>(
 class AdminController extends Notifier<AdminState> {
   AdminSession? _connectedSession;
   bool _refreshing = false;
-  int _loads = 0; // finished ones, so an older answer can be told apart
   bool _refreshPending = false;
+  int _safetyRead = 0, _safetyApplied = 0, _safetyStatusRead = 0;
+  Object? _safetySweep;
+  bool _safetySweepPending = false;
+  final _seenSafetyIds = <String>{};
 
   final _pendingLocations = <String, AvailabilityPatch>{};
   Map<String, AvailabilityPatch>? _snapshotEvents;
@@ -50,6 +53,10 @@ class AdminController extends Notifier<AdminState> {
     _locationBatch = null;
     _pendingLocations.clear();
     _snapshotEvents = null;
+    _safetyApplied = _safetyStatusRead = _safetyRead;
+    _safetySweep = null;
+    _safetySweepPending = false;
+    _seenSafetyIds.clear();
     _chatIndex = {};
     _chatRequest++;
   }
@@ -104,9 +111,16 @@ class AdminController extends Notifier<AdminState> {
               unawaited(refreshDriverInvites().catchError((_) {}));
             }
           },
-          onSafetyInserted: () {
-            if (ref.mounted && identical(_connectedSession, session)) {
+          onSafetyInserted: (id) {
+            if (ref.mounted &&
+                identical(_connectedSession, session) &&
+                (id == null || _seenSafetyIds.add(id))) {
               _notifyNewSafetyReport();
+            }
+          },
+          onSafetyRecovery: () {
+            if (ref.mounted && identical(_connectedSession, session)) {
+              unawaited(sweepSafetyReports());
             }
           },
         );
@@ -213,6 +227,7 @@ class AdminController extends Notifier<AdminState> {
     // while the requests are in flight (including primary-key-only deletes).
     final previous = {for (final d in state.drivers) d.id: d};
     final duringLoad = _snapshotEvents = Map.of(_pendingLocations);
+    final safetyRead = ++_safetyRead;
     try {
       final snapshot = await repository
           .load(session)
@@ -248,10 +263,21 @@ class AdminController extends Notifier<AdminState> {
           );
         }
       }
+      final safetyIsNewer = safetyRead > _safetyApplied;
+      final reports = daily(
+        'sos_report',
+        safetyIsNewer ? snapshot.reports : state.reports,
+        (r) => r.id,
+      );
+      if (safetyIsNewer) {
+        _safetyApplied = safetyRead;
+        _recordSafetyIds(reports, notify: !state.loading);
+        _setSafetyStatus(safetyRead, down: false);
+      }
       final loaded = state.copyWith(
         archived: snapshot.archived,
         drivers: drivers,
-        reports: daily('sos_report', snapshot.reports, (r) => r.id),
+        reports: reports,
         complaints: daily('complaint', snapshot.complaints, (r) => r.id),
         ratings: daily('rating', snapshot.ratings, (r) => r.id),
         // Bug found by the owner, 9 Sep 2026: a real discount claim never
@@ -280,7 +306,6 @@ class AdminController extends Notifier<AdminState> {
       rethrow;
     } finally {
       if (identical(_snapshotEvents, duringLoad)) _snapshotEvents = null;
-      _loads++;
       _refreshing = false;
       if (ref.mounted && _refreshPending) {
         _refreshPending = false;
@@ -305,36 +330,74 @@ class AdminController extends Notifier<AdminState> {
     }
   }
 
-  /// Reads the safety reports by themselves. A report this console has not
-  /// seen brings everything else up to date too.
+  void _recordSafetyIds(List<SafetyReport> reports, {required bool notify}) {
+    var unseen = false;
+    for (final report in reports) {
+      if (_seenSafetyIds.add(report.id)) unseen = true;
+    }
+    if (notify && unseen) _notifyNewSafetyReport();
+  }
+
+  void _setSafetyStatus(int read, {required bool down}) {
+    if (read <= _safetyStatusRead) return;
+    _safetyStatusRead = read;
+    safetyFeedDown.value = down;
+  }
+
+  /// A safety-only read, shared by the independent 30-second check and
+  /// heartbeat recovery. A read requested during an in-flight sweep gets one
+  /// fresh follow-up; an older whole snapshot cannot overwrite its answer.
   Future<void> sweepSafetyReports() async {
     final session = _connectedSession;
     final repository = ref.read(adminRepositoryProvider);
     if (session == null || repository == null) return;
+    if (_safetySweep != null) {
+      _safetySweepPending = true;
+      return;
+    }
+    final sweep = _safetySweep = Object();
+    final read = ++_safetyRead;
+    bool current() =>
+        ref.mounted &&
+        identical(_connectedSession, session) &&
+        identical(_safetySweep, sweep);
     try {
-      final loads = _loads;
       final all = await repository.loadSafetyReports().timeout(
         const Duration(seconds: 15),
       );
-      final put = {for (final record in state.archived) record.id};
+      if (!current() || read <= _safetyApplied) return;
+      _safetyApplied = read;
+      _setSafetyStatus(read, down: false);
+      final put = {
+        for (final record in state.archived)
+          if (record.kind == 'sos_report') record.id,
+      };
       final reports = [
         for (final report in all)
           if (!put.contains(report.id)) report,
       ];
-      if (_connectedSession != session) return;
-      safetyFeedDown.value = false;
-      if (loads != _loads) return; // a whole reload was faster and is newer
       final known = {for (final report in state.reports) report.id};
-      if (reports.any((report) => !known.contains(report.id))) {
-        _notifyNewSafetyReport();
-        state = state.copyWith(reports: reports);
-        await _reloadAfterWrite();
-      } else {
-        // Someone else may have taken a report up without this console hearing.
+      _recordSafetyIds(reports, notify: true);
+      final previous = state.reports;
+      if (reports.length != previous.length ||
+          Iterable<int>.generate(
+            reports.length,
+          ).any((i) => !reports[i].sameContentAs(previous[i]))) {
         state = state.copyWith(reports: reports);
       }
+      if (reports.any((r) => !known.contains(r.id))) {
+        unawaited(_reloadAfterWrite());
+      }
     } catch (_) {
-      if (_connectedSession == session) safetyFeedDown.value = true;
+      if (current()) _setSafetyStatus(read, down: true);
+    } finally {
+      if (current()) {
+        _safetySweep = null;
+        if (_safetySweepPending) {
+          _safetySweepPending = false;
+          unawaited(sweepSafetyReports());
+        }
+      }
     }
   }
 

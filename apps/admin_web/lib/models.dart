@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
 enum AdminRole { lgu, toda }
 
 enum DriverStatus {
@@ -711,6 +713,22 @@ class SafetyReport {
   final double? latitude;
   final double? longitude;
   final String? driverId;
+
+  bool sameContentAs(SafetyReport other) =>
+      id == other.id &&
+      rider == other.rider &&
+      driver == other.driver &&
+      toda == other.toda &&
+      summary == other.summary &&
+      status == other.status &&
+      created == other.created &&
+      listEquals(notes, other.notes) &&
+      tripId == other.tripId &&
+      reporterRole == other.reporterRole &&
+      priority == other.priority &&
+      latitude == other.latitude &&
+      longitude == other.longitude &&
+      driverId == other.driverId;
 
   SafetyReport copyWith({ReportStatus? status, List<String>? notes}) =>
       SafetyReport(

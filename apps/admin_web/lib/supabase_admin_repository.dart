@@ -418,6 +418,9 @@ class SupabaseAdminRepository {
             'longitude': locations[row['driver_id']?.toString()]?['longitude'],
             'availability_updated_at':
                 locations[row['driver_id']?.toString()]?['updated_at'],
+            'updated_at':
+                locations[row['driver_id']?.toString()]?['updated_at'] ??
+                row['updated_at'],
             'document_statuses':
                 documentStatuses[row['driver_id']?.toString()] ??
                 const <String, String>{},
@@ -557,22 +560,38 @@ class SupabaseAdminRepository {
   void subscribe({
     required AdminSession session,
     required VoidCallback onDataChanged,
-    required VoidCallback onSafetyInserted,
+    required ValueChanged<String?> onSafetyInserted,
+    required VoidCallback onSafetyRecovery,
     required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) {
     _removeChannel();
     final channel = client.channel('admin-console:${session.userId}');
     _channel = channel;
-    void reload() {
+    var pendingReload = false, pendingSafety = false;
+    void flush() {
       if (!identical(_channel, channel)) return;
       _cancelDebounce();
-      onDataChanged();
+      final reload = pendingReload, safety = pendingSafety;
+      pendingReload = pendingSafety = false;
+      if (safety) onSafetyRecovery();
+      if (reload) onDataChanged();
     }
 
-    void queueReload() {
-      _refreshDeadline ??= Timer(const Duration(seconds: 1), reload);
+    void reload({bool safety = false}) {
+      pendingReload = true;
+      pendingSafety |= safety;
+      flush();
+    }
+
+    void queueReload({bool availabilityOnly = false}) {
+      pendingReload |= !availabilityOnly;
+      // Old full snapshots also recovered a missed SOS on every heartbeat.
+      // Preserve that opportunity with the same short debounce, but read
+      // just the safety feed when the location patch needs no snapshot.
+      pendingSafety |= availabilityOnly;
+      _refreshDeadline ??= Timer(const Duration(seconds: 1), flush);
       _refreshDebounce?.cancel();
-      _refreshDebounce = Timer(const Duration(milliseconds: 180), reload);
+      _refreshDebounce = Timer(const Duration(milliseconds: 180), flush);
     }
 
     channel.onPostgresChanges(
@@ -586,6 +605,7 @@ class SupabaseAdminRepository {
           queueReload();
         } else {
           onAvailabilityChanged(patch);
+          queueReload(availabilityOnly: true);
         }
       },
     );
@@ -611,8 +631,8 @@ class SupabaseAdminRepository {
           if (!identical(_channel, channel)) return;
           if (table == 'sos_reports' &&
               payload.eventType == PostgresChangeEvent.insert) {
-            onSafetyInserted();
-            reload();
+            onSafetyInserted(payload.newRecord['id']?.toString());
+            reload(safety: true);
           } else {
             queueReload();
           }

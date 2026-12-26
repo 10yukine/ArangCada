@@ -28,7 +28,8 @@ class _Repository extends Fake implements SupabaseAdminRepository {
   void subscribe({
     required AdminSession session,
     required VoidCallback onDataChanged,
-    required VoidCallback onSafetyInserted,
+    required ValueChanged<String?> onSafetyInserted,
+    required VoidCallback onSafetyRecovery,
     required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) => subscribed = true;
   @override

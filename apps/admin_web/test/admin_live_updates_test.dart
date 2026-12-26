@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:arangcada_admin/admin_controller.dart';
 import 'package:arangcada_admin/models.dart';
@@ -8,6 +9,8 @@ import 'package:arangcada_admin/supabase_admin_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 const lgu = AdminSession(
@@ -76,6 +79,7 @@ class _Channel extends Fake implements RealtimeChannel {
         newRecord: event == PostgresChangeEvent.delete
             ? {}
             : {
+                'id': id,
                 'driver_id': id,
                 'toda_zone_id': zone,
                 'is_online': online,
@@ -107,13 +111,16 @@ class _Client extends Fake implements SupabaseClient {
 class _Server extends SupabaseAdminRepository {
   _Server(this.api) : super(api);
   final _Client api;
-  int loads = 0, headers = 0, transcripts = 0;
+  int loads = 0, headers = 0, transcripts = 0, safetyReads = 0;
+  List<SafetyReport> sos = [];
+  Completer<List<SafetyReport>>? safetyHold;
   final ids = <String, DateTime>{};
   Completer<void>? hold;
   final detailIds = <List<String>>[];
   @override
   Future<AdminSnapshot> load(AdminSession session) async {
     loads++;
+    final reports = List<SafetyReport>.of(sos);
     await hold?.future;
     return AdminSnapshot(
       drivers: [
@@ -133,9 +140,15 @@ class _Server extends SupabaseAdminRepository {
       complaints: const [],
       ratings: const [],
       fareClassClaims: const [],
-      reports: const [],
+      reports: reports,
       boundaries: const [],
     );
+  }
+
+  @override
+  Future<List<SafetyReport>> loadSafetyReports() async {
+    safetyReads++;
+    return safetyHold == null ? List.of(sos) : safetyHold!.future;
   }
 
   @override
@@ -194,6 +207,329 @@ void main() {
     server.dispose();
     container.dispose();
   }
+
+  SafetyReport report(String id) => SafetyReport.fromRow({
+    'id': id,
+    'status': 'new',
+    'priority': 'critical',
+    'toda_name': 'Fixture',
+    'created_at': start,
+  });
+
+  testWidgets('a silently missed SOS is recovered on the next heartbeat', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final controller = container.read(adminProvider.notifier);
+      await controller.sweepSafetyReports(); // t=0
+      expect(server.safetyReads, 1);
+      await tester.pump(const Duration(seconds: 1));
+      server.sos = [report('missed')]; // t=1, no realtime INSERT
+      await tester.pump(const Duration(seconds: 3));
+      events.emit('driver_availability'); // t=4, no rejoin or focus
+      await tester.pump(const Duration(milliseconds: 179));
+      expect(state().reports, isEmpty);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(state().reports.map((r) => r.id), ['missed']);
+      expect(server.safetyReads, 2);
+      expect(state().unreadSafetyAlerts, 1);
+      // A delayed duplicate INSERT and the normal periodic sweep do not
+      // announce a report that was already discovered by the small read.
+      events.emit(
+        'sos_reports',
+        id: 'missed',
+        event: PostgresChangeEvent.insert,
+      );
+      await controller.sweepSafetyReports();
+      await tester.pump(const Duration(seconds: 1));
+      expect(state().unreadSafetyAlerts, 1);
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      close();
+    }
+  });
+
+  testWidgets(
+    'INSERT rings once and loads reports without waiting for the full snapshot',
+    (tester) async {
+      await open(tester);
+      try {
+        final hold = server.hold = Completer<void>();
+        server.sos = [report('insert')];
+        events.emit(
+          'sos_reports',
+          id: 'insert',
+          event: PostgresChangeEvent.insert,
+        );
+        expect(state().unreadSafetyAlerts, 1);
+        await tester.pump();
+        expect(state().reports.map((r) => r.id), ['insert']);
+        expect(state().unreadSafetyAlerts, 1);
+        server.hold = null;
+        hold.complete();
+        await tester.pump();
+        expect(state().unreadSafetyAlerts, 1);
+      } finally {
+        final full = server.hold;
+        if (full != null && !full.isCompleted) full.complete();
+        await tester.pump();
+        close();
+      }
+    },
+  );
+
+  testWidgets('a full reload and delayed INSERT announce just once', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      server.sos = [report('reload')];
+      events.emit('trips');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(state().reports.map((r) => r.id), ['reload']);
+      expect(state().unreadSafetyAlerts, 1);
+      events.emit(
+        'sos_reports',
+        id: 'reload',
+        event: PostgresChangeEvent.insert,
+      );
+      await tester.pump();
+      expect(state().unreadSafetyAlerts, 1);
+    } finally {
+      close();
+    }
+  });
+  testWidgets('unchanged SOS rows on a heartbeat do not rebuild the console', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final controller = container.read(adminProvider.notifier);
+      server.sos = [report('already-known')];
+      await controller.refresh();
+      var rebuilds = 0;
+      container.listen(adminProvider, (_, _) => rebuilds++);
+      // A fresh object as returned by PostgREST, with identical fields.
+      server.sos = [report('already-known')];
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(rebuilds, 0);
+      await tester.pump(const Duration(milliseconds: 820));
+      expect(rebuilds, 1); // one location patch
+    } finally {
+      close();
+    }
+  });
+
+  testWidgets('an older full snapshot cannot clear a newer safety failure', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final controller = container.read(adminProvider.notifier);
+      final full = server.hold = Completer<void>();
+      final snapshot = controller.refresh();
+      final safety = server.safetyHold = Completer<List<SafetyReport>>();
+      final sweep = controller.sweepSafetyReports();
+      safety.completeError(StateError('fixture offline'));
+      await sweep;
+      expect(safetyFeedDown.value, isTrue);
+      full.complete();
+      server.hold = null;
+      await snapshot;
+      expect(safetyFeedDown.value, isTrue);
+      server.safetyHold = null;
+      await controller.sweepSafetyReports();
+      expect(safetyFeedDown.value, isFalse);
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      safetyFeedDown.value = false;
+      close();
+    }
+  });
+  testWidgets('continuous heartbeats cannot defer SOS recovery past 1s', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      server.sos = [report('missed')];
+      for (var i = 0; i < 10; i++) {
+        events.emit('driver_availability');
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(state().reports.map((r) => r.id), ['missed']);
+      expect(server.safetyReads, 1);
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      close();
+    }
+  });
+
+  testWidgets('the slower full snapshot cannot erase a newly recovered SOS', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      server.hold = Completer();
+      final snapshot = container.read(adminProvider.notifier).refresh();
+      server.sos = [report('missed')];
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(state().reports.map((r) => r.id), ['missed']);
+      final hold = server.hold!;
+      server.hold = null;
+      hold.complete();
+      await snapshot;
+      await tester.pump();
+      expect(state().reports.map((r) => r.id), ['missed']);
+      expect(state().unreadSafetyAlerts, 1);
+      await tester.pump(const Duration(seconds: 1));
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      close();
+    }
+  });
+
+  testWidgets('a heartbeat during the safety sweep schedules one fresh read', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final controller = container.read(adminProvider.notifier);
+      final hold = server.safetyHold = Completer<List<SafetyReport>>();
+      final first = controller.sweepSafetyReports();
+      server.sos = [report('missed')];
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 180));
+      expect(server.safetyReads, 1); // no parallel sweeps
+      server.safetyHold = null;
+      hold.complete([]);
+      await first;
+      await tester.pump();
+      expect(server.safetyReads, 2);
+      expect(state().reports.map((r) => r.id), ['missed']);
+      await tester.pump(const Duration(seconds: 1));
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      close();
+    }
+  });
+
+  testWidgets('a recovered safety read cannot cross a session change', (
+    tester,
+  ) async {
+    await open(tester);
+    try {
+      final controller = container.read(adminProvider.notifier);
+      final hold = server.safetyHold = Completer<List<SafetyReport>>();
+      final first = controller.sweepSafetyReports();
+      events.emit('driver_availability');
+      await tester.pump(const Duration(milliseconds: 180));
+      server.safetyHold = null;
+      await controller.connect(toda);
+      await tester.pump();
+      hold.complete([report('old-scope')]);
+      await first;
+      await tester.pump(const Duration(seconds: 1));
+      expect(state().reports, isEmpty);
+      expect(state().unreadSafetyAlerts, 0);
+      expect(server.safetyReads, 1);
+    } finally {
+      final full = server.hold;
+      if (full != null && !full.isCompleted) full.complete();
+      final sweep = server.safetyHold;
+      if (sweep != null && !sweep.isCompleted) sweep.complete([]);
+      await tester.pump();
+      close();
+    }
+  });
+
+  test(
+    'snapshot pins use the timestamp from the selected availability row',
+    () async {
+      final old = epoch.subtract(const Duration(minutes: 10));
+      final client = SupabaseClient(
+        'http://127.0.0.1:1',
+        'local-placeholder',
+        httpClient: MockClient((request) async {
+          final endpoint = request.url.pathSegments.last;
+          final rows = switch (endpoint) {
+            'admin_list_drivers' => [
+              {
+                'driver_id': 'fresh-rpc',
+                'latitude': 1,
+                'longitude': 2,
+                'updated_at': start,
+              },
+              {
+                'driver_id': 'old-rpc',
+                'latitude': 3,
+                'longitude': 4,
+                'updated_at': old.toIso8601String(),
+              },
+              {
+                'driver_id': 'no-row',
+                'latitude': 5,
+                'longitude': 6,
+                'updated_at': start,
+              },
+            ],
+            'driver_availability' => [
+              {
+                'driver_id': 'fresh-rpc',
+                'latitude': 14.0,
+                'longitude': 121.0,
+                'updated_at': old.toIso8601String(),
+              },
+              {
+                'driver_id': 'old-rpc',
+                'latitude': 14.1,
+                'longitude': 121.1,
+                'updated_at': start,
+              },
+            ],
+            _ => [],
+          };
+          return http.Response(
+            jsonEncode(rows),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final snapshot = await SupabaseAdminRepository(client).load(lgu);
+      final drivers = {for (final d in snapshot.drivers) d.id: d};
+      expect(drivers['fresh-rpc']!.latitude, 14.0);
+      expect(drivers['fresh-rpc']!.updated.toUtc(), old);
+      expect(drivers['old-rpc']!.latitude, 14.1);
+      expect(drivers['old-rpc']!.updated.toUtc(), epoch);
+      expect(drivers['no-row']!.latitude, isNull);
+      expect(drivers['no-row']!.updated.toUtc(), epoch);
+    },
+  );
 
   testWidgets(
     'bursts patch driver and ride together, reject old rows and key-only delete clears both pins',
