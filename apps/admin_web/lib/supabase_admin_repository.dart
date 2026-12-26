@@ -137,12 +137,16 @@ class SupabaseAdminRepository {
   }
 
   Future<AdminSession> _resolveSession(User user) async {
-    final profile = await client
-        .from('profiles')
-        .select('id, role, display_name, status, avatar_path')
-        .eq('id', user.id)
-        .single();
-    final result = await client.rpc('get_admin_scope');
+    // Side by side: neither needs the other's answer, and someone is waiting
+    // on the sign-in button for both.
+    final (profile, result) = await (
+      client
+          .from('profiles')
+          .select('id, role, display_name, status, avatar_path')
+          .eq('id', user.id)
+          .single(),
+      client.rpc('get_admin_scope'),
+    ).wait;
     if (result is! Map) {
       throw StateError('Administrator scope could not be verified.');
     }
@@ -173,9 +177,13 @@ class SupabaseAdminRepository {
       adminRole: adminRole,
       todaZoneId: todaZoneId,
       toda: toda,
-      avatarUrl: await _signedAvatarUrl(profile['avatar_path'] as String?),
     );
   }
+
+  /// [session] with a link to its profile photo. Asked for after the console
+  /// is open, because the photo is decoration and the link costs a request.
+  Future<AdminSession> withAvatar(AdminSession session) async =>
+      session.withAvatarUrl(await _signedAvatarUrl(session.avatarPath));
 
   /// A fresh signed URL for [avatarPath], or null when there is no photo or
   /// minting one fails -- mirrors apps/mobile's own
@@ -237,7 +245,7 @@ class SupabaseAdminRepository {
     } on PostgrestException {
       throw StateError('Could not save your photo. Try again.');
     }
-    return _resolveSession(user);
+    return withAvatar(await _resolveSession(user));
   }
 
   Future<void> updateOwnPassword({
@@ -674,10 +682,20 @@ class SupabaseAdminRepository {
     required String documentType,
     required Uint8List bytes,
     required String fileExtension,
+    required String contentType,
   }) async {
     final path =
         '$driverId/$documentType-${DateTime.now().millisecondsSinceEpoch}.$fileExtension';
-    await client.storage.from('driver-documents').uploadBinary(path, bytes);
+    await client.storage
+        .from('driver-documents')
+        .uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: contentType),
+        )
+        // A stalled connection never answers. Ten megabytes over a weak
+        // signal still fits in this.
+        .timeout(const Duration(minutes: 2));
     await client.rpc(
       'admin_upsert_driver_document',
       params: {

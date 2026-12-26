@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show SemanticsHandle;
 import 'package:flutter/services.dart' show TextInput;
@@ -16,7 +18,7 @@ import 'models.dart';
 import 'screens.dart';
 import 'session.dart';
 import 'stale_clock_retry.dart';
-import 'supabase_admin_repository.dart' show redeemResetLink;
+import 'supabase_admin_repository.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -88,6 +90,21 @@ Widget _consolePage(Widget child) => LayoutBuilder(
     ),
   ),
 );
+
+/// Adds the profile photo once the console is open, if [session] is still the
+/// one on screen.
+Future<void> _showAvatar(
+  SupabaseAdminRepository repository,
+  AdminSession session,
+) async {
+  if (session.avatarPath == null) return;
+  try {
+    final withPhoto = await repository.withAvatar(session);
+    if (identical(auth.value, session)) auth.value = withPhoto;
+  } catch (_) {
+    // The initials stay.
+  }
+}
 
 class AdminApp extends ConsumerStatefulWidget {
   const AdminApp({super.key, this.initialLocation = '/login'});
@@ -234,6 +251,7 @@ class _AdminAppState extends ConsumerState<AdminApp> {
       await ref.read(adminProvider.notifier).connect(session);
       if (mounted) {
         auth.value = session;
+        unawaited(_showAvatar(repository, session));
       }
     } catch (_) {
       try {
@@ -314,8 +332,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // Tells the browser the credential form was submitted successfully, so
       // it offers to save or update the password.
       TextInput.finishAutofillContext();
-      if (mounted) auth.value = session;
+      if (mounted) {
+        auth.value = session;
+        unawaited(_showAvatar(repository, session));
+      }
     } catch (error) {
+      prepareCaptcha(); // the token is spent; have the next one ready
       if (mounted) {
         // Firefox: after a failed submit the browser's hidden login form keeps
         // keyboard focus on a stale input, so the password field looked locked
@@ -527,7 +549,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 20),
-                            const CaptchaSlot(),
+                            const CaptchaSlot(prepare: true),
                             if (effectiveError != null) ...[
                               Text(
                                 effectiveError,
@@ -994,7 +1016,19 @@ class AdminShell extends ConsumerWidget {
                         children: [
                           toolbar,
                           Expanded(
-                            child: Semantics(container: true, child: child),
+                            child: Semantics(
+                              container: true,
+                              // The console opens before its records arrive.
+                              // An empty list would read as "there are none";
+                              // the dashboard has its own loading state.
+                              child: state.loading && !inSection('/dashboard')
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        semanticsLabel: 'Loading records',
+                                      ),
+                                    )
+                                  : child,
+                            ),
                           ),
                         ],
                       ),

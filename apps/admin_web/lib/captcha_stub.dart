@@ -2,6 +2,9 @@
 Future<String?> turnstileToken(String siteKey) async => null;
 
 /// See captcha_web.dart.
+void prepareTurnstile(String siteKey) {}
+
+/// See captcha_web.dart.
 void setCaptchaHost(
   Object slot,
   Object? element, {

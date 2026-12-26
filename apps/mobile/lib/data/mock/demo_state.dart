@@ -136,6 +136,12 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setDriverTodaName(String? value) {
+    if (driverTodaName == value) return;
+    driverTodaName = value;
+    notifyListeners();
+  }
+
   void setUserFareClass(UserFareClass value) {
     if (userFareClass == value) return;
     userFareClass = value;

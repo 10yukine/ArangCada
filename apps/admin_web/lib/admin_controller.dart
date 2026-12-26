@@ -60,15 +60,6 @@ class AdminController extends Notifier<AdminState> {
       connected: true,
       loading: true,
     );
-    try {
-      await refresh();
-    } catch (_) {
-      // The administrator is signed in; only the first load failed. Letting
-      // this escape made the login page say "Check your credentials" for a
-      // network blip or one failing query. The console opens with the
-      // connection error refresh() recorded, and offers Retry.
-    }
-    if (_connectedSession != session) return;
     ref
         .read(adminRepositoryProvider)!
         .subscribe(
@@ -85,6 +76,27 @@ class AdminController extends Notifier<AdminState> {
           },
           onSafetyInserted: _notifyNewSafetyReport,
         );
+    // Not waited for: the console opens at once and shows that its records are
+    // loading. A failure here is not a failed sign-in either; refresh() records
+    // the connection error and the dashboard offers Retry.
+    unawaited(refresh().catchError((_) {}));
+  }
+
+  /// True while [session] is the account this console is connected as. Compared
+  /// by account, not by object: a new profile photo makes a new session object
+  /// for the same administrator.
+  bool _isConnectedAs(AdminSession session) =>
+      state.connected &&
+      _connectedSession != null &&
+      _connectedSession!.userId == session.userId;
+
+  /// Reloads the records after a write the server has already accepted. A
+  /// reload that fails must not be reported as the write failing: the person
+  /// would do it a second time. refresh() puts the connection error on screen.
+  Future<void> _reloadAfterWrite() async {
+    try {
+      await refresh();
+    } catch (_) {}
   }
 
   Future<void> refresh() async {
@@ -225,11 +237,11 @@ class AdminController extends Notifier<AdminState> {
     if (session.role != AdminRole.lgu) {
       throw StateError('Reported conversations are restricted to LGU review.');
     }
-    if (!state.connected || _connectedSession != session) return;
+    if (!_isConnectedAs(session)) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
     final reports = await repository.loadReportedChats(session);
-    if (_connectedSession == session) {
+    if (_isConnectedAs(session)) {
       state = state.copyWith(reportedChats: reports);
     }
   }
@@ -316,7 +328,7 @@ class AdminController extends Notifier<AdminState> {
       reason: reason,
       session: session,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> updateDriverName({
@@ -336,7 +348,7 @@ class AdminController extends Notifier<AdminState> {
       lastName: last,
       reason: reason,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> updateDriverRecord({
@@ -367,7 +379,7 @@ class AdminController extends Notifier<AdminState> {
       todaZoneId: zoneId,
       licenseExpiresOn: clearLicenseExpiry ? null : licenseExpiresOn,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> transitionReport(
@@ -384,7 +396,7 @@ class AdminController extends Notifier<AdminState> {
       note: note,
       session: session,
     );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> transitionComplaint(
@@ -395,7 +407,7 @@ class AdminController extends Notifier<AdminState> {
     await _live(
       'Updating a complaint',
     ).updateComplaint(complaintId: id, status: status, note: note);
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// A short-lived signed URL for a claim's submitted ID photo. Thin
@@ -436,7 +448,7 @@ class AdminController extends Notifier<AdminState> {
           approve: approve,
           rejectionReason: rejectionReason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// Removes a rejected claim and its ID photo for good. The server refuses
@@ -453,7 +465,7 @@ class AdminController extends Notifier<AdminState> {
           claimId: claim.id,
           idPhotoPath: claim.idPhotoPath,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// A short-lived signed URL for a driver's uploaded document. Same
@@ -476,6 +488,7 @@ class AdminController extends Notifier<AdminState> {
     required String documentType,
     required Uint8List bytes,
     required String fileExtension,
+    required String contentType,
   }) async {
     if (!state.connected) {
       throw StateError(
@@ -489,8 +502,9 @@ class AdminController extends Notifier<AdminState> {
           documentType: documentType,
           bytes: bytes,
           fileExtension: fileExtension,
+          contentType: contentType,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> reviewDriverDocument({
@@ -510,7 +524,7 @@ class AdminController extends Notifier<AdminState> {
           approve: approve,
           rejectionReason: rejectionReason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   /// LGU-only. Loaded on demand by AdminsScreen, not part of the main
@@ -522,11 +536,11 @@ class AdminController extends Notifier<AdminState> {
         'Administrator accounts are managed by an LGU administrator.',
       );
     }
-    if (!state.connected || _connectedSession != session) return;
+    if (!_isConnectedAs(session)) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
     final snapshot = await repository.loadAdminAccounts();
-    if (_connectedSession == session) {
+    if (_isConnectedAs(session)) {
       state = state.copyWith(
         adminAccounts: snapshot.accounts,
         adminInvites: snapshot.invites,
@@ -639,7 +653,7 @@ class AdminController extends Notifier<AdminState> {
           bodyNumber: bodyNumber,
           reason: reason,
         );
-    await refresh();
+    await _reloadAfterWrite();
   }
 
   Future<void> sendDriverInvite({

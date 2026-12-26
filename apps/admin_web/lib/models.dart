@@ -28,6 +28,7 @@ class AdminSession {
     this.todaZoneId,
     this.userId,
     this.connected = false,
+    this.avatarPath,
     this.avatarUrl,
   });
 
@@ -54,9 +55,22 @@ class AdminSession {
       todaZoneId: scoped ? todaZoneId : null,
       userId: profile['id']?.toString(),
       connected: true,
+      avatarPath: profile['avatar_path'] as String?,
       avatarUrl: avatarUrl,
     );
   }
+
+  AdminSession withAvatarUrl(String? url) => AdminSession(
+    name: name,
+    email: email,
+    role: role,
+    toda: toda,
+    todaZoneId: todaZoneId,
+    userId: userId,
+    connected: connected,
+    avatarPath: avatarPath,
+    avatarUrl: url,
+  );
 
   final String name;
   final String? email;
@@ -65,6 +79,7 @@ class AdminSession {
   final String? todaZoneId;
   final String? userId;
   final bool connected;
+  final String? avatarPath;
   // Short-lived signed URL into the shared profile-photos bucket (same
   // bucket/RLS the mobile app's own profile photo, already
   // established -- profiles.avatar_path and its Storage policies are

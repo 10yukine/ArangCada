@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../admin_controller.dart';
+import '../document_file.dart';
 import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -1220,39 +1220,59 @@ class _DriverDocumentRow extends ConsumerStatefulWidget {
 
 class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   bool _busy = false;
+  // Shown in the card. A message at the foot of the page sits behind this
+  // dialog, where nobody sees it.
+  String? _problem;
+  // The file that did not go through, kept so it can be sent again.
+  DocumentFile? _unsent;
 
   String? get _status => widget.driver.documentStatuses[widget.documentType];
 
-  Future<void> _upload() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 2000,
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _busy = true);
+  Future<void> _choose() async {
     try {
-      final bytes = await picked.readAsBytes();
-      final dotIndex = picked.name.lastIndexOf('.');
-      final extension = dotIndex == -1
-          ? 'jpg'
-          : picked.name.substring(dotIndex + 1).toLowerCase();
+      // Nothing may run ahead of the picker: a browser opens the file window
+      // only straight from the tap.
+      final bytes = await ref.read(documentPickerProvider)();
+      if (bytes == null || !mounted) return;
+      setState(() {
+        _busy = true;
+        _problem = null;
+        _unsent = null;
+      });
+      final file = await prepareDocument(bytes);
+      if (mounted) await _send(file);
+    } on DocumentFileException catch (error) {
+      if (mounted) setState(() => _problem = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _problem = 'The browser could not read that file. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _send(DocumentFile file) async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
       await ref
           .read(adminProvider.notifier)
           .uploadDriverDocument(
             driverId: widget.driver.id,
             documentType: widget.documentType,
-            bytes: bytes,
-            fileExtension: extension,
+            bytes: file.bytes,
+            fileExtension: file.kind.extension,
+            contentType: file.kind.contentType,
           );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Document uploaded.')));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not upload that document.')),
-      );
+      _unsent = null;
+    } catch (error) {
+      _unsent = file;
+      _problem = uploadFailureMessage(error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1294,7 +1314,10 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
       controller.dispose();
       if (confirmed != true || !mounted) return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
     try {
       await ref
           .read(adminProvider.notifier)
@@ -1303,17 +1326,8 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
             approve: approve,
             rejectionReason: reason,
           );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(approve ? 'Document approved.' : 'Document rejected.'),
-        ),
-      );
     } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This document could not be updated.')),
-      );
+      _problem = 'This document could not be updated. Try again.';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1365,12 +1379,17 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
                 StatusPill(description, tone: tone),
                 const SizedBox(width: 6),
                 TextButton.icon(
-                  onPressed: _busy ? null : _upload,
+                  onPressed: _busy ? null : _choose,
                   style: TextButton.styleFrom(
                     minimumSize: const Size(40, 38),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  icon: const Icon(Icons.upload_file, size: 17),
+                  icon: _busy
+                      ? const SizedBox.square(
+                          dimension: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.upload_file, size: 17),
                   label: Text(path == null ? 'Upload' : 'Replace'),
                 ),
               ];
@@ -1404,6 +1423,30 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
               );
             },
           ),
+          if (_problem case final problem?)
+            Padding(
+              padding: const EdgeInsets.only(left: 30, top: 6),
+              child: Semantics(
+                liveRegion: true,
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      problem,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                    if (_unsent case final file? when !_busy)
+                      TextButton(
+                        onPressed: () => _send(file),
+                        child: const Text('Try again'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (path != null)
             Padding(
               padding: const EdgeInsets.only(left: 30, top: 8),
@@ -1457,6 +1500,19 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
     _url = ref.read(adminProvider.notifier).driverDocumentPhotoUrl(widget.path);
   }
 
+  /// The link on screen lasts five minutes, and a review can take longer.
+  Future<void> _open() async {
+    try {
+      openInNewTab(
+        await ref
+            .read(adminProvider.notifier)
+            .driverDocumentPhotoUrl(widget.path),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _url = Future.error('unavailable'));
+    }
+  }
+
   @override
   void didUpdateWidget(covariant _DriverDocumentPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -1491,14 +1547,29 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
             child: Center(child: Text('Could not load this document.')),
           );
         }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Image.network(
-            snapshot.data!,
-            height: 96,
-            fit: BoxFit.contain,
-            alignment: Alignment.centerLeft,
-          ),
+        final isPdf = widget.path.toLowerCase().endsWith('.pdf');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!isPdf)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  snapshot.data!,
+                  height: 96,
+                  fit: BoxFit.contain,
+                  alignment: Alignment.centerLeft,
+                  errorBuilder: (_, _, _) =>
+                      const Text('No preview for this file.'),
+                ),
+              ),
+            TextButton.icon(
+              onPressed: _open,
+              icon: Icon(isPdf ? Icons.picture_as_pdf : Icons.open_in_new),
+              label: Text(isPdf ? 'Open PDF' : 'Open full size'),
+            ),
+          ],
         );
       },
     );
