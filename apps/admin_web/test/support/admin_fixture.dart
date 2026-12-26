@@ -154,7 +154,7 @@ AdminState testAdminState() {
         created: now.subtract(const Duration(days: 2)),
       ),
     ],
-    rides: const [
+    rides: [
       Ride(
         id: 'R-2208',
         driver: 'Ramon Dela Cruz',
@@ -163,7 +163,7 @@ AdminState testAdminState() {
         status: 'En route',
         latitude: 14.2119,
         longitude: 121.1654,
-        updatedMinutes: 1,
+        updatedAt: DateTime.now().subtract(const Duration(minutes: 1)),
       ),
       Ride(
         id: 'R-2207',
@@ -173,7 +173,7 @@ AdminState testAdminState() {
         status: 'Arriving',
         latitude: 14.2088,
         longitude: 121.1701,
-        updatedMinutes: 2,
+        updatedAt: DateTime.now().subtract(const Duration(minutes: 2)),
       ),
       Ride(
         id: 'R-2206',
@@ -183,7 +183,7 @@ AdminState testAdminState() {
         status: 'On trip',
         latitude: 14.2021,
         longitude: 121.1592,
-        updatedMinutes: 1,
+        updatedAt: DateTime.now().subtract(const Duration(minutes: 1)),
       ),
     ],
     // Categorical, not brand-decorative: these three overlays sit on top of

@@ -53,7 +53,6 @@ class _FakeRepository extends Fake implements SupabaseAdminRepository {
       complaints: [],
       ratings: [],
       fareClassClaims: [],
-      reportedChats: [],
       rides: [],
       boundaries: [],
     );
@@ -80,6 +79,7 @@ class _FakeRepository extends Fake implements SupabaseAdminRepository {
     required AdminSession session,
     required VoidCallback onDataChanged,
     required VoidCallback onSafetyInserted,
+    required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) {}
 }
 

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../admin_controller.dart';
 import '../models.dart';
 import '../session.dart';
+import '../supabase_admin_repository.dart' show VisiblePoll;
 import '../theme.dart';
 import '../widgets.dart';
 import 'archive_screen.dart';
@@ -20,7 +21,7 @@ class SafetyScreen extends ConsumerStatefulWidget {
 
 class _SafetyScreenState extends ConsumerState<SafetyScreen> {
   String? selected;
-  Timer? reportedChatPoll;
+  VisiblePoll? reportedChatPoll;
   bool refreshingChats = false;
   String? chatRefreshError;
 
@@ -29,16 +30,21 @@ class _SafetyScreenState extends ConsumerState<SafetyScreen> {
     super.initState();
     final session = auth.value;
     if (session?.role == AdminRole.lgu && (session?.connected ?? false)) {
-      reportedChatPoll = Timer.periodic(
-        const Duration(seconds: 5),
-        (_) => unawaited(_refreshReportedChats()),
+      reportedChatPoll = VisiblePoll(
+        const Duration(seconds: 30),
+        () => unawaited(_refreshReportedChats()),
       );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && reportedChatPoll!.visible) {
+          unawaited(_refreshReportedChats());
+        }
+      });
     }
   }
 
   @override
   void dispose() {
-    reportedChatPoll?.cancel();
+    reportedChatPoll?.dispose();
     super.dispose();
   }
 
@@ -52,7 +58,12 @@ class _SafetyScreenState extends ConsumerState<SafetyScreen> {
     }
     setState(() => refreshingChats = true);
     try {
-      await ref.read(adminProvider.notifier).refreshReportedChats(session!);
+      await ref
+          .read(adminProvider.notifier)
+          .refreshReportedChats(
+            session!,
+            whileVisible: () => mounted && reportedChatPoll?.visible == true,
+          );
       if (mounted && chatRefreshError != null) {
         setState(() => chatRefreshError = null);
       }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -32,8 +33,26 @@ class AdminController extends Notifier<AdminState> {
   int _loads = 0; // finished ones, so an older answer can be told apart
   bool _refreshPending = false;
 
+  final _pendingLocations = <String, AvailabilityPatch>{};
+  Map<String, AvailabilityPatch>? _snapshotEvents;
+  Timer? _locationBatch;
+  Map<String, DateTime> _chatIndex = {};
+  int _chatRequest = 0;
+
   @override
-  AdminState build() => emptyAdminState;
+  AdminState build() {
+    ref.onDispose(_clearLiveWork);
+    return emptyAdminState;
+  }
+
+  void _clearLiveWork() {
+    _locationBatch?.cancel();
+    _locationBatch = null;
+    _pendingLocations.clear();
+    _snapshotEvents = null;
+    _chatIndex = {};
+    _chatRequest++;
+  }
 
   /// The live repository for a write, or a clear error when there is no
   /// signed-in, connected administrator session to act with.
@@ -52,6 +71,7 @@ class AdminController extends Notifier<AdminState> {
     if (ref.read(adminRepositoryProvider) == null) {
       throw StateError('The Supabase administrator connection is unavailable.');
     }
+    _clearLiveWork();
     _connectedSession = session;
     state = const AdminState(
       drivers: [],
@@ -66,22 +86,101 @@ class AdminController extends Notifier<AdminState> {
         .read(adminRepositoryProvider)!
         .subscribe(
           session: session,
+          onAvailabilityChanged: (patch) {
+            if (ref.mounted && identical(_connectedSession, session)) {
+              _queueLocation(session, patch);
+            }
+          },
           onDataChanged: () {
-            unawaited(refresh());
+            if (!ref.mounted || !identical(_connectedSession, session)) return;
+            // Also redraw ages on the visible minute tick if the network stalls.
+            if (state.rides.isNotEmpty) state = state.copyWith();
+            unawaited(_reloadAfterWrite());
             // driver_invites is LGU-only and not part of refresh()'s main
             // snapshot (see refreshDriverInvites()'s own header comment) --
             // needs its own call so the pending-invites panel live-updates
             // too, matching the fix for state.drivers/fareClassClaims above.
             if (session.role == AdminRole.lgu) {
-              unawaited(refreshDriverInvites());
+              unawaited(refreshDriverInvites().catchError((_) {}));
             }
           },
-          onSafetyInserted: _notifyNewSafetyReport,
+          onSafetyInserted: () {
+            if (ref.mounted && identical(_connectedSession, session)) {
+              _notifyNewSafetyReport();
+            }
+          },
         );
     // Not waited for: the console opens at once and shows that its records are
     // loading. A failure here is not a failed sign-in either; refresh() records
     // the connection error and the dashboard offers Retry.
     unawaited(refresh().catchError((_) {}));
+  }
+
+  static void _keepNewest(
+    Map<String, AvailabilityPatch> events,
+    AvailabilityPatch patch,
+  ) {
+    final last = events[patch.id];
+    if (last == null || patch.at.isAfter(last.at)) events[patch.id] = patch;
+  }
+
+  void _queueLocation(AdminSession session, AvailabilityPatch patch) {
+    _keepNewest(_pendingLocations, patch);
+    if (_snapshotEvents case final events?) _keepNewest(events, patch);
+    _locationBatch ??= Timer(const Duration(seconds: 1), () {
+      _locationBatch = null;
+      var reload = false;
+      final next = _patchLocations(
+        state,
+        _pendingLocations,
+        session,
+        () => reload = true,
+      );
+      _pendingLocations.clear();
+      if (!identical(next, state)) state = next;
+      if (reload) unawaited(_reloadAfterWrite());
+    });
+  }
+
+  AdminState _patchLocations(
+    AdminState source,
+    Map<String, AvailabilityPatch> pending,
+    AdminSession session,
+    VoidCallback needsReload,
+  ) {
+    if (pending.isEmpty) return source;
+    final applied = <String, AvailabilityPatch>{};
+    final drivers = List.of(source.drivers);
+    var matched = 0;
+    for (var i = 0; i < drivers.length; i++) {
+      final driver = drivers[i];
+      final patch = pending[driver.id];
+      if (patch == null) continue;
+      matched++;
+      final held = driver.availabilityUpdatedAt;
+      if (held != null && !patch.at.isAfter(held)) continue;
+      if ((!patch.deleted && patch.zone != driver.todaZoneId) ||
+          (session.role == AdminRole.toda &&
+              (session.todaZoneId == null ||
+                  driver.todaZoneId != session.todaZoneId))) {
+        needsReload();
+        continue;
+      }
+      applied[driver.id] = patch;
+      drivers[i] = driver.copyWith(availability: patch);
+    }
+    if (matched < pending.length) needsReload();
+    if (applied.isEmpty) return source;
+    return source.copyWith(
+      drivers: drivers,
+      rides: [
+        for (final ride in source.rides)
+          if (applied[ride.driverId] case final patch?)
+            ride.withAvailability(patch)
+          else
+            ride,
+      ],
+    );
   }
 
   /// True while [session] is the account this console is connected as. Compared
@@ -110,19 +209,48 @@ class AdminController extends Notifier<AdminState> {
       return;
     }
     _refreshing = true;
+    // Remember the pre-read watermark independently of events that arrive
+    // while the requests are in flight (including primary-key-only deletes).
+    final previous = {for (final d in state.drivers) d.id: d};
+    final duringLoad = _snapshotEvents = Map.of(_pendingLocations);
     try {
       final snapshot = await repository
           .load(session)
           .timeout(const Duration(seconds: 45));
-      if (_connectedSession != session) return;
+      if (!ref.mounted || _connectedSession != session) return;
       final put = {for (final r in snapshot.archived) '${r.kind}:${r.id}'};
       List<T> daily<T>(String kind, List<T> all, String Function(T) id) => [
         for (final record in all)
           if (!put.contains('$kind:${id(record)}')) record,
       ];
-      state = state.copyWith(
+      final drivers = daily('driver', snapshot.drivers, (r) => r.id);
+      for (var i = 0; i < drivers.length; i++) {
+        final driver = drivers[i], old = previous[drivers[i].id];
+        if (old == null || old.todaZoneId != driver.todaZoneId) continue;
+        final held = old.availabilityUpdatedAt,
+            loadedAt = driver.availabilityUpdatedAt;
+        if (held == null) continue;
+        if (loadedAt == null) {
+          // A new snapshot with no row is authoritative: remove the pin, but
+          // keep the watermark so a delayed event cannot resurrect it.
+          drivers[i] = driver.copyWith(availabilityWatermark: held);
+        } else if (held.isAfter(loadedAt)) {
+          _keepNewest(
+            duringLoad,
+            AvailabilityPatch(
+              id: old.id,
+              at: held,
+              zone: old.todaZoneId,
+              online: old.online,
+              latitude: old.latitude,
+              longitude: old.longitude,
+            ),
+          );
+        }
+      }
+      final loaded = state.copyWith(
         archived: snapshot.archived,
-        drivers: daily('driver', snapshot.drivers, (r) => r.id),
+        drivers: drivers,
         reports: daily('sos_report', snapshot.reports, (r) => r.id),
         complaints: daily('complaint', snapshot.complaints, (r) => r.id),
         ratings: daily('rating', snapshot.ratings, (r) => r.id),
@@ -133,7 +261,6 @@ class AdminController extends Notifier<AdminState> {
         // read state.fareClassClaims forever, which stayed at its
         // empty default.
         fareClassClaims: snapshot.fareClassClaims,
-        reportedChats: snapshot.reportedChats,
         rides: snapshot.rides,
         boundaries: snapshot.boundaries,
         driverCancellations: snapshot.driverCancellations,
@@ -141,8 +268,9 @@ class AdminController extends Notifier<AdminState> {
         loading: false,
         clearConnectionError: true,
       );
+      state = _patchLocations(loaded, duringLoad, session, () {});
     } catch (_) {
-      if (_connectedSession == session) {
+      if (ref.mounted && _connectedSession == session) {
         state = state.copyWith(
           loading: false,
           connectionError:
@@ -151,17 +279,19 @@ class AdminController extends Notifier<AdminState> {
       }
       rethrow;
     } finally {
+      if (identical(_snapshotEvents, duringLoad)) _snapshotEvents = null;
       _loads++;
       _refreshing = false;
-      if (_refreshPending) {
+      if (ref.mounted && _refreshPending) {
         _refreshPending = false;
-        unawaited(refresh());
+        unawaited(_reloadAfterWrite());
       }
     }
   }
 
   Future<void> disconnect() async {
     final session = _connectedSession;
+    _clearLiveWork();
     _connectedSession = null;
     safetyFeedDown.value = false;
     if (session != null) await ref.read(adminRepositoryProvider)?.signOut();
@@ -278,16 +408,43 @@ class AdminController extends Notifier<AdminState> {
       ? List.unmodifiable(state.fareClassClaims)
       : const [];
 
-  Future<void> refreshReportedChats(AdminSession session) async {
+  Future<void> refreshReportedChats(
+    AdminSession session, {
+    bool Function()? whileVisible,
+  }) async {
     if (session.role != AdminRole.lgu) {
       throw StateError('Reported conversations are restricted to LGU review.');
     }
-    if (!_isConnectedAs(session)) return;
+    final owner = _connectedSession;
+    final request = ++_chatRequest;
+    bool current() =>
+        ref.mounted &&
+        request == _chatRequest &&
+        identical(owner, _connectedSession) &&
+        owner?.role == AdminRole.lgu &&
+        _isConnectedAs(session) &&
+        (whileVisible?.call() ?? true);
+    if (!current()) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
-    final reports = await repository.loadReportedChats(session);
-    if (_isConnectedAs(session)) {
-      state = state.copyWith(reportedChats: reports);
+    final index = await repository.loadReportedChatIndex(session);
+    if (!current() || mapEquals(index, _chatIndex)) return;
+    final changed = [
+      for (final entry in index.entries)
+        if (_chatIndex[entry.key] != entry.value) entry.key,
+    ];
+    final reports = {
+      for (final r in state.reportedChats)
+        if (!changed.contains(r.id)) r.id: r,
+      if (changed.isNotEmpty)
+        for (final r in await repository.loadReportedChats(session, changed))
+          r.id: r,
+    };
+    if (current()) {
+      _chatIndex = index;
+      state = state.copyWith(
+        reportedChats: [for (final id in index.keys) ?reports[id]],
+      );
     }
   }
 
@@ -786,10 +943,12 @@ class AdminController extends Notifier<AdminState> {
   /// refresh() snapshot, same reasoning refreshAdminAccounts
   /// establishes for its own LGU-only, low-frequency data.
   Future<void> refreshDriverInvites() async {
-    if (!state.connected) return;
+    final owner = _connectedSession;
+    if (!state.connected || owner?.role != AdminRole.lgu) return;
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) throw StateError('Administrator session expired.');
     final result = await repository.loadDriverInvites();
+    if (!ref.mounted || !identical(owner, _connectedSession)) return;
     state = state.copyWith(
       driverInvites: result.invites,
       todaZoneOptions: result.zones,

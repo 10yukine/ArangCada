@@ -107,6 +107,26 @@ class AdminSession {
       role == AdminRole.lgu ? 'LGU transport desk' : '${toda ?? 'TODA'} desk';
 }
 
+/// A complete driver-location change. A deletion carries the database commit
+/// time so delayed updates cannot bring a removed pin back.
+class AvailabilityPatch {
+  const AvailabilityPatch({
+    required this.id,
+    required this.at,
+    this.zone,
+    this.online = false,
+    this.latitude,
+    this.longitude,
+    this.deleted = false,
+  });
+  final String id;
+  final DateTime at;
+  final String? zone;
+  final bool online;
+  final double? latitude, longitude;
+  final bool deleted;
+}
+
 class Driver {
   const Driver({
     required this.id,
@@ -119,6 +139,7 @@ class Driver {
     required this.enrollmentCode,
     required this.updated,
     this.online = false,
+    this.availabilityUpdatedAt,
     this.latitude,
     this.longitude,
     this.todaZoneId,
@@ -216,6 +237,9 @@ class Driver {
           DateTime.tryParse(row['updated_at']?.toString() ?? '')?.toLocal() ??
           DateTime.now(),
       online: row['is_online'] as bool? ?? false,
+      availabilityUpdatedAt: DateTime.tryParse(
+        row['availability_updated_at']?.toString() ?? '',
+      ),
       latitude: (row['latitude'] as num?)?.toDouble(),
       longitude: (row['longitude'] as num?)?.toDouble(),
       todaZoneId: row['toda_zone_id']?.toString(),
@@ -253,6 +277,7 @@ class Driver {
   final int documents;
   final String enrollmentCode;
   final DateTime updated;
+  final DateTime? availabilityUpdatedAt;
   final bool online;
   final double? latitude;
   final double? longitude;
@@ -314,6 +339,8 @@ class Driver {
       : documentStatuses.values.where((status) => status == 'approved').length;
 
   Driver copyWith({
+    AvailabilityPatch? availability,
+    DateTime? availabilityWatermark,
     DriverStatus? status,
     DateTime? updated,
     String? name,
@@ -342,10 +369,12 @@ class Driver {
     status: status ?? this.status,
     documents: documents,
     enrollmentCode: enrollmentCode,
-    updated: updated ?? this.updated,
-    online: online,
-    latitude: latitude,
-    longitude: longitude,
+    updated: availability?.at ?? updated ?? this.updated,
+    online: availability?.online ?? online,
+    availabilityUpdatedAt:
+        availability?.at ?? availabilityWatermark ?? availabilityUpdatedAt,
+    latitude: availability == null ? latitude : availability.latitude,
+    longitude: availability == null ? longitude : availability.longitude,
     todaZoneId: todaZoneId ?? this.todaZoneId,
     bodyNumber: clearBodyNumber ? null : bodyNumber ?? this.bodyNumber,
     licenseExpiresOn: clearLicenseExpiry
@@ -856,7 +885,7 @@ class Ride {
     required this.rider,
     required this.toda,
     required this.status,
-    required this.updatedMinutes,
+    this.updatedAt,
     this.latitude,
     this.longitude,
     this.driverId,
@@ -884,12 +913,7 @@ class Ride {
       // and Google's terms forbid showing it on this MapLibre map.
       latitude: (availability?['latitude'] as num?)?.toDouble(),
       longitude: (availability?['longitude'] as num?)?.toDouble(),
-      updatedMinutes: updated == null
-          ? 0
-          : DateTime.now()
-                .difference(updated.toLocal())
-                .inMinutes
-                .clamp(0, 999),
+      updatedAt: updated,
       driverId: row['driver_id']?.toString(),
       pickupLabel: row['pickup_label']?.toString(),
       destinationLabel: row['destination_label']?.toString(),
@@ -905,7 +929,25 @@ class Ride {
   /// Null until the assigned driver shares a location.
   final double? latitude;
   final double? longitude;
-  final int updatedMinutes;
+  final DateTime? updatedAt;
+  int ageAt(DateTime now) => updatedAt == null
+      ? 0
+      : now.difference(updatedAt!).inMinutes.clamp(0, 999);
+  int get updatedMinutes => ageAt(DateTime.now());
+
+  Ride withAvailability(AvailabilityPatch patch) => Ride(
+    id: id,
+    driver: driver,
+    rider: rider,
+    toda: toda,
+    status: status,
+    latitude: patch.latitude,
+    longitude: patch.longitude,
+    updatedAt: patch.at,
+    driverId: driverId,
+    pickupLabel: pickupLabel,
+    destinationLabel: destinationLabel,
+  );
   final String? driverId;
   final String? pickupLabel;
   final String? destinationLabel;

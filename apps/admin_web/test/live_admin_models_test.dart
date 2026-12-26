@@ -193,7 +193,11 @@ void main() {
         );
 
         await expectLater(
-          repository.loadReportedChats(session),
+          repository.loadReportedChatIndex(session),
+          throwsStateError,
+        );
+        await expectLater(
+          repository.loadReportedChats(session, ['fixture']),
           throwsStateError,
         );
       },
