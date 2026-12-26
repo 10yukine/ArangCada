@@ -130,6 +130,8 @@ class Driver {
     this.documentNotes = const {},
     this.suspendedUntil,
     this.nextExpiry,
+    this.averageRating,
+    this.ratingCount = 0,
     this.firstName,
     this.lastName,
   });
@@ -225,6 +227,8 @@ class Driver {
       suspendedUntil: DateTime.tryParse(
         row['suspended_until']?.toString() ?? '',
       )?.toLocal(),
+      averageRating: ((row['rating'] as Map?)?['average'] as num?)?.toDouble(),
+      ratingCount: ((row['rating'] as Map?)?['total'] as num?)?.toInt() ?? 0,
       nextExpiry: _earliest([
         row['license_expires_on'],
         ...?(row['document_expiries'] as List?),
@@ -261,6 +265,10 @@ class Driver {
 
   /// The first approved document to run out, the license included.
   final DateTime? nextExpiry;
+
+  /// From commuters. Null when nobody has rated this driver.
+  final double? averageRating;
+  final int ratingCount;
 
   static DateTime? _earliest(List<Object?> days) =>
       (days.map((day) => DateTime.tryParse('$day')).nonNulls.toList()..sort())
@@ -336,6 +344,8 @@ class Driver {
     documentNotes: documentNotes,
     suspendedUntil: suspendedUntil,
     nextExpiry: nextExpiry,
+    averageRating: averageRating,
+    ratingCount: ratingCount,
   );
 }
 

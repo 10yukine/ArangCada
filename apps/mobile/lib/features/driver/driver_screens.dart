@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../core/widgets/rated_avatar.dart';
 import '../../core/widgets/trip_call_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -1054,6 +1055,7 @@ class _PickupModeCard extends ConsumerWidget {
                   name: state.liveCommuterName ?? 'Passenger',
                   detail: '${state.pickup.name} · Cash',
                   imageUrl: state.liveCounterpartAvatarUrl,
+                  tripId: state.liveTripId,
                 ),
               ],
             ),
@@ -1166,6 +1168,7 @@ class _DriverTripModeCard extends ConsumerWidget {
                   name: state.liveCommuterName ?? 'Passenger',
                   detail: '${state.destination?.name ?? 'Destination'} · Cash',
                   imageUrl: state.liveCounterpartAvatarUrl,
+                  tripId: state.liveTripId,
                 ),
                 if (state.completionAvailableAt != null) ...[
                   const SizedBox(height: AppSpacing.xs),
@@ -1248,22 +1251,27 @@ class _PassengerRow extends StatelessWidget {
     required this.name,
     required this.detail,
     this.imageUrl,
+    this.tripId,
   });
 
   final String name;
   final String detail;
   final String? imageUrl;
+  final String? tripId;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       children: [
-        ArangAvatar(
-          name: name,
-          size: 40,
-          background: AppColors.primaryFill,
-          foreground: AppColors.primaryText,
-          imageUrl: imageUrl,
+        RatedAvatar(
+          tripId: tripId,
+          avatar: ArangAvatar(
+            name: name,
+            size: 40,
+            background: AppColors.primaryFill,
+            foreground: AppColors.primaryText,
+            imageUrl: imageUrl,
+          ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(

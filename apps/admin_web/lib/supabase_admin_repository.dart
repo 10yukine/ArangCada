@@ -316,6 +316,7 @@ class SupabaseAdminRepository {
           .from('profiles')
           .select('id, suspended_until')
           .not('suspended_until', 'is', null),
+      client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
       // already returns zero rows for a TODA-scoped admin, so no client-side
@@ -344,8 +345,12 @@ class SupabaseAdminRepository {
     // Always the last element (see the comment where it is queried above),
     // regardless of whether the conditional reportedChats entry shifted it.
     final fareClassClaimRows = _rows(results.last);
-    final suspensionEnds = {
+    final averages = {
       for (final row in _rows(results[results.length - 2]))
+        row['driver_id'].toString(): row,
+    };
+    final suspensionEnds = {
+      for (final row in _rows(results[results.length - 3]))
         row['id'].toString(): row['suspended_until'],
     };
     final locations = {
@@ -419,6 +424,7 @@ class SupabaseAdminRepository {
             'document_paths':
                 documentPaths[row['driver_id']?.toString()] ??
                 const <String, String>{},
+            'rating': averages[row['driver_id']?.toString()],
             'suspended_until': suspensionEnds[row['driver_id']?.toString()],
             'document_expiries': [
               for (final document in documentRows)

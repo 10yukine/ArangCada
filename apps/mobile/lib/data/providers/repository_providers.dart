@@ -298,3 +298,16 @@ final geocodingRepositoryProvider = Provider<GeocodingRepository>((ref) {
 final locationRepositoryProvider = Provider<LocationRepository>((ref) {
   return const GeolocatorLocationRepository();
 });
+
+/// Under a profile photo: the signed-in person's own average, or that of the
+/// other person on the trip. A failed read shows nothing rather than an error.
+final averageRatingProvider = FutureProvider.autoDispose
+    .family<AverageRating?, String?>((ref, tripId) async {
+      try {
+        return await ref
+            .watch(accountRulesRepositoryProvider)
+            ?.averageRating(tripId);
+      } catch (_) {
+        return null;
+      }
+    });

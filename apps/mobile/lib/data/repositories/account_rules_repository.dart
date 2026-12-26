@@ -34,6 +34,7 @@ class ReportAboutMe {
 }
 
 typedef BlockedPerson = ({String id, String name});
+typedef AverageRating = ({double? average, int total});
 
 /// Reports about the signed-in person and the people they chose not to ride
 /// with. Every rule behind these is enforced on the server.
@@ -45,11 +46,28 @@ abstract class AccountRulesRepository {
   Future<void> answer(String reportId, String statement);
   Future<List<BlockedPerson>> blockedPeople();
   Future<void> unblock(String personId);
+
+  /// The caller's own, or that of the other person on [tripId] while the trip
+  /// is live. Null when there is nothing to show.
+  Future<AverageRating?> averageRating(String? tripId);
 }
 
 class SupabaseAccountRulesRepository implements AccountRulesRepository {
   SupabaseAccountRulesRepository(this._client);
   final SupabaseClient _client;
+
+  @override
+  Future<AverageRating?> averageRating(String? tripId) async {
+    final rows =
+        await _client.rpc('average_rating', params: {'p_trip_id': tripId})
+            as List;
+    if (rows.isEmpty) return null;
+    final row = rows.first as Map<String, dynamic>;
+    return (
+      average: (row['average'] as num?)?.toDouble(),
+      total: (row['total'] as num).toInt(),
+    );
+  }
 
   @override
   Future<List<ReportAboutMe>> reportsAboutMe() async => [

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -403,6 +404,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 driverName: state.liveDriverName ?? 'Your driver',
                 todaName: state.liveTodaName,
                 driverAvatarUrl: state.liveCounterpartAvatarUrl,
+                tripId: state.liveTripId,
                 awaitingConfirmation: _awaitingConfirmation,
                 secondsLeft: _secondsLeft,
                 canConfirmArrival:
@@ -484,6 +486,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
     required this.etaFallback,
     required this.driverName,
     this.driverAvatarUrl,
+    this.tripId,
     required this.awaitingConfirmation,
     required this.secondsLeft,
     required this.canConfirmArrival,
@@ -503,6 +506,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
   final bool etaFallback;
   final String driverName;
   final String? driverAvatarUrl;
+  final String? tripId;
   final bool awaitingConfirmation;
   final int secondsLeft;
   final bool canConfirmArrival;
@@ -541,10 +545,13 @@ class _ActiveTripSheetBody extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2, right: AppSpacing.sm),
-              child: ArangAvatar(
-                name: driverName,
-                size: 44,
-                imageUrl: driverAvatarUrl,
+              child: RatedAvatar(
+                tripId: tripId,
+                avatar: ArangAvatar(
+                  name: driverName,
+                  size: 44,
+                  imageUrl: driverAvatarUrl,
+                ),
               ),
             ),
             Expanded(

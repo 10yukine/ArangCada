@@ -10,6 +10,8 @@ class _Rules implements AccountRulesRepository {
   List<BlockedPerson> blocked = [(id: 'd1', name: 'Marco Cruz')];
 
   @override
+  Future<AverageRating?> averageRating(String? tripId) async => null;
+  @override
   Future<List<ReportAboutMe>> reportsAboutMe() async => [
     ReportAboutMe(
       id: 'r1',

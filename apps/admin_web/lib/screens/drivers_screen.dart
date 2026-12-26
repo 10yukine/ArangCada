@@ -770,6 +770,14 @@ Future<void> _showDriver(
                               width: column,
                             ),
                             LabelValue('License expiry', expiry, width: column),
+                            if (driver.averageRating case final average?)
+                              LabelValue(
+                                'Average rating',
+                                '★ ${average.toStringAsFixed(1)} from '
+                                    '${driver.ratingCount} '
+                                    '${driver.ratingCount == 1 ? 'commuter' : 'commuters'}',
+                                width: column,
+                              ),
                             if (driver.status == DriverStatus.suspended)
                               LabelValue(
                                 'Suspended until',

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
@@ -438,12 +439,14 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        ArangAvatar(
-          name: name,
-          size: 52,
-          background: isDriver ? AppColors.primary : AppColors.primaryFill,
-          foreground: isDriver ? Colors.white : AppColors.primaryText,
-          imageUrl: imageUrl,
+        RatedAvatar(
+          avatar: ArangAvatar(
+            name: name,
+            size: 52,
+            background: isDriver ? AppColors.primary : AppColors.primaryFill,
+            foreground: isDriver ? Colors.white : AppColors.primaryText,
+            imageUrl: imageUrl,
+          ),
         ),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
