@@ -1,10 +1,14 @@
 import 'dart:async';
 
+import 'package:arangcada/app/text_size.dart';
+import 'package:arangcada/app/theme/app_colors.dart';
+import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/features/profile/profile_detail_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,6 +55,97 @@ void main() {
   Widget harness() => ProviderScope(
     overrides: [demoStateProvider.overrideWithValue(state)],
     child: const MaterialApp(home: AppSettingsScreen()),
+  );
+
+  testWidgets('four discrete text size stops update the preference', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      final finder = find.byType(Slider);
+      final container = ProviderScope.containerOf(tester.element(finder));
+      Slider slider() => tester.widget<Slider>(finder);
+      expect(slider().divisions, 3);
+      expect(slider().min, 0);
+      expect(slider().max, 3);
+      expect(slider().value, 0);
+      expect(slider().semanticFormatterCallback!(0), 'Regular');
+      SemanticsData sliderData() {
+        SemanticsData? result;
+        void visit(SemanticsNode node) {
+          final data = node.getSemanticsData();
+          if (data.hasAction(SemanticsAction.increase) &&
+              data.hasAction(SemanticsAction.decrease)) {
+            result = data;
+          }
+          node.visitChildren((child) {
+            visit(child);
+            return true;
+          });
+        }
+
+        visit(tester.getSemantics(finder));
+        return result!;
+      }
+
+      final data = sliderData();
+      expect(data.value, 'Regular');
+      expect(data.hasAction(SemanticsAction.increase), isTrue);
+      expect(find.text('Regular'), findsOneWidget);
+      final track = tester.getRect(finder).deflate(24);
+      for (final size in TextSize.values) {
+        await tester.tapAt(
+          Offset(track.left + track.width * size.index / 3, track.center.dy),
+        );
+        await tester.pumpAndSettle();
+        expect(container.read(textSizeProvider), size);
+        expect(slider().value, size.index.toDouble());
+      }
+      expect(slider().semanticFormatterCallback!(3), 'Regular +++');
+      final largest = sliderData();
+      expect(largest.value, 'Regular +++');
+      expect(largest.hasAction(SemanticsAction.decrease), isTrue);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets(
+    'text size slider responds to keyboard and max-size phone layout is safe in dark mode',
+    (tester) async {
+      AppColors.dark = true;
+      addTearDown(() => AppColors.dark = false);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [demoStateProvider.overrideWithValue(state)],
+          child: MaterialApp(
+            theme: AppTheme.current,
+            home: const AppSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final finder = find.byType(Slider);
+      await tester.ensureVisible(finder);
+      final slider = tester.widget<Slider>(finder);
+      slider.focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(tester.element(finder));
+      expect(container.read(textSizeProvider), TextSize.regularPlus);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(container.read(textSizeProvider), TextSize.normal);
+      expect(tester.takeException(), isNull);
+    },
   );
 
   testWidgets('offers account deletion instead of clearing local data', (
