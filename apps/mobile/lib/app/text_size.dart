@@ -5,9 +5,10 @@ import 'package:hive/hive.dart';
 /// How large the app's text is, on top of the phone's own setting. The largest
 /// is the most every screen has been checked to fit.
 enum TextSize {
-  normal('Normal', 1),
-  large('Large', 1.15),
-  extraLarge('Extra large', 1.3);
+  normal('Regular', 1),
+  regularPlus('Regular +', 1.08),
+  large('Regular ++', 1.15),
+  extraLarge('Regular +++', 1.3);
 
   const TextSize(this.label, this.scale);
   final String label;
@@ -15,10 +16,12 @@ enum TextSize {
 
   /// The larger of the phone's setting and this one, within what fits.
   TextScaler applyTo(TextScaler phone) {
-    final fitted = phone.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.3);
-    return this == normal || fitted.scale(16) >= 16 * scale
-        ? fitted
-        : TextScaler.linear(scale);
+    // Keep the established system bounds and apply the selected minimum to
+    // each font size, preserving Android's non-linear accessibility scaling.
+    return phone.clamp(
+      minScaleFactor: this == normal ? 0.9 : scale,
+      maxScaleFactor: 1.3,
+    );
   }
 }
 
