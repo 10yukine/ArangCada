@@ -63,6 +63,39 @@ class _Rules implements AccountRulesRepository {
 }
 
 void main() {
+  for (final accessible in [false, true]) {
+    testWidgets(
+      'unblocking updates list, announcing only when needed ($accessible)',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              accountRulesRepositoryProvider.overrideWithValue(_Rules()),
+            ],
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(accessibleNavigation: accessible),
+                child: child!,
+              ),
+              home: const ReportsAndBlocksScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Unblock'));
+        await tester.tap(find.text('Unblock'));
+        await tester.pumpAndSettle();
+        expect(find.text('Marco Cruz'), findsNothing);
+        expect(
+          find.text('You unblocked Marco Cruz.'),
+          accessible ? findsOneWidget : findsNothing,
+        );
+      },
+    );
+  }
+
   for (final partial in [false, true]) {
     testWidgets('missing reports, blocks available: $partial', (tester) async {
       final rules = _Unavailable()..offline = partial;
@@ -186,5 +219,6 @@ void main() {
     await tester.tap(find.text('Unblock'));
     await tester.pumpAndSettle();
     expect(find.text('Marco Cruz'), findsNothing);
+    expect(find.textContaining('You unblocked'), findsNothing);
   });
 }

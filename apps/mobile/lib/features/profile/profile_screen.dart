@@ -177,9 +177,13 @@ class ProfileScreen extends ConsumerWidget {
       await auth.updateAvatarPath(path);
       if (!context.mounted) return;
       _dismissLoadingDialog(context);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Profile photo updated.')));
+      // The refreshed avatar already shows the result. Keep the announcement
+      // for people who may not see that change.
+      if (MediaQuery.accessibleNavigationOf(context)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Profile photo updated.')),
+        );
+      }
     } on DemoAuthException catch (error) {
       if (!context.mounted) return;
       _dismissLoadingDialog(context);
