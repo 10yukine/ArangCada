@@ -50,8 +50,9 @@ class _Rules implements AccountRulesRepository {
   ];
   @override
   Future<void> answer(String reportId, String statement) async {
-    if (failAnswer)
+    if (failAnswer) {
       throw const PostgrestException(message: 'private database info');
+    }
     answers.add(statement);
   }
 
