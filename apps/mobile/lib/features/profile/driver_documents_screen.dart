@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' show ClientException;
 import 'package:image_picker/image_picker.dart';
 
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/empty_state_card.dart';
@@ -177,6 +178,79 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
         onAction: _reload,
       );
     }
+    // Keep the first record of each type, just as the viewer and upload flow do.
+    final byType = <String, DriverDocument>{};
+    for (final document in records.documents) {
+      byType.putIfAbsent(document.type, () => document);
+    }
+    final required = DriverDocument.required;
+    final onFile = required.where(byType.containsKey).length;
+    final optional = DriverDocument.labels.keys.where(
+      (type) => !required.contains(type),
+    );
+    final filedExtras = optional.where(byType.containsKey).toList();
+    final missingExtras = optional
+        .where((type) => !byType.containsKey(type))
+        .toList();
+
+    Widget documentRow(String type) {
+      final document = byType[type];
+      final action = !records.uploadsAvailable || snapshot.hasError
+          ? null
+          : _sending == type
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : TextButton(
+              onPressed: _sending == null && !snapshot.isLoading
+                  ? () => _sendDocument(type)
+                  : null,
+              child: Text(document == null ? 'Add photo' : 'Replace'),
+            );
+      // On compact screens reserve the whole text column for the label and
+      // office note; don't squeeze them between a trailing button and padding.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 350 ||
+              MediaQuery.textScalerOf(context).scale(16) > 20;
+          final details = document == null
+              ? 'Not uploaded'
+              : [
+                  _status(document.status),
+                  ?_expiry(document),
+                  if (document.rejectionReason?.trim().isNotEmpty == true)
+                    document.rejectionReason!,
+                ].join('\n');
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+            ),
+            title: Text(DriverDocument.labels[type]!),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(details), if (stacked && action != null) action],
+            ),
+            trailing: stacked || action == null
+                ? (document != null && action == null
+                      ? const Icon(Icons.chevron_right)
+                      : null)
+                : action,
+            onTap: document == null
+                ? null
+                : () => showDialog<void>(
+                    context: context,
+                    builder: (_) => _DocumentViewer(
+                      repository: repository,
+                      document: document,
+                    ),
+                  ),
+          );
+        },
+      );
+    }
+
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.md),
       children: [
@@ -194,83 +268,133 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
             ),
           ),
         ],
-        Text('Registration', style: AppTypography.h2),
-        const SizedBox(height: AppSpacing.xs),
-        _RecordField('Registration status', _status(records.status)),
-        if (records.rejectionReason != null)
-          _RecordField('Review note', records.rejectionReason),
-        _RecordField('TODA', records.toda),
-        _RecordField('Body number', records.bodyNumber),
-        _RecordField('Plate number', records.plateNumber),
-        _RecordField('Licence expiry', records.licenceExpiresOn),
-        if (records.documents.any((doc) => doc.type == 'mtop_franchise'))
-          const _RecordField(
-            'MTOP / franchise number',
-            'See your uploaded franchise permit below.',
+        _Panel(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text('Registration', style: AppTypography.h2),
+                    ),
+                    _RegistrationBadge(records.status),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                if (records.rejectionReason?.trim().isNotEmpty == true)
+                  _RecordField('Review note', records.rejectionReason),
+                _RecordField('TODA', records.toda),
+                _RecordField('Plate number', records.plateNumber),
+                if (records.licenceExpiresOn != null)
+                  _RecordField('Licence expiry', records.licenceExpiresOn),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Registration details'),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  children: [
+                    _RecordField('Body number', records.bodyNumber),
+                    if (records.licenceExpiresOn == null)
+                      const _RecordField('Licence expiry', null),
+                    if (byType.containsKey('mtop_franchise'))
+                      const _RecordField(
+                        'MTOP / franchise number',
+                        'See your uploaded franchise permit below.',
+                      ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        const Divider(height: AppSpacing.xxl),
-        Text('Documents', style: Theme.of(context).textTheme.titleLarge),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Semantics(
+          header: true,
+          child: Text('Required documents', style: AppTypography.h2),
+        ),
+        Text(
+          '$onFile of ${required.length} on file',
+          style: AppTypography.label.copyWith(color: AppColors.primaryText),
+        ),
         const SizedBox(height: AppSpacing.xs),
         Text(
           snapshot.hasError
               ? 'These document details may be out of date.'
               : records.uploadsAvailable
-              ? 'Add or replace photos here for review by your LGU/TODA office. You can also bring the documents in person.'
+              ? 'Send a photo for LGU/TODA review or bring the document to your office.'
               : 'Tap a document to view it. Bring new or replacement documents to your LGU/TODA office.',
           style: AppTypography.bodySm,
         ),
         if (records.documents.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+            padding: EdgeInsets.only(top: AppSpacing.xs),
             child: Text('No documents have been uploaded yet.'),
           ),
-        for (final entry in DriverDocument.labels.entries)
-          Builder(
-            builder: (context) {
-              final matches = records.documents.where(
-                (d) => d.type == entry.key,
-              );
-              final document = matches.isEmpty ? null : matches.first;
-              return ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(entry.value),
-                subtitle: Text(
-                  document == null
-                      ? 'Not uploaded'
-                      : [
-                          _status(document.status),
-                          ?_expiry(document),
-                          if (document.rejectionReason != null)
-                            document.rejectionReason!,
-                        ].join('\n'),
-                ),
-                trailing: !records.uploadsAvailable || snapshot.hasError
-                    ? (document == null
-                          ? null
-                          : const Icon(Icons.chevron_right))
-                    : _sending == entry.key
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : TextButton(
-                        onPressed: _sending == null && !snapshot.isLoading
-                            ? () => _sendDocument(entry.key)
-                            : null,
-                        child: Text(document == null ? 'Add photo' : 'Replace'),
-                      ),
-                onTap: document == null
-                    ? null
-                    : () => showDialog<void>(
-                        context: context,
-                        builder: (_) => _DocumentViewer(
-                          repository: repository,
-                          document: document,
-                        ),
-                      ),
-              );
-            },
+        const SizedBox(height: AppSpacing.xs),
+        _Panel(
+          child: Column(
+            children: [
+              for (final type in required) ...[
+                if (type != required.first) const Divider(height: 1),
+                documentRow(type),
+              ],
+            ],
           ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        // An existing optional document may carry a rejection or expiry.
+        // Only hide empty slots; all filed items stay directly accessible.
+        _Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (filedExtras.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    0,
+                  ),
+                  child: Semantics(
+                    header: true,
+                    child: Text('Optional documents', style: AppTypography.h2),
+                  ),
+                ),
+                for (final type in filedExtras) documentRow(type),
+              ],
+              if (missingExtras.isNotEmpty)
+                ExpansionTile(
+                  title: Text(
+                    filedExtras.isEmpty
+                        ? 'Optional documents'
+                        : 'Other optional documents',
+                  ),
+                  subtitle: Text(
+                    filedExtras.isEmpty
+                        ? 'None on file'
+                        : '${missingExtras.length} not on file',
+                  ),
+                  tilePadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  children: [
+                    for (final type in missingExtras) documentRow(type),
+                  ],
+                ),
+            ],
+          ),
+        ),
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           onPressed: snapshot.isLoading || _sending != null ? null : _reload,
@@ -314,6 +438,55 @@ String _status(String value) => switch (value) {
   'unverified' => 'Not verified',
   _ => 'Status unavailable',
 };
+
+class _RegistrationBadge extends StatelessWidget {
+  const _RegistrationBadge(this.status);
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (fill, ink) = switch (status) {
+      'approved' => (AppColors.greenFill, AppColors.greenDark),
+      'pending' ||
+      'pending_review' => (AppColors.amberFill, AppColors.amberText),
+      'suspended' || 'rejected' => (AppColors.dangerFill, AppColors.dangerDark),
+      _ => (AppColors.neutralFill, AppColors.textSecondary),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.xxs,
+        ),
+        child: Text(
+          _status(status),
+          semanticsLabel: 'Registration status: ${_status(status)}',
+          style: AppTypography.label.copyWith(color: ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.surface,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: AppColors.border),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
 
 class _RecordField extends StatelessWidget {
   const _RecordField(this.label, this.value);

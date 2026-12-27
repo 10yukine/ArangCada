@@ -103,6 +103,104 @@ void main() {
   );
 
   testWidgets(
+    'registration summary and required papers stay visible while optional additions fold away',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'pending_review',
+        toda: 'Test TODA',
+        plateNumber: 'ABC123',
+        bodyNumber: 'Body 14',
+        licenceExpiresOn: '2027-09-01',
+        rejectionReason: 'Bring the original permit',
+        documents: [_document],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Pending review'), findsOneWidget);
+      expect(find.text('Bring the original permit'), findsOneWidget);
+      expect(find.text('2027-09-01'), findsOneWidget);
+      expect(find.text('Body 14'), findsNothing);
+      await tester.tap(find.text('Registration details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Body 14'), findsOneWidget);
+      await tester.tap(find.text('Registration details'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('1 of 4 on file'), 150);
+      expect(find.text('Required documents'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Optional documents'), 180);
+      expect(find.text('Vehicle photo (optional)'), findsNothing);
+      await tester.tap(find.text('Optional documents'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Vehicle photo (optional)'),
+        180,
+      );
+      expect(find.text('Vehicle photo (optional)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'small screen and large text keep long notes and submitted optional records available',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const note =
+          'The seal on the clearance is not readable. Bring a copy showing the full seal.';
+      repository.records = const DriverRecords(
+        status: 'approved',
+        toda: 'Northern district tricycle operators and drivers association',
+        documents: [
+          DriverDocument(
+            id: 'extra',
+            type: 'barangay_clearance',
+            status: 'rejected',
+            rejectionReason: note,
+          ),
+        ],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.textContaining(note), 100);
+      expect(find.text('Barangay clearance (optional)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.textContaining(note));
+      expect(find.text('Optional documents'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'empty checklists do not count optional records or imply approval',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'unverified',
+        documents: [],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Not verified'), findsOneWidget);
+      expect(find.text('0 of 4 on file'), findsOneWidget);
+      expect(find.text('No documents have been uploaded yet.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('MTOP / franchise permit'),
+        180,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'MTOP / franchise permit'),
+          matching: find.text('Add photo'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
+  testWidgets(
     'legacy records remain viewable without offering unusable uploads',
     (tester) async {
       repository.records = const DriverRecords(
