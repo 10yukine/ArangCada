@@ -317,23 +317,54 @@ function makeJourneyTactile(cancelScroll,reduce) {
   const turn=document.querySelector('[data-trike-spin]'), v=turn.closest('.vehicle');
   const canvas=v.querySelector('canvas'), ctx=canvas.getContext('2d');
   const flick=document.querySelector('[data-receipt-flick]'),paper=document.getElementById('paper');
-  const frames=journeyTurns.frames, cache=new Map(), n=frames.length;
+  const frames=journeyTurns.frames, n=frames.length;
   const limit=(x,a,b)=>Math.max(a,Math.min(b,x));
   const unit=x=>((x%360)+360)%360, key=i=>((i%n)+n)%n;
   const ease=(a,b,x)=>{const u=limit((x-a)/(b-a),0,1);return u*u*(3-2*u);};
   let g=0, userAngle=0, shownAngle=0, trikeRaf=0, track=null, turnEnabled=true, lastPaint='', queued=false;
   let paperPose=null, toss=null, paperRaf=0, blockClickUntil=0;
   let dx=0,dy=0,r=0,px=0,py=0,rv=0;
-  function image(i) {
-    i=key(i);
-    if(cache.has(i)){const p=cache.get(i);cache.delete(i);cache.set(i,p);return p;}
-    const im=new Image(840,704), record={image:im,ready:false};
-    cache.set(i,record);
-    if(cache.size>12)cache.delete(cache.keys().next().value);
-    im.onload=()=>{record.ready=true;if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;showTurn();});}};
-    im.src=frames[i];
-    return record;
+  // turn-loader:start
+  // Frames load nearest-first from the angle being shown, two at a time, so
+  // on a slow connection the frame a drag needs arrives before the others,
+  // and a frame far behind the drag stops holding the link. While a frame is
+  // still loading, the nearest one already loaded stands in for it.
+  function makeTurnLoader(frames,onReady,{concurrent=2,makeImage=()=>new Image(840,704)}={}){
+    const n=frames.length, slots=new Array(n).fill(null), key=i=>((i%n)+n)%n;
+    let want=0, busy=0, started=false;
+    const dist=(a,b)=>{const d=Math.abs(a-b)%n;return Math.min(d,n-d);};
+    function load(i){
+      const rec={image:makeImage(),ready:false,failed:false};
+      slots[i]=rec;busy++;
+      rec.image.decoding='async';
+      rec.image.onload=()=>{rec.ready=true;busy--;onReady(i);pump();};
+      rec.image.onerror=()=>{rec.failed=true;busy--;pump();};
+      rec.image.src=frames[i];
+    }
+    function pump(){
+      if(!started)return;
+      for(let i=0;i<n;i++){
+        const r=slots[i];
+        if(r&&!r.ready&&!r.failed&&dist(i,want)>3){r.image.onload=r.image.onerror=null;r.image.src='';slots[i]=null;busy--;}
+      }
+      for(let d=0;d<=n>>1&&busy<concurrent;d++){
+        for(const j of d?[want+d,want-d]:[want]){const k=key(j);if(!slots[k]&&busy<concurrent)load(k);}
+      }
+    }
+    return {
+      start(){if(!started){started=true;pump();}},
+      aim(i){i=key(i);if(i!==want){want=i;pump();}},
+      warm(i){i=key(i);if(!slots[i])load(i);},
+      get(i){const r=slots[key(i)];return r&&r.ready?r:null;},
+      nearest(i){
+        i=key(i);
+        for(let d=0;d<=n>>1;d++)for(const j of d?[i+d,i-d]:[i]){const r=slots[key(j)];if(r&&r.ready)return {index:key(j),record:r};}
+        return null;
+      },
+    };
   }
+  // turn-loader:end
+  const frameLoader=makeTurnLoader(frames,()=>{if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;showTurn();});}});
   function drawTurn(a) {
     const yaw=unit(a);
     const actual=Math.round(yaw)%360;
@@ -343,17 +374,19 @@ function makeJourneyTactile(cancelScroll,reduce) {
     if(!ctx || yaw<.12 || yaw>359.88){
       canvas.hidden=true;v.removeAttribute('data-turned');v.dataset.turnFrame='0';lastPaint='';return;
     }
-    const i=key(Math.floor(yaw/journeyTurns.step+.5)), exact=image(i);
+    const i=key(Math.floor(yaw/journeyTurns.step+.5));
+    frameLoader.aim(i);
     // Each slot is an actual render of this object. Cross-blending adjacent
-    // angles would show two roofs/wheels when the model is held still.
-    if(track||trikeRaf){image(i-1);image(i+1);}
-    if(!exact.ready)return;
-    const fram=i, paintKey='frame:'+fram;
+    // angles would show two roofs/wheels when the model is held still, so a
+    // missing frame is replaced by the nearest whole one, never a blend.
+    const exact=frameLoader.get(i), shown=exact?{index:i,record:exact}:frameLoader.nearest(i);
+    if(!shown)return;
+    const fram=shown.index, paintKey='frame:'+fram;
     if(paintKey===lastPaint)return;
     lastPaint=paintKey;
     ctx.clearRect(0,0,840,704);
     ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
-    ctx.drawImage(exact.image,0,0,840,704);
+    ctx.drawImage(shown.record.image,0,0,840,704);
     canvas.hidden=false;v.setAttribute('data-turned','');v.dataset.turnFrame=String(fram);
   }
   function showTurn(){
@@ -384,7 +417,7 @@ function makeJourneyTactile(cancelScroll,reduce) {
   turn.addEventListener('pointerdown',e=>{
     if(e.button!==0||!e.isPrimary||!turnEnabled)return;
     stopTurn();cancelScroll();track=pointerBase(turn,e);
-    const i=Math.round(unit(userAngle)/10);for(let d=-2;d<=2;d++) image(i+d);
+    frameLoader.start();frameLoader.aim(Math.round(unit(userAngle)/journeyTurns.step));
   });
   turn.addEventListener('pointermove',e=>{
     if(track?.id!==e.pointerId)return;
@@ -415,15 +448,11 @@ function makeJourneyTactile(cancelScroll,reduce) {
   });
   if(ctx){
     turn.hidden=false;
-    const warm=()=>{image(0);image(1);image(35)};
+    const warm=()=>{frameLoader.warm(0);frameLoader.warm(1);frameLoader.warm(35);};
     if(window.requestIdleCallback)requestIdleCallback(warm,{timeout:350});else setTimeout(warm,120);
-    // The frames are separate files now (assets/turn/v1). Fetch all of them
-    // into the browser cache the first time someone reaches for the control,
-    // not on page load, so a fast drag on a slow network doesn't stall on
-    // frames the 12-entry cache above never asked for.
-    let fetched=null;
-    const fetchAll=()=>{if(fetched)return;fetched=frames.map(src=>{const im=new Image();im.decoding='async';im.src=src;return im;});};
-    for(const type of ['pointerenter','pointerdown','focus','touchstart'])turn.addEventListener(type,fetchAll,{once:true,passive:true});
+    // The frames are separate files (assets/turn/v1). Start loading the rest
+    // the first time someone reaches for the control, not on page load.
+    for(const type of ['pointerenter','pointerdown','focus','touchstart'])turn.addEventListener(type,()=>frameLoader.start(),{once:true,passive:true});
   }
 
   let active=false,scale=1;flick.disabled=true;
