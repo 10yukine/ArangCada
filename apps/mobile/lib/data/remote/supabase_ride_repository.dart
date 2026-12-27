@@ -28,9 +28,12 @@ class SupabaseRideRepository extends ChangeNotifier {
     this._location,
     this._fares, {
     this._geocoding,
-  }) {
+  }) : _gpsOwner = _client.auth.currentUser?.id {
     _subscribeToTrips();
-    if (_isDriver) _subscribeToAvailability(_userId);
+    if (_isDriver) {
+      _state.addListener(_syncDriverPublisher);
+      _subscribeToAvailability(_userId);
+    }
   }
 
   static const completionWindow = Duration(seconds: 60);
@@ -70,6 +73,23 @@ class SupabaseRideRepository extends ChangeNotifier {
   StreamSubscription<List<Map<String, dynamic>>>? _locationSubscription;
   Timer? _locationTicker;
   Future<void>? _publishInFlight;
+  int? _publishingSession;
+  Future<LocationFix?>? _sampleInFlight;
+  Future<LocationFix>? _driverFixInFlight;
+  int _locationSession = 0;
+  final String? _gpsOwner;
+  ({LocationFix? fix, LocationFailure? error})? _publishedGps;
+
+  /// In-memory only, scoped to this driver's current publishing session.
+  ({LocationFix? fix, LocationFailure? error})? get publishedGps =>
+      _canPublish ? _publishedGps : null;
+
+  /// The offline dashboard and the go-online permission/fix check may overlap.
+  /// Join only a pending read, never reuse a completed fix for a new request.
+  Future<LocationFix> readDriverFix() => _driverFixInFlight ??= _location
+      .currentLocation()
+      .whenComplete(() => _driverFixInFlight = null);
+
   bool _checkingRiderArrival = false;
   String? _riderArrivalReportedTripId;
   DateTime? _lastHeartbeatOk;
@@ -402,7 +422,7 @@ class SupabaseRideRepository extends ChangeNotifier {
             if (_state.driverTrip.isOnline) {
               _ensureLocationUpdates();
             } else {
-              _locationTicker?.cancel();
+              _stopLocationUpdates();
             }
           }
           _state.driverChanged();
@@ -500,8 +520,10 @@ class SupabaseRideRepository extends ChangeNotifier {
   }
 
   Future<void> setDriverOnline(bool online) async {
+    if (!_ownsDriverSession) return;
     LocationFix? fix;
-    if (online) fix = await _location.currentLocation();
+    if (online) fix = await readDriverFix();
+    if (!_ownsDriverSession) return;
     if (fix?.isCoarse ?? false) {
       throw const LocationFailure(
         LocationFailureReason.unavailable,
@@ -517,6 +539,7 @@ class SupabaseRideRepository extends ChangeNotifier {
         'p_lng': coordinate?.longitude,
       },
     );
+    if (!_ownsDriverSession) return;
     final row = _row(result);
     final latitude = row['latitude'] as num?;
     final longitude = row['longitude'] as num?;
@@ -531,12 +554,20 @@ class SupabaseRideRepository extends ChangeNotifier {
         ? DriverTripStatus.available
         : DriverTripStatus.offline;
     _heartbeatAccepted();
-    _state.driverChanged();
     if (online) {
-      _startLocationUpdates();
+      // Reuse the entry fix for the immediate heartbeat if it is still fresh.
+      _startLocationUpdates(
+        initialFix:
+            fix != null &&
+                DateTime.now().difference(fix.timestamp).abs() <=
+                    _locationInterval()
+            ? fix
+            : null,
+      );
     } else {
-      _locationTicker?.cancel();
+      _stopLocationUpdates();
     }
+    _state.driverChanged();
     notifyListeners();
   }
 
@@ -583,7 +614,7 @@ class SupabaseRideRepository extends ChangeNotifier {
   }
 
   void _showOffline() {
-    _locationTicker?.cancel();
+    _stopLocationUpdates();
     _heartbeatStale = false;
     _state.driverTrip.status = DriverTripStatus.offline;
     _state.driverChanged();
@@ -733,20 +764,52 @@ class SupabaseRideRepository extends ChangeNotifier {
     _applyTrip(_row(result));
     if (name == 'accept_ride' || name == 'start_trip') _startLocationUpdates();
     if (name == 'complete_trip' || name == 'cancel_ride') {
-      _locationTicker?.cancel();
+      _stopLocationUpdates();
     }
   }
 
-  void _startLocationUpdates() {
-    if (!_isDriver) return;
+  void _stopLocationUpdates() {
+    _locationSession++;
+    _locationTicker?.cancel();
+    _locationTicker = null;
+    _publishedGps = null;
+    _sampleInFlight = null;
+    // A request that already reached the network cannot be cancelled. Keep
+    // that write in flight until it settles, even across an offline/online
+    // transition, rather than starting a second routine location write.
+  }
+
+  bool get _ownsDriverSession =>
+      !_disposed &&
+      _isDriver &&
+      _gpsOwner != null &&
+      _gpsOwner == _client.auth.currentUser?.id &&
+      _client.auth.currentUser?.email?.toLowerCase() ==
+          _state.currentUser?.email.toLowerCase();
+
+  bool get _canPublish =>
+      _ownsDriverSession &&
+      _state.driverTrip.isOnline &&
+      _state.driverTrip.status != DriverTripStatus.completed;
+
+  // A restored active trip may arrive before its availability row.
+  void _syncDriverPublisher() {
+    if (_canPublish) {
+      _ensureLocationUpdates();
+    } else if (_locationTicker != null) {
+      _stopLocationUpdates();
+    }
+  }
+
+  void _startLocationUpdates({LocationFix? initialFix}) {
+    if (!_canPublish) return;
     _lastHeartbeatOk ??= DateTime.now();
-    unawaited(_publishLocation());
     _scheduleNextLocationUpdate();
+    unawaited(_refreshLocation(initialFix: initialFix));
   }
 
   void _ensureLocationUpdates() {
-    if (_locationTicker?.isActive ?? false) return;
-    _startLocationUpdates();
+    if (_canPublish && _locationTicker == null) _startLocationUpdates();
   }
 
   void _heartbeatAccepted() {
@@ -774,41 +837,109 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   void _scheduleNextLocationUpdate() {
     _locationTicker?.cancel();
-    if (_disposed || !_state.driverTrip.isOnline) return;
+    if (!_canPublish) {
+      _stopLocationUpdates();
+      return;
+    }
+    final session = _locationSession;
     _locationTicker = Timer(_locationInterval(), () async {
-      await _publishLocation();
-      _scheduleNextLocationUpdate();
+      await _refreshLocation();
+      if (_locationSession == session) _scheduleNextLocationUpdate();
     });
+  }
+
+  /// Refresh the dashboard GPS now. A held write must not block this read.
+  Future<void> refreshDriverGps() => _refreshLocation();
+
+  Future<void> _refreshLocation({LocationFix? initialFix}) async {
+    if (!_canPublish) return;
+    final session = _locationSession;
+    // If the network is slow, skip the write this tick, not the device fix.
+    // Do not enqueue old fixes for replay when the network returns.
+    if (_publishInFlight == null) {
+      unawaited(_publishLocation(initialFix: initialFix));
+    }
+    await _sampleLocation(session, initialFix);
+    _updateHeartbeatStale(session);
   }
 
   @visibleForTesting
   Future<void> publishLocationNow() => _publishLocation();
 
+  bool _isCurrentLocationSession(int session) =>
+      _canPublish && session == _locationSession;
+
+  Future<LocationFix?> _sampleLocation(int session, LocationFix? initialFix) {
+    if (!_isCurrentLocationSession(session)) return Future.value();
+    return _sampleInFlight ??= _sampleLocationOnce(session, initialFix)
+        .whenComplete(() {
+          if (session == _locationSession) _sampleInFlight = null;
+        });
+  }
+
+  Future<LocationFix?> _sampleLocationOnce(
+    int session,
+    LocationFix? initialFix,
+  ) async {
+    try {
+      // Await even the initial fix so _sampleInFlight is installed before
+      // notifying listeners.
+      final fix = await (initialFix == null
+          ? readDriverFix()
+          : Future.value(initialFix));
+      if (!_isCurrentLocationSession(session)) return null;
+      _publishedGps = (fix: fix, error: null);
+      if (!fix.isCoarse) _state.liveDriverLocation = fix.coordinate;
+      _state.driverChanged();
+      return fix;
+    } on LocationFailure catch (failure) {
+      if (_isCurrentLocationSession(session)) {
+        _publishedGps = (fix: null, error: failure);
+        _state.driverChanged();
+      }
+      return null;
+    } on Exception {
+      return null;
+    }
+  }
+
   /// One publish at a time: a caller arriving mid-publish waits for that one
   /// instead of returning early, so an action that needs a current fix on the
   /// server (arrival, completion) never runs ahead of it.
-  Future<void> _publishLocation() => _publishInFlight ??= _publishLocationOnce()
-      .whenComplete(() => _publishInFlight = null);
+  Future<void> _publishLocation({LocationFix? initialFix}) {
+    if (!_canPublish) return Future.value();
+    final session = _locationSession;
+    final pending = _publishInFlight;
+    if (pending != null) {
+      if (_publishingSession == session) return pending;
+      // A proximity action in a new session must not join the old session's
+      // result. Routine ticks never queue; they still sample GPS independently.
+      return pending.then((_) async {
+        if (_isCurrentLocationSession(session)) await _publishLocation();
+      });
+    }
+    _publishingSession = session;
+    return _publishInFlight = _publishLocationOnce(session, initialFix)
+        .whenComplete(() {
+          _publishInFlight = null;
+          _publishingSession = null;
+        });
+  }
 
-  Future<void> _publishLocationOnce() async {
-    if (_disposed) return;
+  Future<void> _publishLocationOnce(
+    int session,
+    LocationFix? initialFix,
+  ) async {
     var idle = false;
     try {
-      final fix = await _location.currentLocation();
-      final status = _state.driverTrip.status;
-      // A completed trip has nothing to report until the driver closes it
-      // (finishDriverTrip), which goes back online explicitly.
-      if (_disposed ||
-          status == DriverTripStatus.offline ||
-          status == DriverTripStatus.completed) {
+      final fix = await _sampleLocation(session, initialFix);
+      if (!_isCurrentLocationSession(session) || fix == null || fix.isCoarse) {
         return;
       }
+      final status = _state.driverTrip.status;
       idle =
           status == DriverTripStatus.available ||
           status == DriverTripStatus.declined;
-      if (fix.isCoarse) return;
-      _state.liveDriverLocation = fix.coordinate;
-      _state.driverChanged();
       final tripId = _state.liveTripId;
       if (tripId == null || idle) {
         await _client.rpc(
@@ -830,26 +961,40 @@ class SupabaseRideRepository extends ChangeNotifier {
           },
         );
       }
-      _heartbeatAccepted();
+      if (_isCurrentLocationSession(session)) {
+        final wasStale = _heartbeatStale;
+        _heartbeatAccepted();
+        if (wasStale) {
+          _state.driverChanged();
+          notifyListeners();
+        }
+      }
     } on PostgrestException catch (error) {
       // 42501 on the idle heartbeat means the server will not have this driver
       // online at all (suspended, approval withdrawn). Anything
       // else, such as the 22023 a heartbeat gets while an offer is being
       // assigned, is left for the next tick.
-      if (idle && error.code == '42501') _showOffline();
+      if (_isCurrentLocationSession(session) && idle && error.code == '42501') {
+        _showOffline();
+      }
     } on Exception {
       // A missed foreground GPS fix must not end or rewrite the server trip.
     } finally {
-      final lastOk = _lastHeartbeatOk;
-      final stale =
-          _state.driverTrip.status == DriverTripStatus.available &&
-          lastOk != null &&
-          DateTime.now().difference(lastOk) > const Duration(seconds: 60);
-      if (stale != _heartbeatStale && !_disposed) {
-        _heartbeatStale = stale;
-        _state.driverChanged();
-        notifyListeners();
-      }
+      _updateHeartbeatStale(session);
+    }
+  }
+
+  void _updateHeartbeatStale(int session) {
+    if (!_isCurrentLocationSession(session)) return;
+    final lastOk = _lastHeartbeatOk;
+    final stale =
+        _state.driverTrip.status == DriverTripStatus.available &&
+        lastOk != null &&
+        DateTime.now().difference(lastOk) > const Duration(seconds: 60);
+    if (stale != _heartbeatStale) {
+      _heartbeatStale = stale;
+      _state.driverChanged();
+      notifyListeners();
     }
   }
 
@@ -946,7 +1091,8 @@ class SupabaseRideRepository extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _locationTicker?.cancel();
+    _state.removeListener(_syncDriverPublisher);
+    _stopLocationUpdates();
     unawaited(_tripSubscription?.cancel());
     unawaited(_locationSubscription?.cancel());
     super.dispose();

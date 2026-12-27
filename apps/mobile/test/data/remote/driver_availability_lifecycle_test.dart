@@ -1,6 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:arangcada/core/geo/haversine.dart';
+import 'package:arangcada/core/widgets/map/live_map_view.dart';
+import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/repositories/notifications_repository.dart';
+import 'package:arangcada/domain/models/app_notification.dart';
+import 'package:arangcada/features/driver/driver_screens.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/mock/mock_fare_repository.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
@@ -16,12 +24,29 @@ class _Gps implements LocationRepository {
   @override
   Future<bool> hasPermission() async => true;
 
-  @override
-  Future<LocationFix> currentLocation() async => LocationFix(
+  int calls = 0;
+  var fix = LocationFix(
     coordinate: const GeoCoordinate(latitude: 14.2160, longitude: 121.1660),
     accuracyMeters: 12,
-    timestamp: DateTime.now(),
+    timestamp: DateTime.utc(2026, 9),
   );
+  LocationFailure? failure;
+  Completer<LocationFix>? pending;
+
+  @override
+  Future<LocationFix> currentLocation() async {
+    calls++;
+    if (failure case final failure?) throw failure;
+    return pending?.future ?? Future.value(fix);
+  }
+}
+
+class _NoNotifications implements NotificationsRepository {
+  @override
+  List<AppNotificationRecord> history() => const [];
+
+  @override
+  Future<void> markRead(String id) async {}
 }
 
 // complete_trip sets the driver offline on the server. The app used to keep
@@ -32,8 +57,11 @@ Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 50));
 void main() {
   late SupabaseClient client;
   late DemoState state;
+  late _Gps gps;
   late SupabaseRideRepository rides;
   late List<Map<String, dynamic>> heartbeats;
+  Completer<void>? holdHeartbeat;
+  late List<Map<String, dynamic>> tripLocations;
   // SQLSTATE the server answers set_driver_availability with, from the n-th
   // call on; null accepts every call.
   String? refuseWith;
@@ -41,6 +69,8 @@ void main() {
 
   setUp(() async {
     heartbeats = [];
+    holdHeartbeat = null;
+    tripLocations = [];
     refuseWith = null;
     refuseFrom = 0;
     client = SupabaseClient(
@@ -74,6 +104,9 @@ void main() {
           };
         } else if (path.endsWith('/rpc/set_driver_availability')) {
           heartbeats.add(jsonDecode(request.body) as Map<String, dynamic>);
+          if (heartbeats.last['p_online'] == true) {
+            await holdHeartbeat?.future;
+          }
           if (refuseWith != null && heartbeats.length >= refuseFrom) {
             status = 403;
             data = {'code': refuseWith, 'message': 'refused'};
@@ -84,6 +117,9 @@ void main() {
               'longitude': 121.1660,
             };
           }
+        } else if (path.endsWith('/rpc/publish_driver_location')) {
+          tripLocations.add(jsonDecode(request.body) as Map<String, dynamic>);
+          await holdHeartbeat?.future;
         }
         return http.Response(
           jsonEncode(data),
@@ -107,7 +143,7 @@ void main() {
     rides = SupabaseRideRepository(
       client,
       state,
-      _Gps(),
+      gps = _Gps(),
       const MockFareRepository(),
     );
     // Let the constructor's initial stream fetches finish.
@@ -119,6 +155,420 @@ void main() {
     state.dispose();
     await client.dispose();
   });
+
+  Future<void> showDashboard(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(440, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          locationRepositoryProvider.overrideWithValue(gps),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+          notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
+          driverScreenAwakeProvider.overrideWithValue((_) async {}),
+        ],
+        child: const MaterialApp(home: DriverHomeScreen()),
+      ),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('dashboard and publisher use one fix per idle interval', (
+    tester,
+  ) async {
+    await rides.setDriverOnline(true);
+    await tester.pump();
+    final beforeMount = gps.calls;
+    expect(rides.publishedGps?.fix, same(gps.fix));
+    await showDashboard(tester);
+    expect(gps.calls, beforeMount, reason: 'mount reuses the published fix');
+    expect(find.text('Live GPS'), findsOneWidget);
+    for (var tick = 1; tick <= 3; tick++) {
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump();
+      expect(gps.calls, beforeMount + tick);
+      final map = tester.widget<LiveMapView>(find.byType(LiveMapView));
+      expect(map.center, gps.fix.coordinate);
+    }
+
+    final beforeOffline = gps.calls;
+    await rides.setDriverOnline(false);
+    await tester.pump();
+    expect(
+      gps.calls,
+      beforeOffline + 1,
+      reason: 'offline map gets its own fix',
+    );
+    final writes = heartbeats.length;
+    await tester.pump(const Duration(seconds: 15));
+    expect(gps.calls, beforeOffline + 2);
+    expect(heartbeats.length, writes);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 30));
+    expect(gps.calls, beforeOffline + 2);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(gps.calls, beforeOffline + 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('online dashboard shows coarse fix, denial and recovery', (
+    tester,
+  ) async {
+    await rides.setDriverOnline(true);
+    await tester.pump();
+    await showDashboard(tester);
+    final writes = heartbeats.length;
+    gps.fix = LocationFix(
+      coordinate: gps.fix.coordinate,
+      accuracyMeters: 200,
+      timestamp: gps.fix.timestamp,
+    );
+    await rides.publishLocationNow();
+    await tester.pump();
+    expect(find.textContaining('GPS is approximate'), findsOneWidget);
+    expect(find.text('Live GPS'), findsNothing);
+    expect(rides.publishedGps?.fix, same(gps.fix));
+    expect(heartbeats.length, writes);
+    const denied = LocationFailure(
+      LocationFailureReason.permissionDenied,
+      'Allow location',
+    );
+    gps.failure = denied;
+    await rides.publishLocationNow();
+    await tester.pump();
+    expect(find.text(denied.message), findsOneWidget);
+    expect(rides.publishedGps?.error, same(denied));
+    expect(rides.publishedGps?.fix, isNull);
+    expect(heartbeats.length, writes);
+
+    gps.failure = null;
+    gps.fix = LocationFix(
+      coordinate: const GeoCoordinate(latitude: 14.22, longitude: 121.17),
+      accuracyMeters: 8,
+      timestamp: DateTime.utc(2026, 9, 2),
+    );
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(find.text('Live GPS'), findsOneWidget);
+    expect(heartbeats.length, writes + 1, reason: 'retry uses the publisher');
+    expect(
+      tester.widget<LiveMapView>(find.byType(LiveMapView)).center,
+      gps.fix.coordinate,
+    );
+    await rides.setDriverOnline(false);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a blocked heartbeat does not freeze the online dashboard GPS', (
+    tester,
+  ) async {
+    await rides.setDriverOnline(true);
+    await tester.pump();
+    await showDashboard(tester);
+    final hold = holdHeartbeat = Completer<void>();
+    try {
+      final started = heartbeats.length;
+      final reads = gps.calls;
+      await tester.pump(const Duration(seconds: 15));
+      expect(heartbeats.length, started + 1);
+      expect(gps.calls, reads + 1);
+      gps.fix = LocationFix(
+        coordinate: const GeoCoordinate(latitude: 14.24, longitude: 121.17),
+        accuracyMeters: 11,
+        timestamp: DateTime.utc(2026, 9, 3),
+      );
+      await tester.pump(const Duration(seconds: 15));
+      expect(
+        tester.widget<LiveMapView>(find.byType(LiveMapView)).center,
+        gps.fix.coordinate,
+      );
+      expect(rides.publishedGps?.fix, same(gps.fix));
+      expect(gps.calls, reads + 2);
+      expect(heartbeats.length, started + 1);
+      gps.fix = LocationFix(
+        coordinate: gps.fix.coordinate,
+        accuracyMeters: 201,
+        timestamp: gps.fix.timestamp,
+      );
+      await tester.pump(const Duration(seconds: 15));
+      expect(find.textContaining('GPS is approximate'), findsOneWidget);
+      expect(gps.calls, reads + 3);
+      const denied = LocationFailure(
+        LocationFailureReason.permissionDenied,
+        'Allow location',
+      );
+      gps.failure = denied;
+      await tester.pump(const Duration(seconds: 15));
+      expect(find.text(denied.message), findsOneWidget);
+      expect(gps.calls, reads + 4);
+      expect(heartbeats.length, started + 1);
+      gps.failure = null;
+      gps.fix = LocationFix(
+        coordinate: gps.fix.coordinate,
+        accuracyMeters: 8,
+        timestamp: gps.fix.timestamp,
+      );
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(find.text('Live GPS'), findsOneWidget);
+      expect(gps.calls, reads + 5);
+      expect(heartbeats.length, started + 1);
+      holdHeartbeat = null;
+      hold.complete();
+      await tester.pump();
+      expect(heartbeats.length, started + 1, reason: 'no queued backlog');
+      await tester.pump(const Duration(seconds: 15));
+      expect(heartbeats.length, started + 2);
+      expect(gps.calls, reads + 6);
+    } finally {
+      holdHeartbeat = null;
+      if (!hold.isCompleted) hold.complete();
+      await tester.pump();
+      await rides.setDriverOnline(false);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets(
+    'stopping a blocked publisher does not restore its old sample or timer',
+    (tester) async {
+      await rides.setDriverOnline(true);
+      await tester.pump();
+      await showDashboard(tester);
+      final hold = holdHeartbeat = Completer<void>();
+      try {
+        await tester.pump(const Duration(seconds: 15));
+        final beforeOffline = gps.calls;
+        await rides.setDriverOnline(false);
+        await tester.pump();
+        final writes = heartbeats.length;
+        expect(gps.calls, beforeOffline + 1);
+        expect(rides.publishedGps, isNull);
+        holdHeartbeat = null;
+        hold.complete();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 15));
+        expect(heartbeats.length, writes);
+        expect(gps.calls, beforeOffline + 2);
+        expect(rides.publishedGps, isNull);
+      } finally {
+        holdHeartbeat = null;
+        if (!hold.isCompleted) hold.complete();
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
+  testWidgets('a pending GPS read is not duplicated by ticks or retry', (
+    tester,
+  ) async {
+    await rides.setDriverOnline(true);
+    await tester.pump();
+    await showDashboard(tester);
+    final pending = gps.pending = Completer<LocationFix>();
+    final reads = gps.calls;
+    final writes = heartbeats.length;
+    try {
+      await tester.pump(const Duration(seconds: 15));
+      expect(gps.calls, reads + 1);
+      await tester.pump(const Duration(seconds: 30));
+      expect(gps.calls, reads + 1);
+      final retry = rides.publishLocationNow();
+      expect(gps.calls, reads + 1);
+      pending.complete(gps.fix);
+      gps.pending = null;
+      await retry;
+      await tester.pump();
+      expect(heartbeats.length, writes + 1);
+      expect(gps.calls, reads + 1);
+    } finally {
+      if (!pending.isCompleted) pending.complete(gps.fix);
+      gps.pending = null;
+      await tester.pump();
+      await rides.setDriverOnline(false);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets(
+    'a new online session samples without queuing a second routine write',
+    (tester) async {
+      await rides.setDriverOnline(true);
+      await tester.pump();
+      await showDashboard(tester);
+      final hold = holdHeartbeat = Completer<void>();
+      try {
+        await tester.pump(const Duration(seconds: 15));
+        await rides.setDriverOnline(false);
+        await tester.pump();
+        // Release the hold for the direct go-online call, but not the old
+        // already-started heartbeat.
+        holdHeartbeat = null;
+        await rides.setDriverOnline(true);
+        await tester.pump();
+        final writes = heartbeats.length;
+        final reads = gps.calls;
+        gps.fix = LocationFix(
+          coordinate: const GeoCoordinate(latitude: 14.24, longitude: 121.17),
+          accuracyMeters: 13,
+          timestamp: DateTime.utc(2026, 9, 4),
+        );
+        await tester.pump(const Duration(seconds: 15));
+        expect(rides.publishedGps?.fix, same(gps.fix));
+        expect(gps.calls, reads + 1);
+        expect(heartbeats.length, writes);
+        hold.complete();
+        await tester.pump();
+        expect(heartbeats.length, writes);
+        expect(
+          rides.publishedGps?.fix,
+          same(gps.fix),
+          reason: 'old completion may not change the new sample',
+        );
+        await tester.pump(const Duration(seconds: 15));
+        expect(heartbeats.length, writes + 1);
+        expect(gps.calls, reads + 2);
+      } finally {
+        holdHeartbeat = null;
+        if (!hold.isCompleted) hold.complete();
+        await tester.pump();
+        await rides.setDriverOnline(false);
+        await tester.pumpWidget(const SizedBox());
+      }
+    },
+  );
+
+  testWidgets(
+    'held trip location writes leave pickup and active GPS intervals running',
+    (tester) async {
+      for (final (status, seconds) in [
+        (DriverTripStatus.accepted, 5),
+        (DriverTripStatus.inProgress, 4),
+      ]) {
+        final hold = holdHeartbeat = Completer<void>();
+        final reads = gps.calls;
+        final writes = tripLocations.length;
+        try {
+          state.driverTrip.status = status;
+          state.liveTripId = 'test-trip';
+          state.driverChanged();
+          await tester.pump();
+          expect(gps.calls, reads + 1);
+          expect(tripLocations.length, writes + 1);
+          await tester.pump(Duration(seconds: seconds - 1));
+          expect(gps.calls, reads + 1);
+          await tester.pump(const Duration(seconds: 1));
+          expect(gps.calls, reads + 2);
+          await tester.pump(Duration(seconds: seconds));
+          expect(gps.calls, reads + 3);
+          expect(tripLocations.length, writes + 1);
+        } finally {
+          state.driverTrip.status = DriverTripStatus.completed;
+          state.driverChanged();
+          holdHeartbeat = null;
+          if (!hold.isCompleted) hold.complete();
+          await tester.pump();
+        }
+      }
+    },
+  );
+
+  testWidgets('going online joins a pending offline fix and preserves it', (
+    tester,
+  ) async {
+    final pending = gps.pending = Completer<LocationFix>();
+    await showDashboard(tester);
+    expect(gps.calls, 1);
+    final online = rides.setDriverOnline(true);
+    expect(gps.calls, 1);
+    final fresh = LocationFix(
+      coordinate: gps.fix.coordinate,
+      accuracyMeters: 17,
+      timestamp: DateTime.now(),
+    );
+    pending.complete(fresh);
+    await online;
+    await tester.pump();
+    expect(gps.calls, 1);
+    expect(rides.publishedGps?.fix, same(fresh));
+    expect(
+      heartbeats.length,
+      2,
+      reason: 'availability write plus initial heartbeat',
+    );
+    expect(find.text('Live GPS'), findsOneWidget);
+    await rides.setDriverOnline(false);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('a late GPS result does not revive an offline session', () async {
+    await rides.setDriverOnline(true);
+    await settle();
+    final pending = gps.pending = Completer<LocationFix>();
+    final tick = rides.publishLocationNow();
+    final retry = rides.publishLocationNow();
+    expect(identical(tick, retry), isTrue);
+    await rides.setDriverOnline(false);
+    final writes = heartbeats.length;
+    pending.complete(gps.fix);
+    await tick;
+    expect(heartbeats.length, writes);
+    expect(rides.publishedGps, isNull);
+    expect(state.driverTrip.status, DriverTripStatus.offline);
+  });
+
+  test(
+    'changing drivers clears the shared sample during a pending read',
+    () async {
+      await rides.setDriverOnline(true);
+      await settle();
+      final writes = heartbeats.length;
+      final pending = gps.pending = Completer<LocationFix>();
+      final tick = rides.publishLocationNow();
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'next-driver@example.test',
+          displayName: 'Next driver',
+          role: DemoRole.driver,
+        ),
+      );
+      pending.complete(gps.fix);
+      await tick;
+      expect(rides.publishedGps, isNull);
+      expect(heartbeats.length, writes);
+    },
+  );
+
+  testWidgets(
+    'restored pickup and active trips keep their 5s and 4s GPS intervals',
+    (tester) async {
+      for (final (status, seconds) in [
+        (DriverTripStatus.accepted, 5),
+        (DriverTripStatus.inProgress, 4),
+      ]) {
+        state.driverTrip.status = status;
+        state.liveTripId = 'test-trip';
+        final before = gps.calls;
+        state.driverChanged();
+        await tester.pump();
+        expect(gps.calls, before + 1);
+        await tester.pump(Duration(seconds: seconds - 1));
+        expect(gps.calls, before + 1);
+        await tester.pump(const Duration(seconds: 1));
+        expect(gps.calls, before + 2);
+        state.driverTrip.status = DriverTripStatus.completed;
+        state.driverChanged();
+        await tester.pump(const Duration(seconds: 15));
+        expect(gps.calls, before + 2);
+        expect(rides.publishedGps, isNull);
+      }
+    },
+  );
 
   test(
     'closing a completed trip puts the driver back online on the server',

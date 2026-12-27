@@ -54,30 +54,35 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
   bool _actionPending = false;
   bool _expirePending = false;
   Timer? _gpsTimer;
-  LocationFix? _dashboardFix;
-  LocationFailure? _locationError;
+  LocationFix? _offlineFix;
+  LocationFailure? _offlineError;
+  bool _gpsForeground = false;
+  DemoUser? _offlineOwner;
   bool _locating = false;
   bool _screenAwakeRequested = false;
   late final Future<void> Function(bool) _setScreenAwake;
   Future<void> _screenAwakeUpdate = Future<void>.value();
-  VoidCallback? _removeScreenAwakeListener;
+  VoidCallback? _removeDashboardListeners;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          ref.read(demoStateProvider).currentUser?.isDemoAccount != false) {
-        return;
-      }
-      _locateDriver();
-      _startGpsTimer();
+      if (!mounted) return;
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      _gpsForeground =
+          lifecycle == null || lifecycle == AppLifecycleState.resumed;
+      _syncDashboardGps();
     });
     final state = ref.read(demoStateProvider);
     _setScreenAwake = ref.read(driverScreenAwakeProvider);
     state.addListener(_syncScreenAwake);
-    _removeScreenAwakeListener = () => state.removeListener(_syncScreenAwake);
+    state.addListener(_syncDashboardGps);
+    _removeDashboardListeners = () {
+      state.removeListener(_syncScreenAwake);
+      state.removeListener(_syncDashboardGps);
+    };
     _syncScreenAwake();
     if (ref.read(liveRideRepositoryProvider) != null) {
       state.addListener(_handleLiveDriverState);
@@ -118,49 +123,81 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     if (state == AppLifecycleState.resumed && _screenAwakeRequested) {
       _requestScreenAwake(true, force: true);
     }
-    if (ref.read(demoStateProvider).currentUser?.isDemoAccount != false) return;
-    if (state == AppLifecycleState.resumed) {
+    _gpsForeground = state == AppLifecycleState.resumed;
+    if (_gpsForeground &&
+        ref.read(demoStateProvider).currentUser?.isDemoAccount == false) {
       // A review may have happened while the app was in the background.
       ref.invalidate(driverRecordsProvider);
-      _locateDriver();
-      _startGpsTimer();
-    } else {
-      _gpsTimer?.cancel();
     }
+    _syncDashboardGps();
   }
 
-  void _startGpsTimer() {
-    _gpsTimer?.cancel();
+  SupabaseRideRepository? get _dashboardPublisher {
+    final state = ref.read(demoStateProvider);
+    if (state.currentUser?.role != DemoRole.driver ||
+        state.currentUser!.isDemoAccount ||
+        !state.driverTrip.isOnline ||
+        state.driverTrip.status == DriverTripStatus.completed) {
+      return null;
+    }
+    return ref.read(liveRideRepositoryProvider);
+  }
+
+  void _syncDashboardGps() {
+    final user = ref.read(demoStateProvider).currentUser;
+    final local =
+        _gpsForeground &&
+        user?.role == DemoRole.driver &&
+        user?.isDemoAccount == false &&
+        _dashboardPublisher == null;
+    if (!local || _offlineOwner?.email != user?.email) {
+      _gpsTimer?.cancel();
+      _gpsTimer = null;
+      _offlineOwner = null;
+      _offlineFix = null;
+      _offlineError = null;
+      _locating = false;
+    }
+    if (!local || _gpsTimer != null) return;
+    _offlineOwner = user;
     _gpsTimer = Timer.periodic(
       const Duration(seconds: 15),
       (_) => _locateDriver(),
     );
+    unawaited(_locateDriver());
   }
 
   Future<void> _locateDriver() async {
-    if (_locating || !mounted) return;
+    if (!mounted || !_gpsForeground || _locating) return;
+    final publisher = _dashboardPublisher;
+    if (publisher != null) {
+      await publisher.refreshDriverGps();
+      return;
+    }
+    final timer = _gpsTimer;
+    if (timer == null) return;
+    bool current() => mounted && identical(timer, _gpsTimer);
+    final rides = ref.read(liveRideRepositoryProvider);
     setState(() => _locating = true);
     try {
-      final fix = await ref.read(locationRepositoryProvider).currentLocation();
-      if (!mounted) return;
-      setState(() {
-        _dashboardFix = fix.isCoarse ? null : fix;
-        _locationError = fix.isCoarse
-            ? const LocationFailure(
-                LocationFailureReason.unavailable,
-                'GPS is approximate. Enable precise location and try again.',
-              )
-            : null;
-      });
-    } on LocationFailure catch (failure) {
-      if (mounted) {
+      final fix =
+          await (rides?.readDriverFix() ??
+              ref.read(locationRepositoryProvider).currentLocation());
+      if (current()) {
         setState(() {
-          _dashboardFix = null;
-          _locationError = failure;
+          _offlineFix = fix;
+          _offlineError = null;
+        });
+      }
+    } on LocationFailure catch (failure) {
+      if (current()) {
+        setState(() {
+          _offlineFix = null;
+          _offlineError = failure;
         });
       }
     } finally {
-      if (mounted) setState(() => _locating = false);
+      if (current()) setState(() => _locating = false);
     }
   }
 
@@ -418,7 +455,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _gpsTimer?.cancel();
     _removeLiveStateListener?.call();
-    _removeScreenAwakeListener?.call();
+    _removeDashboardListeners?.call();
     _requestScreenAwake(false);
     _countdownTimer?.cancel();
     _completionTicker?.cancel();
@@ -454,6 +491,19 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                 onComplete: _completeTrip,
               );
             }
+            final publisher = _dashboardPublisher;
+            final sample = publisher == null
+                ? (fix: _offlineFix, error: _offlineError)
+                : publisher.publishedGps;
+            final fix = sample?.fix;
+            final coarse = fix?.isCoarse ?? false;
+            final dashboardFix = coarse ? null : fix;
+            final locationError = coarse
+                ? const LocationFailure(
+                    LocationFailureReason.unavailable,
+                    'GPS is approximate. Enable precise location and try again.',
+                  )
+                : sample?.error;
             // Read fresh on every rebuild of this ListenableBuilder, same
             // reasoning as the commuter home screen's identical read: there
             // is no server-pushed invalidation for a local Hive cache, so
@@ -564,7 +614,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                 if (state.driverTrip.status == DriverTripStatus.incoming)
                   _IncomingRequestCard(
                     driverPosition:
-                        state.liveDriverLocation ?? _dashboardFix?.coordinate,
+                        state.liveDriverLocation ?? dashboardFix?.coordinate,
                     secondsRemaining: _secondsRemaining,
                     onAccept: _acceptRequest,
                     onDecline: _declineRequest,
@@ -639,15 +689,15 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     ArangBadge(
-                      _dashboardFix == null ? 'GPS unavailable' : 'Live GPS',
-                      tone: _dashboardFix == null
+                      dashboardFix == null ? 'GPS unavailable' : 'Live GPS',
+                      tone: dashboardFix == null
                           ? ArangBadgeTone.neutral
                           : ArangBadgeTone.brand,
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (_dashboardFix != null)
+                if (dashboardFix != null)
                   Container(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(AppRadii.lg),
@@ -655,14 +705,14 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: LiveMapView(
-                      center: _dashboardFix!.coordinate,
+                      center: dashboardFix.coordinate,
                       height: 180,
                       zoom: 14.5,
                       showUserLocation: true,
                       interactive: true,
                       markers: [
                         MapMarker(
-                          coordinate: _dashboardFix!.coordinate,
+                          coordinate: dashboardFix.coordinate,
                           color: AppColors.primary,
                           radius: 8,
                         ),
@@ -674,10 +724,10 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     height: 180,
                     child: Center(child: Text('Waiting for device GPS…')),
                   ),
-                if (_locationError != null)
+                if (locationError != null)
                   ListTile(
                     leading: const Icon(Icons.location_off_outlined),
-                    title: Text(_locationError!.message),
+                    title: Text(locationError.message),
                     trailing: TextButton(
                       onPressed: _locating ? null : _locateDriver,
                       child: const Text('Try again'),
