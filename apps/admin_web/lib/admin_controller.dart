@@ -35,6 +35,7 @@ class AdminController extends Notifier<AdminState> {
   final _periodicSafetySweep = _SafetySweep();
   final _heartbeatSafetySweep = _SafetySweep();
   final _seenSafetyIds = <String>{};
+  final _pendingAcks = <String, Future<bool>>{};
 
   final _pendingLocations = <String, AvailabilityPatch>{};
   Map<String, AvailabilityPatch>? _snapshotEvents;
@@ -57,6 +58,7 @@ class AdminController extends Notifier<AdminState> {
     _periodicSafetySweep.clear();
     _heartbeatSafetySweep.clear();
     _seenSafetyIds.clear();
+    _pendingAcks.clear();
     _chatIndex = {};
     _chatRequest++;
   }
@@ -673,9 +675,36 @@ class AdminController extends Notifier<AdminState> {
     await _reloadAfterWrite();
   }
 
-  Future<void> acknowledgeNewReport(String id) async {
-    await _live('Acknowledging a safety report').acknowledgeNewReport(id);
-    await _reloadAfterWrite();
+  /// The server, not the time we clicked, decides which administrator was first.
+  Future<bool> acknowledgeNewReport(String id) async {
+    final session = _connectedSession;
+    if (session == null || session.role != AdminRole.lgu) {
+      throw StateError('Only an LGU administrator can acknowledge a report.');
+    }
+    final pending = _pendingAcks[id];
+    if (pending != null) return pending;
+    Future<bool> send() async {
+      final written = await _live(
+        'Acknowledging a safety report',
+      ).acknowledgeNewReport(id);
+      if (!ref.mounted || !identical(session, _connectedSession)) {
+        throw StateError('Administrator session changed.');
+      }
+      // Fetch current state: another administrator may have advanced the
+      // report while the successful acknowledgment response was in flight.
+      await _reloadAfterWrite();
+      if (!ref.mounted || !identical(session, _connectedSession)) {
+        throw StateError('Administrator session changed.');
+      }
+      return written;
+    }
+
+    final operation = _pendingAcks[id] = send();
+    try {
+      return await operation;
+    } finally {
+      if (identical(_pendingAcks[id], operation)) _pendingAcks.remove(id);
+    }
   }
 
   Future<void> archiveRecord(String kind, String id, String reason) async {

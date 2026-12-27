@@ -790,8 +790,33 @@ class SupabaseAdminRepository {
   }
 
   /// Nothing happens when somebody else already took the report up.
-  Future<void> acknowledgeNewReport(String reportId) =>
-      client.rpc('acknowledge_new_sos', params: {'p_report_id': reportId});
+  Future<bool> acknowledgeNewReport(String reportId) => client.rpc<bool>(
+    'acknowledge_new_sos',
+    params: {'p_report_id': reportId},
+  );
+
+  /// LGU-only RLS, and only the first matching audit entry for this report.
+  Future<({String? actor, DateTime at})?> firstSosAck(
+    String id,
+    AdminSession session,
+  ) async {
+    if (session.role != AdminRole.lgu) throw StateError('LGU-only audit log.');
+    final row = await client
+        .from('admin_audit_logs')
+        .select(
+          'created_at,actor:profiles!admin_audit_logs_actor_id_fkey(display_name)',
+        )
+        .eq('action', 'safety.acknowledged')
+        .eq('metadata->>report_id', id)
+        .order('created_at', ascending: true)
+        .order('id', ascending: true)
+        .limit(1)
+        .maybeSingle();
+    if (row == null) return null;
+    final at = DateTime.parse(row['created_at'] as String).toLocal();
+    final name = (row['actor'] as Map?)?['display_name'] as String?;
+    return (actor: name, at: at);
+  }
 
   Future<void> archiveRecord(String kind, String id, String reason) =>
       client.rpc(
@@ -843,6 +868,11 @@ class SupabaseAdminRepository {
   }) async {
     if (session.role != AdminRole.lgu) {
       throw StateError('TODA administrators have read-only safety access.');
+    }
+    if (status == ReportStatus.acknowledged) {
+      throw ArgumentError(
+        'Use acknowledgeNewReport for the first acknowledgment.',
+      );
     }
     await client.rpc(
       'update_sos_status',

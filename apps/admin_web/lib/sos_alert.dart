@@ -10,6 +10,7 @@ import 'alert_sound_stub.dart'
 import 'models.dart';
 import 'screens/shared_widgets.dart';
 import 'session.dart';
+import 'sos_ack_status.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -40,18 +41,20 @@ class SosAlertHost extends ConsumerStatefulWidget {
 
 class _SosAlertHostState extends ConsumerState<SosAlertHost> {
   final _childKey = GlobalKey();
+  AdminSession? _session;
   final _setAside = <String>{};
   // A TODA administrator cannot change a report's status, so "seen" is kept
   // for as long as this page is open.
   final _seen = <String>{};
   late final Timer _sweep;
   Timer? _tone;
-  String? _acknowledging;
-  String? _problem;
+  final _pending = <String>{};
+  final _problems = <String, String>{};
 
   @override
   void initState() {
     super.initState();
+    _session = auth.value;
     auth.addListener(_changed);
     _sweep = Timer.periodic(
       SosAlertHost.sweepEvery,
@@ -68,9 +71,12 @@ class _SosAlertHostState extends ConsumerState<SosAlertHost> {
   }
 
   void _changed() {
-    if (auth.value == null) {
+    if (!identical(auth.value, _session)) {
+      _session = auth.value;
       _setAside.clear();
       _seen.clear();
+      _pending.clear();
+      _problems.clear();
     }
     if (mounted) setState(() {});
   }
@@ -89,18 +95,23 @@ class _SosAlertHostState extends ConsumerState<SosAlertHost> {
       setState(() => _seen.add(report.id));
       return;
     }
-    setState(() {
-      _acknowledging = report.id;
-      _problem = null;
-    });
+    if (!_pending.add(report.id)) return;
+    final session = auth.value;
+    setState(() => _problems.remove(report.id));
     try {
       await ref.read(adminProvider.notifier).acknowledgeNewReport(report.id);
-      // The reload may have failed even though the server took the change.
-      _seen.add(report.id);
+      // True = accepted, false = not new/not present. A lost response must
+      // leave this alert visible until an authoritative read or a safe retry.
+      if (mounted && identical(session, auth.value)) _seen.add(report.id);
     } catch (_) {
-      _problem = 'Not saved. Check your connection and press it again.';
+      if (mounted && identical(session, auth.value)) {
+        _problems[report.id] =
+            'Not confirmed. Check your connection and press it again.';
+      }
     } finally {
-      if (mounted) setState(() => _acknowledging = null);
+      if (mounted && identical(session, auth.value)) {
+        setState(() => _pending.remove(report.id));
+      }
     }
   }
 
@@ -165,8 +176,8 @@ class _SosAlertHostState extends ConsumerState<SosAlertHost> {
               report: front,
               others: open.length - 1,
               canAcknowledge: session?.role == AdminRole.lgu,
-              busy: _acknowledging == front.id,
-              problem: _problem,
+              busy: _pending.contains(front.id),
+              problem: _problems[front.id],
               onAcknowledge: () => _acknowledge(front),
               onSetAside: () => setState(() => _setAside.add(front.id)),
               onShowOnMap: front.latitude == null || front.longitude == null
@@ -296,6 +307,8 @@ class _SosCard extends StatelessWidget {
                     LabelValue('Sent', shortTime(report.created)),
                   ],
                 ),
+                const SizedBox(height: 8),
+                SosWaitAge(created: report.created),
                 if (problem case final text?) ...[
                   const SizedBox(height: 12),
                   Text(text, style: TextStyle(color: danger)),
