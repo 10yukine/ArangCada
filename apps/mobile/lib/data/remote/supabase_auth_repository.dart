@@ -39,7 +39,8 @@ class SupabaseAuthRepository implements AuthRepository {
     // status it is the server that is in trouble, and that keeps the general
     // message. Without this a phone with no signal is told to check its
     // password.
-    if (error is AuthRetryableFetchException && error.statusCode == null) {
+    if (error is TimeoutException ||
+        (error is AuthRetryableFetchException && error.statusCode == null)) {
       throw const DemoAuthException(
         'No connection. Check your internet and try again.',
       );
@@ -127,7 +128,8 @@ class SupabaseAuthRepository implements AuthRepository {
           'phone_reverify_since, email_confirmed_at, avatar_path, fare_class',
         )
         .eq('id', user.id)
-        .single();
+        .single()
+        .timeout(const Duration(seconds: 20));
     final role = profile['role'] as String?;
     // Website admins keep their server role and use commuter features here.
     // Those without a mobile number complete phone setup before SMS verification.

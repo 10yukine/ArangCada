@@ -162,12 +162,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     _offlineOwner = user;
     _gpsTimer = Timer.periodic(
       const Duration(seconds: 15),
-      (_) => _locateDriver(),
+      (_) => _locateDriver(automatic: true),
     );
-    unawaited(_locateDriver());
+    unawaited(_locateDriver(automatic: true));
   }
 
-  Future<void> _locateDriver() async {
+  Future<void> _locateDriver({bool automatic = false}) async {
     if (!mounted || !_gpsForeground || _locating) return;
     final publisher = _dashboardPublisher;
     if (publisher != null) {
@@ -180,9 +180,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     final rides = ref.read(liveRideRepositoryProvider);
     setState(() => _locating = true);
     try {
+      final location = ref.read(locationRepositoryProvider);
       final fix =
-          await (rides?.readDriverFix() ??
-              ref.read(locationRepositoryProvider).currentLocation());
+          await (rides?.readDriverFix(automatic: automatic) ??
+              (automatic
+                  ? location.automaticFix()
+                  : location.currentLocation()));
       if (current()) {
         setState(() {
           _offlineFix = fix;

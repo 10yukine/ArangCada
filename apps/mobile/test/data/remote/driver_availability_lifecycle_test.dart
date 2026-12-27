@@ -21,8 +21,9 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _Gps implements LocationRepository {
+  bool allowed = true;
   @override
-  Future<bool> hasPermission() async => true;
+  Future<bool> hasPermission() async => allowed;
 
   int calls = 0;
   var fix = LocationFix(
@@ -175,6 +176,38 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets(
+    'denied GPS never prompts on dashboard timers, retry still works',
+    (tester) async {
+      gps.allowed = false;
+      await showDashboard(tester);
+      await tester.pump(const Duration(seconds: 30));
+      expect(gps.calls, 0);
+      expect(find.text('Try again'), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pump();
+      expect(gps.calls, 1);
+      gps.allowed = true;
+      await rides.setDriverOnline(true);
+      await tester.pump();
+      gps.allowed = false;
+      final reads = gps.calls;
+      final writes = heartbeats.length;
+      await tester.pump(const Duration(seconds: 15));
+      expect(gps.calls, reads);
+      expect(heartbeats.length, writes);
+      expect(
+        rides.publishedGps?.error?.reason,
+        LocationFailureReason.permissionDenied,
+      );
+      gps.allowed = true;
+      await tester.pump(const Duration(seconds: 15));
+      expect(heartbeats.length, writes + 1);
+      await rides.setDriverOnline(false);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('dashboard and publisher use one fix per idle interval', (
     tester,

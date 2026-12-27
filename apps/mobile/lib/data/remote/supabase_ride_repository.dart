@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -69,8 +70,8 @@ class SupabaseRideRepository extends ChangeNotifier {
   // GPS ping. Cleared whenever the live trip id itself changes.
   String? _counterpartAvatarTripId;
 
-  StreamSubscription<List<Map<String, dynamic>>>? _tripSubscription;
-  StreamSubscription<List<Map<String, dynamic>>>? _locationSubscription;
+  late final _RideFeed _tripSubscription;
+  _RideFeed? _locationSubscription;
   Timer? _locationTicker;
   Future<void>? _publishInFlight;
   int? _publishingSession;
@@ -86,9 +87,10 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   /// The offline dashboard and the go-online permission/fix check may overlap.
   /// Join only a pending read, never reuse a completed fix for a new request.
-  Future<LocationFix> readDriverFix() => _driverFixInFlight ??= _location
-      .currentLocation()
-      .whenComplete(() => _driverFixInFlight = null);
+  Future<LocationFix> readDriverFix({bool automatic = false}) =>
+      _driverFixInFlight ??=
+          (automatic ? _location.automaticFix() : _location.currentLocation())
+              .whenComplete(() => _driverFixInFlight = null);
 
   bool _checkingRiderArrival = false;
   String? _riderArrivalReportedTripId;
@@ -97,11 +99,13 @@ class SupabaseRideRepository extends ChangeNotifier {
   bool _disposed = false;
   List<Map<String, dynamic>> _trips = const [];
   Map<String, dynamic>? _activeTrip;
-  String? _connectionError;
 
   bool get _isDriver => _state.currentUser?.role == DemoRole.driver;
   String get _userId => _client.auth.currentUser!.id;
-  String? get connectionError => _connectionError;
+  String? get connectionError =>
+      _tripSubscription.failed || (_locationSubscription?.failed ?? false)
+      ? 'Live trip updates are temporarily unavailable.'
+      : null;
   Map<String, dynamic>? get activeTrip => _activeTrip;
   List<Map<String, dynamic>> get trips => List.unmodifiable(_trips);
 
@@ -160,13 +164,17 @@ class SupabaseRideRepository extends ChangeNotifier {
     // newest rows even when its request is older than 50 others
     // (supabase/tests/117_late_offer_stays_in_capped_list_test.sql). The SDK
     // sorts every realtime change by this column and keeps the first 50.
-    _tripSubscription = _client
-        .from('trips')
-        .stream(primaryKey: ['id'])
-        .eq(ownerColumn, _userId)
-        .order('updated_at', ascending: false)
-        .limit(tripStreamLimit)
-        .listen(_receiveTrips, onError: _recordError);
+    _tripSubscription = _RideFeed(
+      current: _sessionActive,
+      open: () => _client
+          .from('trips')
+          .stream(primaryKey: ['id'])
+          .eq(ownerColumn, _userId)
+          .order('updated_at', ascending: false)
+          .limit(tripStreamLimit),
+      receive: _receiveTrips,
+      changed: notifyListeners,
+    );
   }
 
   static int _newestRequestFirst(
@@ -418,40 +426,44 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   void _subscribeToAvailability(String driverId) {
     unawaited(_locationSubscription?.cancel());
-    _locationSubscription = _client
-        .from('driver_availability')
-        .stream(primaryKey: ['driver_id'])
-        .eq('driver_id', driverId)
-        .listen((rows) {
-          if (_disposed || rows.isEmpty) return;
-          final row = rows.first;
-          final latitude = row['latitude'] as num?;
-          final longitude = row['longitude'] as num?;
-          if (latitude != null && longitude != null) {
-            _state.recordLiveDriverLocation(
-              GeoCoordinate(
-                latitude: latitude.toDouble(),
-                longitude: longitude.toDouble(),
-              ),
-              driverId: driverId,
-              updatedAt: (row['last_seen_at'] ?? row['updated_at']) as String?,
-            );
+    _locationSubscription = _RideFeed(
+      current: _sessionActive,
+      open: () => _client
+          .from('driver_availability')
+          .stream(primaryKey: ['driver_id'])
+          .eq('driver_id', driverId),
+      changed: notifyListeners,
+      receive: (rows) {
+        if (_disposed || rows.isEmpty) return;
+        final row = rows.first;
+        final latitude = row['latitude'] as num?;
+        final longitude = row['longitude'] as num?;
+        if (latitude != null && longitude != null) {
+          _state.recordLiveDriverLocation(
+            GeoCoordinate(
+              latitude: latitude.toDouble(),
+              longitude: longitude.toDouble(),
+            ),
+            driverId: driverId,
+            updatedAt: (row['last_seen_at'] ?? row['updated_at']) as String?,
+          );
+        }
+        if (_isDriver &&
+            _activeTrip == null &&
+            _state.driverTrip.status != DriverTripStatus.incoming) {
+          _state.driverTrip.status = row['is_online'] == true
+              ? DriverTripStatus.available
+              : DriverTripStatus.offline;
+          if (_state.driverTrip.isOnline) {
+            _ensureLocationUpdates();
+          } else {
+            _stopLocationUpdates();
           }
-          if (_isDriver &&
-              _activeTrip == null &&
-              _state.driverTrip.status != DriverTripStatus.incoming) {
-            _state.driverTrip.status = row['is_online'] == true
-                ? DriverTripStatus.available
-                : DriverTripStatus.offline;
-            if (_state.driverTrip.isOnline) {
-              _ensureLocationUpdates();
-            } else {
-              _stopLocationUpdates();
-            }
-          }
-          _state.driverChanged();
-          notifyListeners();
-        }, onError: _recordError);
+        }
+        _state.driverChanged();
+        notifyListeners();
+      },
+    );
   }
 
   /// "Current location" means nothing to the driver (found in the live
@@ -980,7 +992,21 @@ class SupabaseRideRepository extends ChangeNotifier {
   }
 
   /// Refresh the dashboard GPS now. A held write must not block this read.
-  Future<void> refreshDriverGps() => _refreshLocation();
+  Future<void> refreshDriverGps() async {
+    if (!_canPublish) return;
+    final session = _locationSession;
+    try {
+      final fix = await readDriverFix();
+      if (_isCurrentLocationSession(session)) {
+        await _refreshLocation(initialFix: fix);
+      }
+    } on LocationFailure catch (failure) {
+      if (_isCurrentLocationSession(session)) {
+        _publishedGps = (fix: null, error: failure);
+        _state.driverChanged();
+      }
+    }
+  }
 
   Future<void> _refreshLocation({LocationFix? initialFix}) async {
     if (!_canPublish) return;
@@ -1021,7 +1047,7 @@ class SupabaseRideRepository extends ChangeNotifier {
       // Await even the initial fix so _sampleInFlight is installed before
       // notifying listeners.
       final fix = await (initialFix == null
-          ? readDriverFix()
+          ? readDriverFix(automatic: true)
           : Future.value(initialFix));
       if (!_isCurrentLocationSession(session)) return null;
       _publishedGps = (fix: fix, error: null);
@@ -1218,20 +1244,80 @@ class SupabaseRideRepository extends ChangeNotifier {
     throw const FormatException('The server returned an invalid response.');
   }
 
-  void _recordError(Object error) {
-    if (_disposed) return;
-    _connectionError = 'Live trip updates are temporarily unavailable.';
-    notifyListeners();
-  }
+  bool _sessionActive() =>
+      !_disposed &&
+      _gpsOwner != null &&
+      _client.auth.currentUser?.id == _gpsOwner;
 
   @override
   void dispose() {
     _disposed = true;
     _state.removeListener(_syncDriverPublisher);
     _stopLocationUpdates();
-    unawaited(_tripSubscription?.cancel());
+    unawaited(_tripSubscription.cancel());
     unawaited(_locationSubscription?.cancel());
     super.dispose();
+  }
+}
+
+// Supabase 2.14 closes the entire stream if its initial or reconnect
+// snapshot fails. Only retry terminal closures. An open realtime channel
+// already handles its own reconnects.
+class _RideFeed {
+  _RideFeed({
+    required this.current,
+    required this.open,
+    required this.receive,
+    required this.changed,
+  }) {
+    _listen();
+  }
+
+  final bool Function() current;
+  final Stream<PostgrestList> Function() open;
+  final void Function(PostgrestList) receive;
+  final VoidCallback changed;
+  StreamSubscription<PostgrestList>? _subscription;
+  Timer? _retry;
+  bool _cancelled = false;
+  bool failed = false;
+  int _delaySeconds = 1;
+
+  void _fail() {
+    if (_cancelled || !current() || failed) return;
+    failed = true;
+    changed();
+  }
+
+  void _listen() {
+    if (_cancelled || !current()) return;
+    _subscription = open().listen(
+      (rows) {
+        if (_cancelled || !current()) return;
+        _delaySeconds = 1;
+        final recovered = failed;
+        failed = false;
+        receive(rows);
+        if (recovered && rows.isEmpty && !_cancelled && current()) changed();
+      },
+      onError: (Object _) => _fail(),
+      onDone: () {
+        if (_cancelled || !current()) return;
+        final base = _delaySeconds * 1000;
+        _retry = Timer(
+          Duration(milliseconds: base + Random().nextInt(base)),
+          _listen,
+        );
+        if (_delaySeconds < 32) _delaySeconds *= 2;
+        _fail();
+      },
+    );
+  }
+
+  Future<void> cancel() async {
+    _cancelled = true;
+    _retry?.cancel();
+    await _subscription?.cancel();
   }
 }
 

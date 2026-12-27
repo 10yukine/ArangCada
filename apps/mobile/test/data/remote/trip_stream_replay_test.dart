@@ -44,8 +44,13 @@ void main() {
   late SupabaseClient client;
   late DemoState state;
   late SupabaseRideRepository rides;
+  var failSnapshot = false;
+  var tripReads = 0;
+  var availabilityReads = 0;
 
   setUp(() async {
+    tripReads = 0;
+    availabilityReads = 0;
     client = SupabaseClient(
       'https://example.test',
       'test-key',
@@ -55,6 +60,25 @@ void main() {
       ),
       httpClient: MockClient((request) async {
         Object? data = [];
+        if (request.url.path.endsWith('/trips')) {
+          tripReads++;
+          if (failSnapshot) {
+            failSnapshot = false;
+            // A gateway timeout closes the SDK stream (unlike a single
+            // ClientException, which PostgREST retries internally).
+            return http.Response('Gateway Timeout', 504);
+          }
+          if (tripReads > 1) data = [_trip('in_progress')];
+        }
+        if (request.url.path.endsWith('/driver_availability') &&
+            tripReads > 1) {
+          if (++availabilityReads == 1) {
+            return http.Response('Gateway Timeout', 504);
+          }
+          data = [
+            {'latitude': 14.21, 'longitude': 121.16},
+          ];
+        }
         if (request.url.path.endsWith('/token')) {
           data = {
             'access_token': 'test-token',
@@ -121,6 +145,29 @@ void main() {
     rides.dispose();
     state.dispose();
     await client.dispose();
+  });
+
+  test('a failed trip snapshot recovers without restarting the app', () async {
+    rides.dispose();
+    tripReads = 0;
+    failSnapshot = true;
+    rides = SupabaseRideRepository(
+      client,
+      state,
+      _NoGps(),
+      const MockFareRepository(),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(rides.connectionError, isNotNull);
+    for (var i = 0; i < 120 && state.liveDriverLocation == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    expect(tripReads, 2);
+    expect(rides.activeTrip?['id'], 'trip-1');
+    // The fake WebSocket always fails. Verify both HTTP snapshots,
+    // independently of the continuing realtime error.
+    expect(availabilityReads, 2);
+    expect(state.liveDriverLocation?.latitude, 14.21);
   });
 
   test('a closed trip re-sent after a reconnect is not applied again', () {

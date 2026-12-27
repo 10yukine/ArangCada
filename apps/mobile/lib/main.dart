@@ -71,23 +71,29 @@ Future<void> main() async {
       AppLifecycleListener(
         onResume: () => unawaited(loadMobileSettings(client)),
       );
-      client.auth.onAuthStateChange.listen((data) {
-        switch (data.event) {
-          case AuthChangeEvent.signedIn:
-          case AuthChangeEvent.initialSession:
-            if (data.session != null) {
-              unawaited(PushNotificationService.registerForSession(client));
-            }
-          case AuthChangeEvent.passwordRecovery:
-            // The reset email's link came back into the app (see
-            // SupabaseAuthRepository.sendPasswordReset).
-            passwordRecoveryPending.value = true;
-          case AuthChangeEvent.signedOut:
-            unawaited(PushNotificationService.unregisterForSession(client));
-          default:
-            break;
-        }
-      });
+      client.auth.onAuthStateChange.listen(
+        (data) {
+          switch (data.event) {
+            case AuthChangeEvent.signedIn:
+            case AuthChangeEvent.initialSession:
+              if (data.session != null) {
+                unawaited(PushNotificationService.registerForSession(client));
+              }
+            case AuthChangeEvent.passwordRecovery:
+              // The reset email's link came back into the app (see
+              // SupabaseAuthRepository.sendPasswordReset).
+              passwordRecoveryPending.value = true;
+            case AuthChangeEvent.signedOut:
+              unawaited(PushNotificationService.unregisterForSession(client));
+            default:
+              break;
+          }
+        },
+        onError: (Object _) {
+          // An offline token refresh can emit a stream error. The SDK retries
+          // transient failures. Do not turn one into an uncaught app error.
+        },
+      );
       // The link the app was opened with arrives on this stream too.
       AppLinks().uriLinkStream.listen(
         (uri) => unawaited(redeemResetLink(uri, client.auth)),
@@ -95,7 +101,7 @@ Future<void> main() async {
       );
     } catch (_) {
       // Never interpolate an SDK error: rejected configuration can be echoed
-      // by exception messages. Hidden local test accounts remain available.
+      // by exception messages.
       debugPrint(
         'Supabase initialization unavailable; remote sign-in is disabled.',
       );

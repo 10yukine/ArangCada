@@ -24,7 +24,12 @@ void main() {
         request: request,
       );
 
-  void build({required String role, String fareClass = 'regular'}) {
+  final slowProfile = Completer<void>();
+  void build({
+    required String role,
+    String fareClass = 'regular',
+    bool stall = false,
+  }) {
     state = DemoState();
     addTearDown(state.dispose);
     extras = Completer<void>();
@@ -57,6 +62,7 @@ void main() {
             });
           }
           if (path.endsWith('/profiles')) {
+            if (stall) await slowProfile.future;
             return json(request, {
               'role': role,
               'display_name': 'Test Person',
@@ -118,6 +124,27 @@ void main() {
     state.reset();
     extras.complete();
     await pumpEventQueue(times: 50);
+    expect(state.currentUser, isNull);
+  });
+
+  testWidgets('a late profile cannot overwrite the session after timeout', (
+    tester,
+  ) async {
+    build(role: 'driver', stall: true);
+    final attempt = repository.restoreProfile(
+      User(
+        id: 'user-1',
+        appMetadata: const {},
+        userMetadata: const {},
+        aud: 'authenticated',
+        createdAt: '2026-09-01T00:00:00Z',
+      ),
+    );
+    final timedOut = expectLater(attempt, throwsA(isA<TimeoutException>()));
+    await tester.pump(const Duration(seconds: 21));
+    await timedOut;
+    slowProfile.complete();
+    await tester.pump();
     expect(state.currentUser, isNull);
   });
 }
