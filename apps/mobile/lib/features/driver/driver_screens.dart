@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import '../../core/widgets/rated_avatar.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/trip_call_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -19,7 +20,6 @@ import '../../core/format/money_format.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../core/widgets/map/route_preview_map.dart';
 import '../../core/widgets/section_card.dart';
-import '../../core/widgets/sheet_drag_handle.dart';
 import '../../core/nav/external_navigation.dart';
 import '../../core/widgets/sos_hold_button.dart';
 import '../../data/providers/repository_providers.dart';
@@ -1343,7 +1343,7 @@ class _PassengerRow extends StatelessWidget {
   }
 }
 
-class _DriverMapSheet extends StatefulWidget {
+class _DriverMapSheet extends StatelessWidget {
   const _DriverMapSheet({
     required this.header,
     required this.actions,
@@ -1356,161 +1356,67 @@ class _DriverMapSheet extends StatefulWidget {
   /// handle.
   final Widget header;
 
-  /// Only shown when expanded -- the action buttons and SOS.
-  /// Before this the sheet had no collapse state to speak of; the handle
-  /// existed only as decoration.
+  /// Actions stay in the same scroll position as the header, so expanding the
+  /// panel reveals them without recreating their state.
   final List<Widget> actions;
   final VoidCallback onCenterRoute;
 
   @override
-  State<_DriverMapSheet> createState() => _DriverMapSheetState();
-}
-
-class _DriverMapSheetState extends State<_DriverMapSheet>
-    with SingleTickerProviderStateMixin {
-  // Starts expanded, matching the sheet's previous always-full appearance.
-  bool _expanded = true;
-  late final AnimationController _reveal = AnimationController(
-    vsync: this,
-    duration: AppMotion.sheet,
-    value: 1,
-  );
-
-  static const _dragExtent = 260.0;
-
-  void _setExpanded(bool expanded) {
-    setState(() => _expanded = expanded);
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
-    if (reduceMotion) {
-      _reveal.value = expanded ? 1 : 0;
-    } else {
-      _reveal.animateTo(
-        expanded ? 1 : 0,
-        duration: AppMotion.sheet,
-        curve: Curves.easeOutCubic,
-      );
-    }
-  }
-
-  void _drag(double dy) {
-    _reveal.value = (_reveal.value - dy / _dragExtent).clamp(0.0, 1.0);
-  }
-
-  void _endDrag(double velocity) {
-    final expand =
-        velocity < -250 || (velocity.abs() <= 250 && _reveal.value >= 0.5);
-    _setExpanded(expand);
-  }
-
-  /// Expanded: a pull past the top of the panel's content closes it.
-  bool _onScroll(ScrollNotification notification) {
-    if (!_expanded) return false;
-    if (notification is OverscrollNotification &&
-        notification.overscroll < 0 &&
-        notification.dragDetails != null) {
-      _drag(-notification.overscroll);
-    } else if (notification is ScrollEndNotification && _reveal.value < 1) {
-      _endDrag(notification.dragDetails?.primaryVelocity ?? 0);
-    }
-    return false;
-  }
-
-  @override
-  void dispose() {
-    _reveal.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(right: 20, bottom: AppSpacing.xs),
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: SizedBox.square(
-              dimension: AppSizes.minTapTarget,
-              child: ArangIconButton(
-                icon: Icons.center_focus_strong,
-                tooltip: 'Center route',
-                onPressed: widget.onCenterRoute,
-              ),
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(right: 20, bottom: AppSpacing.xs),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: SizedBox.square(
+            dimension: AppSizes.minTapTarget,
+            child: ArangIconButton(
+              icon: Icons.center_focus_strong,
+              tooltip: 'Center route',
+              onPressed: onCenterRoute,
             ),
           ),
         ),
-        // The whole panel is a drag surface, not just the handle: collapsed,
-        // a vertical swipe anywhere moves it (taps still reach its buttons);
-        // expanded, the content scrolls and a pull past the top closes it.
-        GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onVerticalDragUpdate: _expanded
-              ? null
-              : (details) => _drag(details.delta.dy),
-          onVerticalDragEnd: _expanded
-              ? null
-              : (details) => _endDrag(details.primaryVelocity ?? 0),
-          child: Container(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.52,
+      ),
+      Flexible(
+        fit: FlexFit.loose,
+        child: ResizableSheetPanel(
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AppRadii.sheet),
             ),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(AppRadii.sheet),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.shadowLight,
+                blurRadius: 10,
+                offset: Offset(0, -4),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.shadowLight,
-                  blurRadius: 10,
-                  offset: Offset(0, -4),
-                ),
+            ],
+          ),
+          minimum: .28,
+          resting: .66,
+          dismissible: false,
+          tapRestToMin: true,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                const SizedBox(height: AppSpacing.md),
+                ...actions,
+                const SizedBox(height: 4),
+                const _VisibleMapAttribution(),
               ],
             ),
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: SingleChildScrollView(
-                physics: _expanded
-                    ? const AlwaysScrollableScrollPhysics(
-                        parent: ClampingScrollPhysics(),
-                      )
-                    : const NeverScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SheetDragHandle(
-                      expanded: _expanded,
-                      onToggle: () => _setExpanded(!_expanded),
-                      onDragUpdate: _drag,
-                      onDragEnd: _endDrag,
-                    ),
-                    widget.header,
-                    SizeTransition(
-                      sizeFactor: _reveal,
-                      alignment: Alignment.topCenter,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          const SizedBox(height: AppSpacing.md),
-                          ...widget.actions,
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    const _VisibleMapAttribution(),
-                  ],
-                ),
-              ),
-            ),
           ),
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 class _VisibleMapAttribution extends StatelessWidget {

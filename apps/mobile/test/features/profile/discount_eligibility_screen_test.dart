@@ -142,6 +142,27 @@ void main() {
     expect(find.text('Verified'), findsNothing);
   });
 
+  testWidgets(
+    'Cancel dismisses without returning a claim or changing the fare',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Student'));
+      await tester.tap(find.text('Student'));
+      await tester.pumpAndSettle();
+      final cancel = find.text('Cancel');
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.scrollUntilVisible(find.text('Standard fare applied'), -160);
+      expect(find.text('Standard fare applied'), findsOneWidget);
+      expect(auth.claim, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a pending claim replaces the claimable list with a review '
       'banner', (tester) async {
     auth.claim = FareClassClaim(

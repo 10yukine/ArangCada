@@ -8,6 +8,7 @@ import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/empty_state_card.dart';
 import '../../core/widgets/report_issue_sheet.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/account_rules_repository.dart';
@@ -253,25 +254,25 @@ class _ReportsAndBlocksScreenState
   );
 
   void _safetyGuide() {
-    showModalBottomSheet<void>(
+    showResizableSheet<void>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
+      resting: .49,
       builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
+        child: Padding(
           padding: const EdgeInsets.all(AppSpacing.lg),
-          children: [
-            Text(tripSafety.title, style: AppTypography.h2),
-            const SizedBox(height: AppSpacing.sm),
-            Text(tripSafety.answer),
-            const SizedBox(height: AppSpacing.md),
-            FilledButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Done'),
-            ),
-          ],
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tripSafety.title, style: AppTypography.h2),
+              const SizedBox(height: AppSpacing.sm),
+              Text(tripSafety.answer),
+              const SizedBox(height: AppSpacing.md),
+              FilledButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Done'),
+              ),
+            ],
+          ),
         ),
       ),
     );

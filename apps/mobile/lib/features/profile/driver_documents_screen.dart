@@ -11,6 +11,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/empty_state_card.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/driver_documents_repository.dart';
 import '../../domain/models/demo_user.dart';
@@ -37,9 +38,10 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
   Future<void> _sendDocument(String type) async {
     final repository = ref.read(driverDocumentsRepositoryProvider);
     if (repository == null || _sending != null) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showResizableSheet<ImageSource>(
       context: context,
-      showDragHandle: true,
+      resting: .36,
+      minimum: .25,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -125,13 +127,11 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     DriverDocumentsRepository repository,
     DriverDocument document,
   ) async {
-    final replace = await showModalBottomSheet<bool>(
+    final replace = await showResizableSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      isDismissible: true,
-      enableDrag: true,
+      resting: .83,
+      minimum: .53,
+      fillBody: true,
       builder: (_) => _DocumentViewer(
         repository: repository,
         document: document,
@@ -653,65 +653,62 @@ class _DocumentViewerState extends ConsumerState<_DocumentViewer> {
         !snapshot.hasError &&
         !snapshot.isLoading &&
         current?.uploadsAvailable == true;
-    return FractionallySizedBox(
-      heightFactor: .83,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            0,
-            AppSpacing.md,
-            AppSpacing.md,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.document.label,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close document',
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              if (ownsRecord) ...[
-                const SizedBox(height: AppSpacing.xs),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.md,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
                 Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                    child: ColoredBox(
-                      color: AppColors.inputFill,
-                      child: _preview(),
-                    ),
+                  child: Text(
+                    widget.document.label,
+                    style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
-                if (canReplace) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  FilledButton.icon(
-                    onPressed: () => Navigator.pop(context, true),
-                    icon: const Icon(Icons.upload_file_outlined),
-                    label: const Text('Replace'),
-                  ),
-                ],
-              ] else
-                const Expanded(
-                  child: EmptyStateCard(
-                    fullPage: true,
-                    icon: Icons.description_outlined,
-                    title: 'Document unavailable',
-                    message: 'Close this sheet and refresh your records.',
+                IconButton(
+                  tooltip: 'Close document',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            if (ownsRecord) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  child: ColoredBox(
+                    color: AppColors.inputFill,
+                    child: _preview(),
                   ),
                 ),
-            ],
-          ),
+              ),
+              if (canReplace) ...[
+                const SizedBox(height: AppSpacing.sm),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(context, true),
+                  icon: const Icon(Icons.upload_file_outlined),
+                  label: const Text('Replace'),
+                ),
+              ],
+            ] else
+              const Expanded(
+                child: EmptyStateCard(
+                  fullPage: true,
+                  icon: Icons.description_outlined,
+                  title: 'Document unavailable',
+                  message: 'Close this sheet and refresh your records.',
+                ),
+              ),
+          ],
         ),
       ),
     );

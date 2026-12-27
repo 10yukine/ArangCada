@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
@@ -23,6 +24,10 @@ class SheetDragHandle extends StatefulWidget {
     this.semanticLabel,
     this.trailing,
     this.onDragUpdate,
+    this.onDragStart,
+    this.onDragCancel,
+    this.onIncrease,
+    this.onDecrease,
     this.onDragEnd,
     super.key,
   });
@@ -31,6 +36,10 @@ class SheetDragHandle extends StatefulWidget {
   final VoidCallback onToggle;
   final String? semanticLabel;
   final Widget? trailing;
+  final VoidCallback? onDragStart;
+  final VoidCallback? onDragCancel;
+  final VoidCallback? onIncrease;
+  final VoidCallback? onDecrease;
   final ValueChanged<double>? onDragUpdate;
   final ValueChanged<double>? onDragEnd;
 
@@ -71,7 +80,11 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
   }
 
   void _onDragCancel() {
-    widget.onDragEnd?.call(0);
+    if (widget.onDragCancel != null) {
+      widget.onDragCancel!();
+    } else {
+      widget.onDragEnd?.call(0);
+    }
     setState(() {
       _dragDy = 0;
       _dragging = false;
@@ -82,32 +95,71 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
   Widget build(BuildContext context) {
     final handle = Semantics(
       button: true,
+      onIncrease: widget.onIncrease,
+      onDecrease: widget.onDecrease,
       label:
           widget.semanticLabel ??
           (widget.expanded ? 'Collapse details' : 'Expand details'),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onToggle,
-        onVerticalDragStart: (_) => setState(() => _dragging = true),
-        onVerticalDragUpdate: (details) {
-          widget.onDragUpdate?.call(details.delta.dy);
-          if (widget.onDragUpdate == null) {
-            setState(() => _dragDy += details.delta.dy);
-          }
+      child: FocusableActionDetector(
+        shortcuts: {
+          const SingleActivator(LogicalKeyboardKey.enter):
+              const ActivateIntent(),
+          const SingleActivator(LogicalKeyboardKey.space):
+              const ActivateIntent(),
+          if (widget.onIncrease != null)
+            const SingleActivator(LogicalKeyboardKey.arrowUp): const _StepSheet(
+              true,
+            ),
+          if (widget.onDecrease != null)
+            const SingleActivator(LogicalKeyboardKey.arrowDown):
+                const _StepSheet(false),
         },
-        onVerticalDragEnd: _onDragEnd,
-        onVerticalDragCancel: _onDragCancel,
-        child: Center(
-          child: AnimatedContainer(
-            duration: AppMotion.button,
-            curve: Curves.easeOut,
-            width: _dragging ? 44 : 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: _dragging
-                  ? AppColors.borderStrong
-                  : AppColors.disabledFill,
-              borderRadius: BorderRadius.circular(2),
+        actions: {
+          _StepSheet: CallbackAction<_StepSheet>(
+            onInvoke: (intent) {
+              (intent.up ? widget.onIncrease : widget.onDecrease)?.call();
+              return null;
+            },
+          ),
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onToggle();
+              return null;
+            },
+          ),
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onToggle,
+          onVerticalDragStart: (_) {
+            widget.onDragStart?.call();
+            setState(() {
+              _dragging = true;
+            });
+          },
+          onVerticalDragUpdate: (details) {
+            widget.onDragUpdate?.call(details.delta.dy);
+            if (widget.onDragUpdate == null) {
+              setState(() => _dragDy += details.delta.dy);
+            }
+          },
+          onVerticalDragEnd: _onDragEnd,
+          onVerticalDragCancel: _onDragCancel,
+          child: Center(
+            child: AnimatedContainer(
+              duration: _dragging || MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppMotion.button,
+              curve: Curves.easeOut,
+              width: _dragging ? 44 : 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: _dragging
+                    ? AppColors.borderStrong
+                    : Theme.of(context).bottomSheetTheme.dragHandleColor ??
+                          AppColors.disabledFill,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
           ),
         ),
@@ -116,7 +168,7 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
 
     return SizedBox(
       width: double.infinity,
-      height: widget.trailing == null ? 28 : AppSizes.minTapTarget,
+      height: AppSizes.minTapTarget,
       child: widget.trailing == null
           ? handle
           : Stack(
@@ -134,4 +186,9 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
             ),
     );
   }
+}
+
+class _StepSheet extends Intent {
+  const _StepSheet(this.up);
+  final bool up;
 }

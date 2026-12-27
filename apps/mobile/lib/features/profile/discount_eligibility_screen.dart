@@ -9,6 +9,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/arang_ui.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../domain/models/fare_class_claim.dart';
@@ -225,11 +226,9 @@ class _DiscountEligibilityScreenState
     // back in, which a slow or delayed _refresh() round trip explains --
     // this removes that round trip from the critical path entirely instead
     // of chasing the exact cause of the delay.
-    final claim = await showModalBottomSheet<FareClassClaim>(
+    final claim = await showResizableSheet<FareClassClaim>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      isDismissible: true,
+      resting: .84,
       builder: (context) =>
           _ClaimSheet(option: option, documentLabel: _documentFor(option)),
     );
@@ -405,9 +404,7 @@ class _ClaimSheetState extends ConsumerState<_ClaimSheet> {
           ArangButton(
             label: 'Cancel',
             variant: ArangButtonVariant.ghost,
-            onPressed: _submitting
-                ? null
-                : () => Navigator.of(context).pop(false),
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           ),
         ],
       ),

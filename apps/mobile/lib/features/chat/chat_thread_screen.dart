@@ -10,6 +10,7 @@ import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/format/relative_time.dart';
 import '../../core/widgets/arang_ui.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../domain/models/chat.dart';
 import '../../domain/models/demo_user.dart';
@@ -328,9 +329,8 @@ class _ChatThreadScreenState extends ConsumerState<ChatThreadScreen> {
       final counterparty = viewerIsDriver
           ? thread.commuterName
           : thread.driverName;
-      showModalBottomSheet<void>(
+      showResizableSheet<void>(
         context: context,
-        showDragHandle: true,
         builder: (context) => Padding(
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg,
