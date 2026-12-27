@@ -24,16 +24,14 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
   final SupabaseRideRepository _rides;
   final StreamController<List<ChatThread>> _changes =
       StreamController<List<ChatThread>>.broadcast();
-  final Map<String, StreamSubscription<List<Map<String, dynamic>>>> _listeners =
-      {};
+  final Map<String, _LiveChat> _live = {};
+  // A token represents an in-flight or successful history load. Re-entry,
+  // reactivation and logout invalidate the token even if the ID is reused.
+  final Map<String, Object> _history = {};
+  Timer? _historyRetry;
   final Map<String, List<ChatMessage>> _messages = {};
   final Map<String, int> _unread = {};
   final Set<String> _initializedTrips = {};
-  // Resolved counterpart avatar URLs, keyed by trip id. Populated
-  // asynchronously (see _loadCounterpartAvatar) since Storage signed-URL
-  // minting cannot happen inside the synchronous _threadFromTrip mapping --
-  // same reasoning and shape as SupabaseRideRepository's identical cache.
-  final Map<String, String?> _counterpartAvatars = {};
   List<ChatThread> _threads = const [];
   List<TripChatGroup> _groups = [];
   Timer? _expiryTimer;
@@ -65,40 +63,121 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
     }
 
     final visibleIds = visible.map((trip) => trip['id'] as String).toSet();
-    for (final id in _listeners.keys.toList()) {
-      if (!visibleIds.contains(id)) {
-        unawaited(_listeners.remove(id)?.cancel());
-        _messages.remove(id);
-        _unread.remove(id);
-        _initializedTrips.remove(id);
-        _counterpartAvatars.remove(id);
-      }
+    final activeIds = {
+      for (final trip in visible)
+        if (TripChatGroup.activeStatuses.contains(trip['status']))
+          trip['id'] as String,
+    };
+    for (final id
+        in _live.keys.where((id) => !activeIds.contains(id)).toList()) {
+      _live.remove(id)!.stop();
     }
+    _history.removeWhere(
+      (id, _) => !visibleIds.contains(id) || activeIds.contains(id),
+    );
+    _messages.removeWhere((id, _) => !visibleIds.contains(id));
+    _unread.removeWhere((id, _) => !visibleIds.contains(id));
+    _initializedTrips.removeWhere((id) => !visibleIds.contains(id));
+
+    final token = Object();
+    final pending = <Map<String, dynamic>>[];
     for (final trip in visible) {
       final id = trip['id'] as String;
-      _listeners.putIfAbsent(
-        id,
-        () => _client
-            .from('trip_messages')
-            .stream(primaryKey: ['id'])
-            .eq('trip_id', id)
-            // SupabaseStreamBuilder.order() defaults to ascending: false
-            // (descending / newest-first) -- the OPPOSITE of the regular
-            // query builder's documented convention and easy to miss, since
-            // nothing here read like it needed the flag. Without it, every
-            // realtime snapshot arrived newest-first, _messages[tripId] got
-            // populated in that order, and ListView.builder (no reverse:
-            // true) rendered the newest message at the top of the thread.
-            // Confirmed against the installed postgrest/supabase package
-            // source, not assumed.
-            .order('created_at', ascending: true)
-            .listen((rows) => _receiveMessages(trip, rows), onError: (_) {}),
-      );
-      if (!_counterpartAvatars.containsKey(id)) {
-        unawaited(_loadCounterpartAvatar(id));
+      if (activeIds.contains(id)) {
+        final live = _live.putIfAbsent(id, _LiveChat.new);
+        if (live.subscription == null) _listen(trip, live);
+        if (!live.avatarStarted) {
+          live.avatarStarted = true;
+          unawaited(_loadCounterpartAvatar(id, live));
+        }
+      } else if (!_history.containsKey(id)) {
+        _history[id] = token;
+        pending.add(trip);
       }
     }
+    if (pending.isNotEmpty) unawaited(_loadHistory(pending, token));
     _rebuildThreads();
+  }
+
+  void _listen(Map<String, dynamic> trip, _LiveChat live) {
+    final id = trip['id'] as String;
+    live.reconnect?.cancel();
+    live.subscription = _client
+        .from('trip_messages')
+        .stream(primaryKey: ['id'])
+        .eq('trip_id', id)
+        .order('created_at', ascending: true)
+        .listen(
+          (rows) {
+            if (_live[id] == live) _receiveMessages(trip, rows);
+          },
+          onError: (_) {
+            // The SDK refreshes its snapshot on reconnect; keep the cache.
+          },
+          onDone: () {
+            if (_live[id] != live) return;
+            live.subscription = null;
+            live.reconnect = Timer(
+              const Duration(seconds: 30),
+              _synchronizeTrips,
+            );
+          },
+        );
+  }
+
+  Future<void> _loadHistory(
+    List<Map<String, dynamic>> trips,
+    Object token,
+  ) async {
+    const batchSize = 50; // Bound the URL as well as the number of queries.
+    const pageSize = 200;
+    for (var i = 0; i < trips.length; i += batchSize) {
+      final batch = trips
+          .skip(i)
+          .take(batchSize)
+          .where((trip) => _history[trip['id']] == token)
+          .toList();
+      if (batch.isEmpty) continue;
+      final byId = {
+        for (final trip in batch)
+          trip['id'] as String: <Map<String, dynamic>>[],
+      };
+      try {
+        for (var offset = 0; ; offset += pageSize) {
+          if (!byId.keys.any((id) => _history[id] == token)) break;
+          final rows = await _client
+              .from('trip_messages')
+              .select()
+              .inFilter('trip_id', byId.keys.toList())
+              .order('created_at', ascending: true)
+              .order('id', ascending: true)
+              .range(offset, offset + pageSize - 1);
+          for (final row in rows) {
+            byId[row['trip_id']]?.add(row);
+          }
+          if (rows.length < pageSize) break;
+        }
+        var changed = false;
+        for (final trip in batch) {
+          final id = trip['id'] as String;
+          if (_history[id] != token) continue;
+          _receiveMessages(trip, byId[id]!, notify: false);
+          changed = true;
+        }
+        if (changed) _rebuildThreads();
+      } on Exception {
+        // Retain the last complete snapshot on partial pages / network errors.
+        // Retry on the next ride update, or on a timer if no ride changes.
+        for (final id in byId.keys) {
+          if (_history[id] != token) continue;
+          _history.remove(id);
+          _historyRetry ??= Timer(const Duration(minutes: 1), () {
+            _historyRetry = null;
+            _synchronizeTrips();
+          });
+        }
+      }
+    }
   }
 
   ChatThread _threadFromGroup(TripChatGroup group) {
@@ -117,46 +196,44 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
       messages: List.unmodifiable(messages),
       unreadCount: group.tripIds.fold(0, (sum, id) => sum + (_unread[id] ?? 0)),
       isActiveTrip: group.active,
-      counterpartAvatarUrl: _counterpartAvatars[id],
+      counterpartAvatarUrl: _live[id]?.avatarUrl,
     );
   }
 
-  /// Best-effort only -- same reasoning as
-  /// SupabaseRideRepository._loadCounterpartAvatar, which this mirrors: a
-  /// photo is cosmetic, never load-bearing, so any failure just leaves the
-  /// initials fallback in place. Re-runs _synchronizeTrips() on success
-  /// rather than emitting directly, so _threads is rebuilt from the same
-  /// single source of truth (_rides.trips) instead of patched in two places.
-  Future<void> _loadCounterpartAvatar(String tripId) async {
+  Future<void> _loadCounterpartAvatar(String id, _LiveChat live) async {
+    var refresh = const Duration(minutes: 55);
     try {
-      final path =
-          await _client.rpc(
-                'trip_counterpart_avatar_path',
-                params: {'p_trip_id': tripId},
-              )
-              as String?;
-      if (_disposed) return;
+      final path = await _client.rpc<String?>(
+        'trip_counterpart_avatar_path',
+        params: {'p_trip_id': id},
+      );
+      if (_live[id] != live) return;
       final url = path == null
           ? null
           : await _client.storage
                 .from('profile-photos')
                 .createSignedUrl(path, 3600);
-      if (_disposed) return;
-      _counterpartAvatars[tripId] = url;
-      _synchronizeTrips();
+      if (_live[id] != live) return;
+      live.avatarUrl = url;
+      _rebuildThreads();
     } catch (_) {
-      // Swallow -- see the best-effort note above. Deliberately does not
-      // cache a failure into _counterpartAvatars, so a transient error
-      // (e.g. offline) gets retried the next time _synchronizeTrips() runs
-      // rather than permanently giving up on this trip's photo.
+      // Cosmetic, including malformed responses: never interrupt the chat.
+      refresh = const Duration(minutes: 1);
+    } finally {
+      if (_live[id] == live) {
+        live.avatarRefresh = Timer(
+          refresh,
+          () => _loadCounterpartAvatar(id, live),
+        );
+      }
     }
   }
 
   void _receiveMessages(
     Map<String, dynamic> trip,
-    List<Map<String, dynamic>> rows,
-  ) {
-    if (_disposed || !_listeners.containsKey(trip['id'])) return;
+    List<Map<String, dynamic>> rows, {
+    bool notify = true,
+  }) {
     final tripId = trip['id'] as String;
     final previous = _messages[tripId] ?? const <ChatMessage>[];
     final priorIds = previous
@@ -194,7 +271,7 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
           message.status != ChatMessageStatus.sent;
     });
     _messages[tripId] = [...remote, ...optimistic];
-    _rebuildThreads();
+    if (notify) _rebuildThreads();
   }
 
   void _rebuildThreads() {
@@ -421,15 +498,17 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
   @override
   void clearSession() {
     _expiryTimer?.cancel();
-    for (final subscription in _listeners.values) {
-      unawaited(subscription.cancel());
+    _historyRetry?.cancel();
+    _historyRetry = null;
+    for (final live in _live.values) {
+      live.stop();
     }
-    _listeners.clear();
+    _live.clear();
+    _history.clear();
     _messages.clear();
     _unread.clear();
     _groups.clear();
     _initializedTrips.clear();
-    _counterpartAvatars.clear();
     _threads = const [];
     _emit();
   }
@@ -441,5 +520,19 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
     _disposed = true;
     unawaited(_changes.close());
     super.dispose();
+  }
+}
+
+class _LiveChat {
+  StreamSubscription<List<Map<String, dynamic>>>? subscription;
+  Timer? reconnect;
+  Timer? avatarRefresh;
+  bool avatarStarted = false;
+  String? avatarUrl;
+
+  void stop() {
+    reconnect?.cancel();
+    avatarRefresh?.cancel();
+    unawaited(subscription?.cancel());
   }
 }
