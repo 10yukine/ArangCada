@@ -784,6 +784,11 @@ class SupabaseRideRepository extends ChangeNotifier {
   @visibleForTesting
   Future<void> publishLocationNow() => _publishLocation();
 
+  /// Feeds rows to the trips stream handler, as a reconnect re-fetch would.
+  @visibleForTesting
+  void receiveTripsForTest(List<Map<String, dynamic>> rows) =>
+      _receiveTrips(rows);
+
   /// One publish at a time: a caller arriving mid-publish waits for that one
   /// instead of returning early, so an action that needs a current fix on the
   /// server (arrival, completion) never runs ahead of it.
