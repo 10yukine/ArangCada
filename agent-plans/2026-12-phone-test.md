@@ -4,7 +4,7 @@ Test this branch against a **local** Supabase on your PC, not the hosted project
 
 ## Why not the hosted project
 
-The branch has 8 migrations the hosted database doesn't have: `20261226130000` to `20261226180000` (the evaluator fixes) and `20261227090000`, `20261227100000` (earnings and old searches). The app calls 17 functions those migrations add. Against the hosted database as it is:
+The branch has 9 migrations the hosted database doesn't have: `20261226130000` to `20261226180000` (the evaluator fixes), `20261227090000`, `20261227100000` (earnings and old searches) and `20261227110000` (table grants a new database needs; on the hosted project they change nothing, because its tables kept their old grants). The app calls 17 functions those migrations add. Against the hosted database as it is:
 
 | Area | Against the hosted database |
 |---|---|
@@ -33,6 +33,14 @@ git worktree add ..\arangcada-phone-test origin/claude/integration-klaud
 $wt = Resolve-Path ..\arangcada-phone-test
 ```
 
+If that worktree already exists from an earlier round, move it to the newest commit instead, and check that it shows the commit you were asked to test:
+
+```powershell
+git -C $wt fetch origin
+git -C $wt checkout --detach origin/claude/integration-klaud
+git -C $wt log -1 --oneline
+```
+
 ## 2. Start a local Supabase in its own folder
 
 This keeps the repo's `supabase\config.toml` untouched, because the hosted GitHub link reads that file.
@@ -51,6 +59,17 @@ npx supabase status
 `status` prints the API URL (`http://127.0.0.1:54321`), Studio (`http://127.0.0.1:54323`), and the local anon and service_role keys. These local keys work only on your PC.
 
 If a migration fails during `start`, stop there and send the error.
+
+### Already running from an earlier round
+
+If the local Supabase is already up with the earlier migrations and the three accounts, don't reset it. After moving the worktree (step 1), copy only the new migration files into the scratch folder and apply them:
+
+```powershell
+robocopy "$wt\supabase\migrations" "$local\supabase\migrations" /XO
+cd $local; npx supabase migration up --local
+```
+
+`migration up` runs only the files the local database hasn't recorded yet, so the accounts and test data stay. If it refuses, paste the new file's contents (for this round `supabase\migrations\20261227110000_explicit_table_grants.sql`) into Studio, SQL editor, and run it once. The file only adds grants, so running it twice is harmless.
 
 ## 3. Make the three test accounts
 
@@ -101,6 +120,8 @@ cd "$wt\apps\mobile"; flutter run -d PHONE_B --debug --dart-define-from-file="$l
 cd "$wt\apps\admin_web"; flutter run -d chrome --dart-define-from-file="$local\admin.json"
 ```
 
+Run `git -C $wt log -1 --oneline` first: both phones and the admin site must be built from the newest commit of `claude/integration-klaud`. If you moved the worktree, stop any running `flutter run` and start it again, so the admin site isn't an older build.
+
 Use debug builds: only they allow plain HTTP to 127.0.0.1 (`android/app/src/debug`). Phone A signs in as the rider, Phone B as the driver, and Chrome as the admin. Keep the cables in, because `adb reverse` runs over USB. Run the two `adb reverse` lines again whenever a phone reconnects.
 
 ## 6. Checklist
@@ -117,10 +138,10 @@ Tick each one, and note what you saw when one fails.
 8. Rider opens the receipt from Trips.
 9. Driver uploads a document photo and a PDF from Profile, Documents. The admin sees both, opens the PDF, downloads it, and approves it with an expiry date.
 10. Admin uploads a document for the driver through the new picker: choose a file, then try Cancel and Escape.
-11. Rider rates the driver and blocks them. The rider's next booking doesn't go to this driver.
-12. Admin reports, Archive and Audit log open without errors.
-13. With the driver offline, the rider books and closes the app within a minute. The driver goes online. The rider reopens the app after 16 minutes: the search should end with "no driver available" rather than find the driver.
-14. Flight mode on and off on the driver's phone during a trip. The trip comes back as it was.
+11. With the driver offline, the rider books and closes the app within a minute. The driver goes online. The rider reopens the app after 16 minutes: the search should end with "no driver available" rather than find the driver. (Run this before the block test: once the rider blocks the driver, the search can't find the driver anyway, so a broken cutoff would look like a pass.)
+12. Rider rates the driver and blocks them. The rider's next booking doesn't go to this driver.
+13. Admin reports, Archive and Audit log open without errors.
+14. During a trip, cut the driver's phone off the local database with `adb -s PHONE_B reverse --remove tcp:54321` (or unplug its cable). Wait 30 seconds, then run `adb -s PHONE_B reverse tcp:54321 tcp:54321` again (or plug back in and run it). The trip comes back as it was. Flight mode alone doesn't test this: `adb reverse` runs over the USB cable, so the phone keeps reaching the local database.
 
 ## Afterwards
 
