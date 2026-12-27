@@ -804,6 +804,25 @@ void main() {
     },
   );
 
+  testWidgets('a page that has not reported focus yet still polls', (
+    tester,
+  ) async {
+    // Flutter web leaves lifecycleState null until the tab first loses
+    // focus or visibility, so a freshly opened page reads as unknown.
+    tester.binding.resetInternalState();
+    expect(tester.binding.lifecycleState, isNull);
+    var polls = 0;
+    final poll = VisiblePoll(const Duration(seconds: 30), () => polls++);
+    addTearDown(poll.dispose);
+    expect(poll.visible, isTrue);
+    await tester.pump(const Duration(seconds: 30));
+    expect(polls, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    expect(poll.visible, isFalse);
+    await tester.pump(const Duration(seconds: 60));
+    expect(polls, 1);
+  });
+
   testWidgets('TODA sessions never poll chat metadata or transcripts', (
     tester,
   ) async {

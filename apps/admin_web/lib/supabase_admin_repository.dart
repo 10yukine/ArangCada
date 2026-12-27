@@ -1376,7 +1376,10 @@ class VisiblePoll with WidgetsBindingObserver {
   bool get visible => _timer != null;
 
   void _schedule(AppLifecycleState? state) {
-    if (state == AppLifecycleState.resumed ||
+    // Flutter web reports no lifecycle state until the tab first loses
+    // focus or visibility, so treat an unknown state as a visible page.
+    if (state == null ||
+        state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive) {
       _timer ??= Timer.periodic(interval, (_) => poll());
     } else {
