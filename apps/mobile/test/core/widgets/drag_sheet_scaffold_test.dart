@@ -129,6 +129,31 @@ void main() {
     );
   });
 
+  testWidgets('covering and uncovering the map preserves its element', (
+    tester,
+  ) async {
+    final mapKey = GlobalKey();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: DragSheetScaffold(
+              collapsedHeight: 260,
+              background: SizedBox.expand(key: mapKey),
+              sheetBuilder: (_, _) => const Text('Trip'),
+            ),
+          ),
+        ),
+      ),
+    );
+    final before = mapKey.currentContext;
+    await tester.tap(find.byType(SheetDragHandle));
+    await tester.pumpAndSettle();
+    expect(mapKey.currentContext, same(before));
+    await tester.tap(find.byType(SheetDragHandle));
+    await tester.pumpAndSettle();
+    expect(mapKey.currentContext, same(before));
+  });
   testWidgets('the footer is rendered and stays below the scrolling body', (
     tester,
   ) async {
@@ -191,6 +216,27 @@ void main() {
     );
   });
 
+  testWidgets(
+    'map panel follows the finger in a short host and never dismisses the route',
+    (tester) async {
+      await tester.pumpWidget(harness(boxHeight: 360));
+      final handle = find.byType(SheetDragHandle);
+      final finger = await tester.startGesture(tester.getCenter(handle));
+      await finger.moveBy(const Offset(0, -25));
+      await tester.pump();
+      final top = tester.getTopLeft(handle).dy;
+      await finger.moveBy(const Offset(0, -45));
+      await tester.pump();
+      expect(tester.getTopLeft(handle).dy, closeTo(top - 45, 1));
+      await finger.moveBy(const Offset(0, -200));
+      await finger.up();
+      await tester.pumpAndSettle();
+      await tester.drag(handle, const Offset(0, 340));
+      await tester.pumpAndSettle();
+      expect(handle, findsOneWidget);
+      expect(find.text('footer action').hitTestable(), findsOneWidget);
+    },
+  );
   testWidgets('the whole panel drags, not only the handle', (tester) async {
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();

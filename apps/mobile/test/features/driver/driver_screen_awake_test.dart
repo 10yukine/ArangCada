@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:arangcada/app/theme/app_theme.dart';
+import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/notifications_repository.dart';
@@ -96,6 +97,31 @@ void main() {
         await tester.pump();
         expect(calls.last, isFalse);
       }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'driver can minimize and expand the pickup map without accepting, arriving or leaving the route',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      state.driverTrip.status = DriverTripStatus.accepted;
+      await mount(tester);
+      await tester.pumpAndSettle();
+      final h = find.byType(SheetDragHandle);
+      final initialTop = tester.getTopLeft(h).dy;
+      await tester.drag(h, const Offset(0, 320));
+      await tester.pumpAndSettle();
+      final peek = tester.getTopLeft(h).dy;
+      expect(peek, greaterThan(initialTop));
+      await tester.drag(h, const Offset(0, -260));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(h).dy, lessThan(peek));
+      expect(state.driverTrip.status, DriverTripStatus.accepted);
+      expect(find.text('Arrived at Pickup'), findsOneWidget);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );

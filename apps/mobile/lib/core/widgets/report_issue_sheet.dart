@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import 'arang_dialog.dart';
+import 'resizable_modal_sheet.dart';
 
 /// A non-emergency complaint category, paired with the server-side value
 /// `create_complaint()` expects (`supabase/migrations/20260905020000_complaints.sql`).
@@ -122,13 +123,11 @@ Future<void> showReportIssueFlow({
   final other = driver ? 'commuter' : 'driver';
   var block = false;
 
-  final submitted = await showModalBottomSheet<bool>(
+  final submitted = await showResizableSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
+    resting: .84,
     builder: (sheetContext) => StatefulBuilder(
-      builder: (context, setSheetState) => SingleChildScrollView(
+      builder: (context, setSheetState) => Padding(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.xs,

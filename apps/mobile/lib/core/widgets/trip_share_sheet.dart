@@ -8,6 +8,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/providers/repository_providers.dart';
+import 'resizable_modal_sheet.dart';
 
 /// A fragment keeps the bearer token out of the host's document request.
 const String trackingSiteBase = 'https://track.arangcada.app';
@@ -26,10 +27,8 @@ void showTripShareSheet(
   Future<Uri> Function()? createLink,
   Future<void> Function()? revokeLink,
 }) {
-  showModalBottomSheet<void>(
+  showResizableSheet<void>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
     builder: (_) =>
         _TripShareSheet(createLink: createLink, revokeLink: revokeLink),
   );
@@ -145,7 +144,7 @@ class _TripShareSheetState extends ConsumerState<_TripShareSheet> {
   Widget build(BuildContext context) {
     final link = _link;
     return SafeArea(
-      child: SingleChildScrollView(
+      child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

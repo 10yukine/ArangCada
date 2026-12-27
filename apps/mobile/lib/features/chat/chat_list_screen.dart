@@ -9,6 +9,7 @@ import '../../core/format/relative_time.dart';
 import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/dashboard_back_button.dart';
 import '../../core/widgets/report_issue_sheet.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/slidable.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../domain/models/chat.dart';
@@ -108,8 +109,9 @@ class _ThreadRow extends ConsumerWidget {
   /// options card, with a separate Cancel card beneath it.
   void _showOptions(BuildContext context, WidgetRef ref, ChatThread thread) {
     final repository = ref.read(chatRepositoryProvider);
-    showModalBottomSheet<void>(
+    showResizableSheet<void>(
       context: context,
+      resting: .49,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),

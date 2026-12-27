@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import 'sheet_drag_handle.dart';
+import 'sheet_boundary.dart';
 
 /// Whether the last sheet the user interacted with was open.
 ///
@@ -124,10 +125,11 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
     value: ref.read(sheetExpansionProvider).expanded ? 1 : 0,
   );
 
-  /// How far a finger must travel to cross the whole range. Taken from the
-  /// active-trip sheet unchanged: shorter feels twitchy, longer feels like the
-  /// sheet is resisting.
-  static const _dragExtent = 260.0;
+  // The range is measured against the available body (not display height).
+  // A 50px movement then moves the actual sheet by 50px on every viewport.
+  double _dragExtent = 0;
+  double _edge = 0;
+  final _boundary = SheetBoundary();
 
   /// Above this, a flick decides the direction regardless of where the sheet
   /// happens to be sitting. Below it, position decides.
@@ -135,11 +137,13 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
 
   @override
   void dispose() {
+    _boundary.dispose();
     _reveal.dispose();
     super.dispose();
   }
 
   void _setExpanded(bool expanded) {
+    _boundary.settle();
     if (mounted) setState(() => _expanded = expanded);
     // Written on every settle, including the end of a drag, so the next screen
     // opens the way this one was left.
@@ -160,10 +164,16 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
   /// Tracks the finger directly. Dragging up is a negative dy, which raises
   /// the reveal.
   void _drag(double dy) {
-    _reveal.value = (_reveal.value - dy / _dragExtent).clamp(0.0, 1.0);
+    if (_dragExtent <= 0) return;
+    final raw = _reveal.value * _dragExtent - dy - _edge;
+    final bounded = raw.clamp(0.0, _dragExtent);
+    _edge = (bounded - raw).clamp(-200.0, 200.0);
+    _boundary.pull(_edge);
+    _reveal.value = bounded / _dragExtent;
   }
 
   void _endDrag(double velocity) {
+    _edge = 0;
     final expand =
         velocity < -_velocityThreshold ||
         (velocity.abs() <= _velocityThreshold && _reveal.value >= 0.5);
@@ -203,6 +213,7 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
             ? expandedHeight
             : widget.collapsedHeight;
 
+        _dragExtent = expandedHeight - collapsedHeight;
         return Stack(
           children: [
             // Background and overlay share one builder: they belong to the same
@@ -219,13 +230,15 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                         0.0,
                         1.0,
                       );
-                  if (opacity == 0) {
-                    // Stop painting entirely once invisible. A live map is not
-                    // cheap, and there is no reason to keep drawing one nobody can
-                    // see.
-                    return const SizedBox.shrink();
-                  }
-                  return Opacity(opacity: opacity, child: child);
+                  // Opacity at zero skips painting. Keep the map subtree alive:
+                  // covering it should not lose the live camera or subscriptions.
+                  return IgnorePointer(
+                    ignoring: opacity == 0,
+                    child: TickerMode(
+                      enabled: opacity != 0,
+                      child: Opacity(opacity: opacity, child: child),
+                    ),
+                  );
                 },
                 child: Stack(
                   children: [
@@ -256,30 +269,35 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                   return SizedBox(
                     key: widget.sheetKey,
                     height: height,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        // The corners flatten as the sheet becomes the screen. A
-                        // rounded top against the status bar reads as a sheet that
-                        // failed to finish opening.
-                        borderRadius: BorderRadius.vertical(
-                          top: Radius.circular(
-                            AppRadii.sheet * (1 - _reveal.value),
+                    child: ElasticSheetSurface(
+                      boundary: _boundary,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          // The corners flatten as the sheet becomes the screen. A
+                          // rounded top against the status bar reads as a sheet that
+                          // failed to finish opening.
+                          borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(
+                              AppRadii.sheet * (1 - _reveal.value),
+                            ),
                           ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: AppColors.shadowLight,
+                              blurRadius: 10,
+                              offset: Offset(0, -4),
+                            ),
+                          ],
                         ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: AppColors.shadowLight,
-                            blurRadius: 10,
-                            offset: Offset(0, -4),
+                        child: Padding(
+                          // Earns its status-bar padding on the way up, so text
+                          // never slides under the clock.
+                          padding: EdgeInsets.only(
+                            top: topInset * _reveal.value,
                           ),
-                        ],
-                      ),
-                      child: Padding(
-                        // Earns its status-bar padding on the way up, so text
-                        // never slides under the clock.
-                        padding: EdgeInsets.only(top: topInset * _reveal.value),
-                        child: child,
+                          child: child,
+                        ),
                       ),
                     ),
                   );
@@ -292,6 +310,10 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                       SheetDragHandle(
                         expanded: _expanded,
                         onToggle: () => _setExpanded(!_expanded),
+                        onDragStart: () {
+                          _edge = 0;
+                          _reveal.stop();
+                        },
                         onDragUpdate: _drag,
                         onDragEnd: _endDrag,
                         trailing: widget.handleTrailing,
@@ -305,6 +327,15 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                       Expanded(
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
+                          onVerticalDragStart: _expanded
+                              ? null
+                              : (_) {
+                                  _edge = 0;
+                                  _reveal.stop();
+                                },
+                          onVerticalDragCancel: _expanded
+                              ? null
+                              : () => _endDrag(0),
                           onVerticalDragUpdate: _expanded
                               ? null
                               : (details) => _drag(details.delta.dy),

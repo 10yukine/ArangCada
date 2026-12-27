@@ -10,6 +10,7 @@ import '../../core/format/money_format.dart';
 import '../../core/widgets/dashboard_back_button.dart';
 import '../../core/widgets/empty_state_card.dart';
 import '../../core/widgets/report_issue_sheet.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/mock/demo_state.dart';
@@ -620,10 +621,8 @@ void _showDriverTripSummarySheet(
   String? tripId,
 }) {
   final rides = ref.read(liveRideRepositoryProvider);
-  showModalBottomSheet<void>(
+  showResizableSheet<void>(
     context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
     builder: (sheetContext) => SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(

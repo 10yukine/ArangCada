@@ -14,6 +14,7 @@ import '../../core/widgets/app_row_icon.dart';
 import '../../core/widgets/arang_dialog.dart';
 import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/dashboard_back_button.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/email_confirmation_repository.dart';
@@ -81,9 +82,10 @@ class ProfileScreen extends ConsumerWidget {
   /// nothing uploads until the user has actually confirmed a crop. A picked
   /// photo is never live on the account before that confirmation.
   Future<void> _changePhoto(BuildContext context, WidgetRef ref) async {
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showResizableSheet<ImageSource>(
       context: context,
-      showDragHandle: true,
+      resting: .36,
+      minimum: .25,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -387,10 +389,8 @@ class _ProfileHeader extends StatelessWidget {
   /// For a driver most fields are LGU-issued and read-only, so the sheet
   /// says so rather than offering inputs that would not be honoured.
   void _edit(BuildContext context) {
-    showModalBottomSheet<void>(
+    showResizableSheet<void>(
       context: context,
-      showDragHandle: true,
-      useSafeArea: true,
       builder: (sheetContext) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
