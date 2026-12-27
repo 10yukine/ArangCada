@@ -215,3 +215,29 @@ From repo root, Python 3.14.3, torch 2.11.0+cpu, torchvision 0.26.0+cpu, ultraly
 ## Review next
 
 Review each diff from its recorded base. After authorized integration, repeat analysis and tests and resolve any overlap in shared admin state/repository and mobile driver screens. Validate the local picker differences, real phone chat/reconnect and GPS behavior, and SOS delivery through real staging infrastructure before relying on these improvements in production. Run hosted CI only with the owner's authorization. The review branches do not change the live app or backend.
+
+## 3. Upload picker follow-up to 1a (2026-12-27 Manila)
+
+Review branch: `klaud/upload-picker`, verified remote commit `cd98c6a31ff7c06fe6328d958a35a0af60d07333`, tree `05815140380b1f10ea33e8a20c108c0c50a5ea30`, directly based on fetched `origin/claude/eval-6-dark-theme` (`ddfeee794a1b2e3b054c49bb0b4c3dca6c856e32`). Independent of the earlier audit branches. Three owner-local worktree snapshots were separately backed up and fresh-clone restored: 1,951 files matched byte-for-byte; complete reachable Git history preserved in a local-only bundle; no stashes existed. No owner checkout was modified or local work wholesale published.
+
+Changed paths (the owner explicitly approved the existing conditional browser helper pair):
+- `apps/admin_web/lib/document_file.dart`
+- `apps/admin_web/lib/document_browser_web.dart`
+- `apps/admin_web/lib/document_browser_stub.dart`
+- `apps/admin_web/lib/screens/drivers_screen.dart` (document picker/open/download only)
+- `apps/admin_web/lib/admin_controller.dart` (document URL only)
+- `apps/admin_web/lib/supabase_admin_repository.dart` (document URL only)
+- `apps/admin_web/test/document_file_test.dart`
+- `apps/admin_web/test/driver_document_review_test.dart`
+
+Ported direct native browser file input with a cancellable modal, single in-flight selection, visible retry/read error handling, GIF/BMP/TIFF/HEIF/AVIF and additional HEIC signatures, and fresh signed download fallback for PDFs and non-previewable files. A real Chrome test exposed a full-window opaque semantics node on the original Material DialogRoute; the picker uses a RawDialogRoute instead, with modal barrier, closed-loop focus, explicit Cancel and Escape. Opening and downloading reserve an opener-null tab during the click and use a fresh 300-second signed link with no referrer; original Open PDF/Open full size remains available even where a thumbnail is unsupported. Downloads retain the existing storage filename.
+
+Kept eval-6's single Upload/Replace button, byte-based type checks, up-to-2000px JPEG photo preparation, 10 MiB prepared-size limit, retry and upload timeout, expiry/review steps and driver self-upload. Did not import the local two-entry picker, enforce its pre-read raw-size cutoff (which would reject compressible photos), bypass HEIC/HEIF decode refusal, replace whole files, change dependencies, or modify any migration. Existing bucket source permits image/* and application/pdf; no hosted Storage request verified. The additional local SQL test cases remain preserved in the backup; only equivalent *presentation* and mocked document review coverage was added in the allowed Dart paths, not a claim of RLS enforcement. No migration reapplied.
+
+Tests first and exact-final gates (from `apps/admin_web`, Flutter 3.44.9 / Dart 3.12.2):
+- `flutter test --no-pub test/document_file_test.dart`: baseline 5 passed, 2 expected failures for missing signatures/preparation; context-aware review tests also red before the provider change. A focused TIFF review test initially failed before restoring both Open full size and Download actions.
+- `flutter test --no-pub test/document_file_test.dart test/driver_document_review_test.dart`: 19 passed (8 added, 11 existing checks retained).
+- `flutter analyze`: exit 0, no issues (5.4s); `flutter test`: 163 passed, 2 pre-existing config-dependent guards skipped, 0 failures (1m02s). Separate `flutter test --dart-define=SUPABASE_URL=http://127.0.0.1:1 --dart-define=SUPABASE_ANON_KEY=ci test/login_failure_test.dart`: 2 passed, none skipped, fake endpoint. Git diff check passed; final checkout clean. No assertions weakened or skipped to pass.
+- Exact production source reused in a separate synthetic local Flutter release fixture: `flutter build web --release --no-web-resources-cdn --no-wasm-dry-run --target=lib/local_upload.dart` exit 0 (80.6s); `python chrome_check.py` passed in real local Chrome 159.0.8154.113 headless. Trusted pointer clicks reached the actual HTML input; Chromium chooser `selectSingle` and trusted change occurred for both files. Fake 414-byte PDF uploaded with correct signature and length; synthetic 2500×100 PNG became JPEG 2000×80 (1,698 bytes); local download was byte-identical, no Referer header, external hosts, or uncaught JS errors. Empty chooser selection followed by explicit Cancel, Escape and blocked modal backdrop all verified; separately dispatched a synthetic DOM cancel event (`isTrusted=false`) and checked no upload, dialog dismissal and subsequent successful picks. Physical Windows OS chooser cancellation could not be verified; no global/ambiguous keypress sent. Fixture files and harness are outside the published branch. No production credentials, records or real driver documents used.
+
+Limits: no Safari/iOS hardware, real hosted Storage/RLS, other browser/device QA or release verification. Before integration, re-run analysis/tests and review overlaps with admin live updates in the controller/repository; verify physical chooser cancel and real-device picker and downloads against authorized staging. No PR, merge, deployment, database changes, or pushes to main; no other implementation branch changed.
