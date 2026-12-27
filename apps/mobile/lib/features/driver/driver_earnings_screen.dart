@@ -13,8 +13,8 @@ import '../../data/remote/supabase_ride_repository.dart';
 ///
 /// The totals come from the server (`driver_earnings_summary`), so they cover
 /// every completed trip however much history the phone holds. Until the
-/// server answers, or when it can't be reached, the screen adds up the trips
-/// the phone has, as it did before.
+/// server answers, show only labeled partial totals from available trips or
+/// explicitly show that the totals are unavailable.
 class DriverEarningsScreen extends ConsumerStatefulWidget {
   const DriverEarningsScreen({super.key});
 
@@ -28,6 +28,8 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
   DriverEarnings? _earnings;
   String? _completedKey;
   int _request = 0;
+  bool _summaryLoading = false;
+  bool _summaryFailed = false;
 
   int? _fare(Map<String, dynamic> trip) {
     final pesos = trip['final_fare'];
@@ -42,23 +44,35 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
     return '${completed.length}:${completed.firstOrNull?['id']}';
   }
 
-  void _refreshIfChanged() {
+  void _refreshIfChanged({bool force = false}) {
     final rides = _rides;
     if (rides == null) return;
     final key = _keyFor(rides);
-    if (key == _completedKey) return;
+    if (!force && key == _completedKey) return;
     _completedKey = key;
+    _summaryLoading = true;
+    _summaryFailed = false;
     final request = ++_request;
     unawaited(
       rides
           .loadEarningsSummary()
+          .timeout(const Duration(seconds: 15))
           .then((earnings) {
             if (mounted && request == _request && identical(rides, _rides)) {
-              setState(() => _earnings = earnings);
+              setState(() {
+                _earnings = earnings;
+                _summaryLoading = false;
+              });
             }
           })
           .catchError((Object _) {
-            // Keep the last server totals, or the phone's own sum.
+            // Keep the last server totals, or explicitly labeled partial data.
+            if (mounted && request == _request && identical(rides, _rides)) {
+              setState(() {
+                _summaryLoading = false;
+                _summaryFailed = true;
+              });
+            }
           }),
     );
   }
@@ -69,6 +83,8 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
     _rides = rides;
     _earnings = rides?.lastEarnings;
     _completedKey = null;
+    _summaryLoading = false;
+    _summaryFailed = false;
     rides?.addListener(_refreshIfChanged);
     _refreshIfChanged();
   }
@@ -110,9 +126,16 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
                   date.month == now.month &&
                   date.day == now.day;
             }).toList();
-            int total(List<Map<String, dynamic>> trips) =>
-                trips.fold(0, (sum, trip) => sum + (_fare(trip) ?? 0));
+            int? total(List<Map<String, dynamic>> trips) {
+              final fares = trips.map(_fare).whereType<int>();
+              if (fares.isEmpty) return null;
+              return fares.fold<int>(0, (sum, fare) => sum + fare);
+            }
+
             final server = _earnings;
+            final partial = server == null;
+            final cached =
+                server != null && (_summaryLoading || _summaryFailed);
             final todayCentavos = server?.todayCentavos ?? total(today);
             final todayTrips = server?.todayTrips ?? today.length;
             final totalCentavos = server?.totalCentavos ?? total(completed);
@@ -127,22 +150,64 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
                 const Text(
                   'Completed trip fares less system fees. Fuel and other operating costs are not deducted.',
                 ),
+                if (_summaryLoading || _summaryFailed) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    _summaryLoading
+                        ? 'Checking server totals'
+                        : cached
+                        ? 'Last confirmed server totals'
+                        : 'Server totals unavailable',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                  Text(
+                    cached
+                        ? 'These amounts may be out of date.'
+                        : 'Only fares from trips available on this device can be shown.',
+                  ),
+                  if (_summaryFailed)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () =>
+                            setState(() => _refreshIfChanged(force: true)),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                ],
                 const SizedBox(height: AppSpacing.lg),
-                Text('Today', style: Theme.of(context).textTheme.titleMedium),
                 Text(
-                  formatCentavos(todayCentavos),
-                  style: Theme.of(context).textTheme.headlineLarge,
-                ),
-                Text(
-                  '$todayTrips completed ${todayTrips == 1 ? 'trip' : 'trips'}',
-                ),
-                const Divider(height: AppSpacing.xl),
-                Text(
-                  'All completed trips',
+                  partial
+                      ? 'Today (available trips)'
+                      : cached
+                      ? 'Last confirmed daily total'
+                      : 'Today',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 Text(
-                  formatCentavos(totalCentavos),
+                  todayCentavos == null
+                      ? 'Unavailable'
+                      : formatCentavos(todayCentavos),
+                  style: Theme.of(context).textTheme.headlineLarge,
+                ),
+                Text(
+                  partial && todayTrips == 0
+                      ? 'No available completed trips today'
+                      : '$todayTrips completed ${todayTrips == 1 ? 'trip' : 'trips'}',
+                ),
+                const Divider(height: AppSpacing.xl),
+                Text(
+                  partial
+                      ? 'Available completed trips'
+                      : cached
+                      ? 'Last confirmed total'
+                      : 'All completed trips',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(
+                  totalCentavos == null
+                      ? 'Unavailable'
+                      : formatCentavos(totalCentavos),
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
                 const SizedBox(height: AppSpacing.lg),
@@ -161,7 +226,11 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
                   ],
                 ),
                 if (completed.isEmpty)
-                  const Text('No completed trips yet.')
+                  Text(
+                    server?.totalTrips == 0 && !cached
+                        ? 'No completed trips yet.'
+                        : 'No recent completed trips available on this device.',
+                  )
                 else
                   for (final trip in completed.take(3))
                     ListTile(

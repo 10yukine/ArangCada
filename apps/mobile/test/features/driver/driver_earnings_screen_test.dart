@@ -196,8 +196,70 @@ void main() {
     await show(tester, state, rides);
     await tester.pump();
     // The server can't be reached now, so the earlier totals stay.
+    expect(find.text('Last confirmed server totals'), findsOneWidget);
     expect(rides.loads, 1);
     expect(find.text('₱70.00'), findsOneWidget);
     expect(find.text('₱500.00'), findsOneWidget);
+  });
+
+  testWidgets('missing summary with no known trips does not show zero', (
+    tester,
+  ) async {
+    final state = driver();
+    final rides = _Rides([]);
+    addTearDown(state.dispose);
+    addTearDown(rides.dispose);
+    await show(tester, state, rides);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Server totals unavailable'), findsOneWidget);
+    expect(find.text('Unavailable'), findsNWidgets(2));
+    expect(find.textContaining('0 completed trips'), findsNothing);
+    expect(find.text('All completed trips'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+
+    rides.server = const DriverEarnings(
+      todayCentavos: 0,
+      todayTrips: 0,
+      totalCentavos: 0,
+      totalTrips: 0,
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(rides.loads, 2);
+    expect(find.text('Unavailable'), findsNothing);
+    expect(find.text('All completed trips'), findsOneWidget);
+    expect(find.text('0 completed trips'), findsOneWidget);
+  });
+
+  testWidgets('known trips are labeled partial until the server replies', (
+    tester,
+  ) async {
+    final state = driver();
+    final rides = _Rides([completedTrip('a', 40)]);
+    addTearDown(state.dispose);
+    addTearDown(rides.dispose);
+    await show(tester, state, rides);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Server totals unavailable'), findsOneWidget);
+    expect(find.text('Available completed trips'), findsOneWidget);
+    expect(find.text('All completed trips'), findsNothing);
+    expect(find.text('Today (available trips)'), findsOneWidget);
+
+    rides.server = const DriverEarnings(
+      todayCentavos: 12000,
+      todayTrips: 3,
+      totalCentavos: 20000,
+      totalTrips: 5,
+    );
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+
+    expect(rides.loads, 2);
+    expect(find.text('Server totals unavailable'), findsNothing);
+    expect(find.text('Available completed trips'), findsNothing);
+    expect(find.text('All completed trips'), findsOneWidget);
+    expect(find.text('3 completed trips'), findsOneWidget);
   });
 }
