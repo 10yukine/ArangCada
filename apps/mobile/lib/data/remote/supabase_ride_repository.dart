@@ -866,6 +866,11 @@ class SupabaseRideRepository extends ChangeNotifier {
   @visibleForTesting
   Future<void> publishLocationNow() => _publishLocation();
 
+  /// Feeds rows to the trips stream handler, as a reconnect re-fetch would.
+  @visibleForTesting
+  void receiveTripsForTest(List<Map<String, dynamic>> rows) =>
+      _receiveTrips(rows);
+
   bool _isCurrentLocationSession(int session) =>
       _canPublish && session == _locationSession;
 
