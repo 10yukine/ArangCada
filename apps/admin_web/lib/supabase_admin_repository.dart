@@ -268,8 +268,11 @@ class SupabaseAdminRepository {
   }
 
   Future<AdminSnapshot> load(AdminSession session) async {
+    // The functions below only read (all STABLE), so they go as GETs: postgrest
+    // sends a GET again after a dropped connection, but never a POST, and one
+    // dropped call here used to fail the whole dashboard until Retry.
     final results = await Future.wait<dynamic>([
-      client.rpc('admin_list_drivers'),
+      client.rpc('admin_list_drivers', params: const {}, get: true),
       client
           .from('trips')
           .select(
@@ -311,9 +314,9 @@ class SupabaseAdminRepository {
           )
           .order('created_at', ascending: false)
           .limit(100),
-      client.rpc('archived_records_json'),
-      client.rpc('account_flags'),
-      client.rpc('driver_average_ratings'),
+      client.rpc('archived_records_json', params: const {}, get: true),
+      client.rpc('account_flags', params: const {}, get: true),
+      client.rpc('driver_average_ratings', params: const {}, get: true),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
       // already returns zero rows for a TODA-scoped admin, so no client-side
