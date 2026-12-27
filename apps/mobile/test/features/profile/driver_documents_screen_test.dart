@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:arangcada/app/theme/app_theme.dart';
+import 'package:arangcada/app/theme/app_colors.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/driver_documents_repository.dart';
@@ -34,6 +35,7 @@ class _Repository implements DriverDocumentsRepository {
   int loads = 0;
   bool imageFail = false;
   int imageRequests = 0;
+  Completer<Uint8List>? imagePending;
   Completer<DriverRecords?>? pending;
 
   @override
@@ -62,6 +64,7 @@ class _Repository implements DriverDocumentsRepository {
     expect(id, 'doc-a');
     imageRequests++;
     if (imageFail) throw StateError('private signed URL');
+    if (imagePending != null) return imagePending!.future;
     return base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
     );
@@ -201,6 +204,86 @@ void main() {
   );
 
   testWidgets(
+    'Show opens modal with photo and Replace; outside tap and downward drag dismiss',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Show'), 180);
+      expect(find.text('Replace'), findsNothing);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('Replace'), findsOneWidget);
+      await tester.tapAt(const Offset(40, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      final header = find.text('Driver\u2019s licence').last;
+      await tester.fling(header, const Offset(0, 400), 1500);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(repository.imageRequests, 2);
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
+  testWidgets('sheet keeps loading and PDF fallback honest', (tester) async {
+    repository.imagePending = Completer();
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Show'), 180);
+    await tester.tap(find.text('Show'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    repository.imagePending!.complete(
+      Uint8List.fromList(utf8.encode('%PDF-synthetic')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved as a PDF'), findsOneWidget);
+    expect(find.text('Replace'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close document'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets(
+    'narrow dark theme sheet has no overflow and denial removes actions',
+    (tester) async {
+      AppColors.dark = true;
+      addTearDown(() => AppColors.dark = false);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Show'), 150);
+      await tester.ensureVisible(find.text('Show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final sheet = tester.element(find.byType(InteractiveViewer));
+      final container = ProviderScope.containerOf(sheet, listen: false);
+      repository.fail = true;
+      container.invalidate(driverRecordsProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Replace'), findsNothing);
+      expect(find.byType(InteractiveViewer), findsNothing);
+      expect(find.text('Document unavailable'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'legacy records remain viewable without offering unusable uploads',
     (tester) async {
       repository.records = const DriverRecords(
@@ -217,6 +300,7 @@ void main() {
       await tester.tap(find.text('Driver’s licence'));
       await tester.pumpAndSettle();
       expect(repository.imageRequests, 1);
+      expect(find.text('Replace'), findsNothing);
       expect(repository.submitted, isEmpty);
     },
   );
@@ -251,6 +335,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    if (find.text('Replace').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Replace'));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Take a photo'));
     await tester.pumpAndSettle();
   }
@@ -331,6 +419,15 @@ void main() {
       await refresh();
       expect(repository.loads, 2);
       expect(find.text('Add photo'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Show'), -200);
+      await tester.ensureVisible(find.text('Show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('Replace'), findsNothing);
+      await tester.tap(find.byTooltip('Close document'));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('Retry'), -250);
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Retry'));
@@ -339,7 +436,7 @@ void main() {
       repository.timedOut = false;
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Replace'), 200);
+      await tester.scrollUntilVisible(find.text('Show'), 200);
       repository.fail = true;
       await refresh();
       expect(find.text('Test TODA'), findsNothing);

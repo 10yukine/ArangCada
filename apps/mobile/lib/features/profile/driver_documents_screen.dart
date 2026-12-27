@@ -121,6 +121,39 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     }
   }
 
+  Future<void> _showDocument(
+    DriverDocumentsRepository repository,
+    DriverDocument document,
+  ) async {
+    final replace = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      isDismissible: true,
+      enableDrag: true,
+      builder: (_) => _DocumentViewer(
+        repository: repository,
+        document: document,
+        allowReplace: _sending == null,
+      ),
+    );
+    if (!mounted || replace != true) return;
+    // Closing the sheet takes time. Recheck current permissions instead of
+    // trusting the availability of the button when the sheet was opened.
+    final current = ref.read(driverRecordsProvider);
+    if (ref.read(demoStateProvider).currentUser?.role != DemoRole.driver ||
+        !identical(ref.read(driverDocumentsRepositoryProvider), repository) ||
+        current.hasError ||
+        current.isLoading ||
+        current.value?.uploadsAvailable != true ||
+        current.value?.documents.any((d) => d.id == document.id) != true ||
+        _sending != null) {
+      return;
+    }
+    await _sendDocument(document.type);
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(demoStateProvider).currentUser;
@@ -195,18 +228,23 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
 
     Widget documentRow(String type) {
       final document = byType[type];
-      final action = !records.uploadsAvailable || snapshot.hasError
-          ? null
-          : _sending == type
+      final action = _sending == type
           ? const SizedBox.square(
               dimension: 20,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
+          : document != null
+          ? TextButton(
+              onPressed: () => _showDocument(repository, document),
+              child: const Text('Show'),
+            )
+          : !records.uploadsAvailable || snapshot.hasError
+          ? null
           : TextButton(
               onPressed: _sending == null && !snapshot.isLoading
                   ? () => _sendDocument(type)
                   : null,
-              child: Text(document == null ? 'Add photo' : 'Replace'),
+              child: const Text('Add photo'),
             );
       // On compact screens reserve the whole text column for the label and
       // office note; don't squeeze them between a trailing button and padding.
@@ -239,13 +277,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                 : action,
             onTap: document == null
                 ? null
-                : () => showDialog<void>(
-                    context: context,
-                    builder: (_) => _DocumentViewer(
-                      repository: repository,
-                      document: document,
-                    ),
-                  ),
+                : () => _showDocument(repository, document),
           );
         },
       );
@@ -513,16 +545,21 @@ class _RecordField extends StatelessWidget {
   );
 }
 
-class _DocumentViewer extends StatefulWidget {
-  const _DocumentViewer({required this.repository, required this.document});
+class _DocumentViewer extends ConsumerStatefulWidget {
+  const _DocumentViewer({
+    required this.repository,
+    required this.document,
+    required this.allowReplace,
+  });
   final DriverDocumentsRepository repository;
   final DriverDocument document;
+  final bool allowReplace;
 
   @override
-  State<_DocumentViewer> createState() => _DocumentViewerState();
+  ConsumerState<_DocumentViewer> createState() => _DocumentViewerState();
 }
 
-class _DocumentViewerState extends State<_DocumentViewer> {
+class _DocumentViewerState extends ConsumerState<_DocumentViewer> {
   late Future<Uint8List> _bytes;
   MemoryImage? _image;
 
@@ -561,48 +598,122 @@ class _DocumentViewerState extends State<_DocumentViewer> {
     onAction: _retry,
   );
 
-  @override
-  Widget build(BuildContext context) => Dialog.fullscreen(
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(widget.document.label),
-        leading: IconButton(
-          tooltip: 'Close document',
-          icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
+  Widget _preview() => FutureBuilder<Uint8List>(
+    future: _bytes,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError || !snapshot.hasData) return _error();
+      if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
+        return const EmptyStateCard(
+          fullPage: true,
+          icon: Icons.picture_as_pdf_outlined,
+          title: 'Saved as a PDF',
+          message:
+              'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+        );
+      }
+      _image ??= MemoryImage(snapshot.data!);
+      return Center(
+        child: InteractiveViewer(
+          maxScale: 5,
+          child: Image(
+            image: _image!,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.contain,
+            semanticLabel: widget.document.label,
+            errorBuilder: (_, _, _) => _error(),
+          ),
         ),
-      ),
-      body: SafeArea(
-        child: FutureBuilder<Uint8List>(
-          future: _bytes,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError || !snapshot.hasData) return _error();
-            if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
-              return const EmptyStateCard(
-                fullPage: true,
-                icon: Icons.picture_as_pdf_outlined,
-                title: 'Saved as a PDF',
-                message:
-                    'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
-              );
-            }
-            _image ??= MemoryImage(snapshot.data!);
-            return Center(
-              child: InteractiveViewer(
-                maxScale: 5,
-                child: Image(
-                  image: _image!,
-                  semanticLabel: widget.document.label,
-                  errorBuilder: (_, _, _) => _error(),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    ),
+      );
+    },
   );
+
+  @override
+  Widget build(BuildContext context) {
+    final snapshot = ref.watch(driverRecordsProvider);
+    final transient =
+        snapshot.error is TimeoutException ||
+        snapshot.error is SocketException ||
+        snapshot.error is ClientException;
+    final current = snapshot.value;
+    final ownsRecord =
+        ref.watch(demoStateProvider).currentUser?.role == DemoRole.driver &&
+        identical(
+          ref.watch(driverDocumentsRepositoryProvider),
+          widget.repository,
+        ) &&
+        (!snapshot.hasError || transient) &&
+        current?.documents.any((d) => d.id == widget.document.id) == true;
+    final canReplace =
+        widget.allowReplace &&
+        ownsRecord &&
+        !snapshot.hasError &&
+        !snapshot.isLoading &&
+        current?.uploadsAvailable == true;
+    return FractionallySizedBox(
+      heightFactor: .83,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.document.label,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close document',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+              if (ownsRecord) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                    child: ColoredBox(
+                      color: AppColors.inputFill,
+                      child: _preview(),
+                    ),
+                  ),
+                ),
+                if (canReplace) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  FilledButton.icon(
+                    onPressed: () => Navigator.pop(context, true),
+                    icon: const Icon(Icons.upload_file_outlined),
+                    label: const Text('Replace'),
+                  ),
+                ],
+              ] else
+                const Expanded(
+                  child: EmptyStateCard(
+                    fullPage: true,
+                    icon: Icons.description_outlined,
+                    title: 'Document unavailable',
+                    message: 'Close this sheet and refresh your records.',
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
