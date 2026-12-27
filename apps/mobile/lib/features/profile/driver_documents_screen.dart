@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:image_picker/image_picker.dart';
 
 import '../../app/theme/app_dimensions.dart';
@@ -21,14 +23,9 @@ class DriverDocumentsScreen extends ConsumerStatefulWidget {
 }
 
 class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
-  Future<DriverRecords?>? _records;
-
   String? _sending;
 
-  void _reload() => setState(() {
-    _records = ref.read(driverDocumentsRepositoryProvider)?.load();
-    ref.invalidate(driverRecordsProvider);
-  });
+  void _reload() => ref.invalidate(driverRecordsProvider);
 
   void _say(String message) => ScaffoldMessenger.of(
     context,
@@ -75,7 +72,12 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     if (DriverDocument.dated.contains(type)) {
       // Shows the card as busy while the photo is read.
       setState(() => _sending = type);
-      final read = await ref.read(expiryReaderProvider)(bytes);
+      DateTime? read;
+      try {
+        read = await ref.read(expiryReaderProvider)(bytes);
+      } catch (_) {
+        // Reading the date is optional. Ask the driver to enter it manually.
+      }
       if (!mounted) return;
       setState(() => _sending = null);
       final now = DateTime.now();
@@ -109,6 +111,10 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       _reload();
     } on DriverDocumentException catch (error) {
       if (mounted) _say(error.message);
+    } catch (_) {
+      if (mounted) {
+        _say('Refresh records to check whether your photo was saved.');
+      }
     } finally {
       if (mounted) setState(() => _sending = null);
     }
@@ -133,142 +139,145 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                 message:
                     'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
               )
-            : FutureBuilder<DriverRecords?>(
-                future: _records ??= repository.load(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (snapshot.hasError) {
-                    return EmptyStateCard(
-                      fullPage: true,
-                      icon: Icons.cloud_off,
-                      title: 'Could not load your records',
-                      message:
-                          'Try again later or contact your LGU/TODA office.',
-                      actionLabel: 'Retry',
-                      onAction: _reload,
-                    );
-                  }
-                  final records = snapshot.data;
-                  if (records == null) {
-                    return EmptyStateCard(
-                      fullPage: true,
-                      icon: Icons.description_outlined,
-                      title: 'No driver records yet',
-                      message:
-                          'Contact your LGU/TODA office to check your registration.',
-                      actionLabel: 'Refresh',
-                      onAction: _reload,
-                    );
-                  }
-                  return ListView(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    children: [
-                      Text('Registration', style: AppTypography.h2),
-                      const SizedBox(height: AppSpacing.xs),
-                      _RecordField(
-                        'Registration status',
-                        _status(records.status),
-                      ),
-                      if (records.rejectionReason != null)
-                        _RecordField('Review note', records.rejectionReason),
-                      _RecordField('TODA', records.toda),
-                      _RecordField('Body number', records.bodyNumber),
-                      _RecordField('Plate number', records.plateNumber),
-                      _RecordField('Licence expiry', records.licenceExpiresOn),
-                      if (records.documents.any(
-                        (doc) => doc.type == 'mtop_franchise',
-                      ))
-                        const _RecordField(
-                          'MTOP / franchise number',
-                          'See your uploaded franchise permit below.',
-                        ),
-                      const Divider(height: AppSpacing.xxl),
-                      Text(
-                        'Documents',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        records.uploadsAvailable
-                            ? 'Add or replace photos here for review by your LGU/TODA office. You can also bring the documents in person.'
-                            : 'Photo uploads are unavailable right now. Bring new or replacement documents to your LGU/TODA office.',
-                        style: AppTypography.bodySm,
-                      ),
-                      if (records.documents.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: AppSpacing.md,
-                          ),
-                          child: Text('No documents have been uploaded yet.'),
-                        ),
-                      for (final entry in DriverDocument.labels.entries)
-                        Builder(
-                          builder: (context) {
-                            final matches = records.documents.where(
-                              (d) => d.type == entry.key,
-                            );
-                            final document = matches.isEmpty
-                                ? null
-                                : matches.first;
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(entry.value),
-                              subtitle: Text(
-                                document == null
-                                    ? 'Not uploaded'
-                                    : [
-                                        _status(document.status),
-                                        ?_expiry(document),
-                                        if (document.rejectionReason != null)
-                                          document.rejectionReason!,
-                                      ].join('\n'),
-                              ),
-                              trailing: !records.uploadsAvailable
-                                  ? (document == null
-                                        ? null
-                                        : const Icon(Icons.chevron_right))
-                                  : _sending == entry.key
-                                  ? const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : TextButton(
-                                      onPressed: _sending == null
-                                          ? () => _sendDocument(entry.key)
-                                          : null,
-                                      child: Text(
-                                        document == null
-                                            ? 'Add photo'
-                                            : 'Replace',
-                                      ),
-                                    ),
-                              onTap: document == null
-                                  ? null
-                                  : () => showDialog<void>(
-                                      context: context,
-                                      builder: (_) => _DocumentViewer(
-                                        repository: repository,
-                                        document: document,
-                                      ),
-                                    ),
-                            );
-                          },
-                        ),
-                      const SizedBox(height: AppSpacing.sm),
-                      OutlinedButton.icon(
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Refresh records'),
-                      ),
-                    ],
-                  );
-                },
-              ),
+            : _recordsView(repository),
       ),
+    );
+  }
+
+  Widget _recordsView(DriverDocumentsRepository repository) {
+    final snapshot = ref.watch(driverRecordsProvider);
+    final transient =
+        snapshot.error is TimeoutException ||
+        snapshot.error is SocketException ||
+        snapshot.error is ClientException;
+    // Only retain prior data for a temporary transport failure during refresh.
+    // A denied or changed session must never fall back to old records.
+    final records = snapshot.hasError && !transient ? null : snapshot.value;
+    if (snapshot.isLoading && records == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (snapshot.hasError && records == null) {
+      return EmptyStateCard(
+        fullPage: true,
+        icon: Icons.cloud_off,
+        title: 'Records temporarily unavailable',
+        message: 'Try again later or contact your LGU/TODA office.',
+        actionLabel: 'Retry',
+        onAction: _reload,
+      );
+    }
+
+    if (records == null) {
+      return EmptyStateCard(
+        fullPage: true,
+        icon: Icons.description_outlined,
+        title: 'No driver records yet',
+        message: 'Contact your LGU/TODA office to check your registration.',
+        actionLabel: 'Refresh',
+        onAction: _reload,
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        if (snapshot.isLoading) const LinearProgressIndicator(),
+        if (snapshot.hasError) ...[
+          const Text(
+            'Showing the last records you viewed. Refresh before making changes.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: snapshot.isLoading ? null : _reload,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ),
+        ],
+        Text('Registration', style: AppTypography.h2),
+        const SizedBox(height: AppSpacing.xs),
+        _RecordField('Registration status', _status(records.status)),
+        if (records.rejectionReason != null)
+          _RecordField('Review note', records.rejectionReason),
+        _RecordField('TODA', records.toda),
+        _RecordField('Body number', records.bodyNumber),
+        _RecordField('Plate number', records.plateNumber),
+        _RecordField('Licence expiry', records.licenceExpiresOn),
+        if (records.documents.any((doc) => doc.type == 'mtop_franchise'))
+          const _RecordField(
+            'MTOP / franchise number',
+            'See your uploaded franchise permit below.',
+          ),
+        const Divider(height: AppSpacing.xxl),
+        Text('Documents', style: Theme.of(context).textTheme.titleLarge),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          snapshot.hasError
+              ? 'These document details may be out of date.'
+              : records.uploadsAvailable
+              ? 'Add or replace photos here for review by your LGU/TODA office. You can also bring the documents in person.'
+              : 'Tap a document to view it. Bring new or replacement documents to your LGU/TODA office.',
+          style: AppTypography.bodySm,
+        ),
+        if (records.documents.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Text('No documents have been uploaded yet.'),
+          ),
+        for (final entry in DriverDocument.labels.entries)
+          Builder(
+            builder: (context) {
+              final matches = records.documents.where(
+                (d) => d.type == entry.key,
+              );
+              final document = matches.isEmpty ? null : matches.first;
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(entry.value),
+                subtitle: Text(
+                  document == null
+                      ? 'Not uploaded'
+                      : [
+                          _status(document.status),
+                          ?_expiry(document),
+                          if (document.rejectionReason != null)
+                            document.rejectionReason!,
+                        ].join('\n'),
+                ),
+                trailing: !records.uploadsAvailable || snapshot.hasError
+                    ? (document == null
+                          ? null
+                          : const Icon(Icons.chevron_right))
+                    : _sending == entry.key
+                    ? const SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : TextButton(
+                        onPressed: _sending == null && !snapshot.isLoading
+                            ? () => _sendDocument(entry.key)
+                            : null,
+                        child: Text(document == null ? 'Add photo' : 'Replace'),
+                      ),
+                onTap: document == null
+                    ? null
+                    : () => showDialog<void>(
+                        context: context,
+                        builder: (_) => _DocumentViewer(
+                          repository: repository,
+                          document: document,
+                        ),
+                      ),
+              );
+            },
+          ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          onPressed: snapshot.isLoading || _sending != null ? null : _reload,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh records'),
+        ),
+      ],
     );
   }
 }

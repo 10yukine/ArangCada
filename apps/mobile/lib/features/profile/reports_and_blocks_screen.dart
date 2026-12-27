@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../app/theme/app_colors.dart';
@@ -10,6 +11,8 @@ import '../../core/widgets/report_issue_sheet.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/account_rules_repository.dart';
+import '../../domain/models/demo_user.dart';
+import 'support_topics.dart';
 
 // Load these independently so either section remains usable during an outage.
 final _reports = FutureProvider.autoDispose<List<ReportAboutMe>>(
@@ -37,6 +40,9 @@ class ReportsAndBlocksScreen extends ConsumerStatefulWidget {
 
 class _ReportsAndBlocksScreenState
     extends ConsumerState<ReportsAndBlocksScreen> {
+  final _pending = <String>{};
+  final _drafts = <String, String>{};
+
   void _say(String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
@@ -44,13 +50,14 @@ class _ReportsAndBlocksScreenState
     AccountRulesRepository repository,
     ReportAboutMe report,
   ) async {
-    var text = '';
+    var text = _drafts[report.id] ?? '';
     final statement = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('Your side'),
-        content: TextField(
+        content: TextFormField(
+          initialValue: text,
           onChanged: (value) => text = value,
           autofocus: true,
           minLines: 3,
@@ -77,15 +84,24 @@ class _ReportsAndBlocksScreenState
       ),
     );
     if (statement == null || statement.isEmpty || !mounted) return;
+    if (!_pending.add(report.id)) return;
+    setState(() => _drafts[report.id] = statement);
     try {
       await repository.answer(report.id, statement);
       if (!mounted) return;
+      _drafts.remove(report.id);
       _say('Sent. The LGU/TODA office will decide.');
-      ref.invalidate(_reports);
-    } on PostgrestException catch (error) {
-      if (mounted) _say(error.message);
     } catch (_) {
-      if (mounted) _say('Not sent. Check your connection and try again.');
+      if (mounted) {
+        _say(
+          'Checking whether your reply was saved. If it is missing, reopen your draft.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pending.remove(report.id));
+        ref.invalidate(_reports);
+      }
     }
   }
 
@@ -93,13 +109,22 @@ class _ReportsAndBlocksScreenState
     AccountRulesRepository repository,
     BlockedPerson person,
   ) async {
+    if (_pending.contains(person.id)) return;
+    setState(() => _pending.add(person.id));
     try {
       await repository.unblock(person.id);
-      if (!mounted) return;
-      _say('${person.name} can be matched with you again.');
-      ref.invalidate(_blocks);
+      if (mounted) _say('You unblocked ${person.name}.');
     } catch (_) {
-      if (mounted) _say('Not changed. Check your connection and try again.');
+      if (mounted) {
+        _say(
+          'Checking your block list. If the name is still there, try again.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pending.remove(person.id));
+        ref.invalidate(_blocks);
+      }
     }
   }
 
@@ -128,28 +153,6 @@ class _ReportsAndBlocksScreenState
   Widget _sections(AccountRulesRepository repository) {
     final reports = ref.watch(_reports);
     final blocks = ref.watch(_blocks);
-    if (reports.hasError && blocks.hasError) {
-      final unavailable =
-          _notDeployed(reports.error) && _notDeployed(blocks.error);
-      return EmptyStateCard(
-        fullPage: true,
-        icon: unavailable ? Icons.shield_outlined : Icons.sync_problem,
-        title: unavailable
-            ? 'Reports and blocks unavailable'
-            : 'Could not load reports and blocks',
-        message: unavailable
-            ? 'Contact your LGU/TODA office for help with a report or a blocked account.'
-            : 'Try again later or contact your LGU/TODA office for help.',
-        actionLabel: 'Retry',
-        onAction: unavailable
-            ? null
-            : () {
-                ref.invalidate(_reports);
-                ref.invalidate(_blocks);
-              },
-      );
-    }
-
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
@@ -159,25 +162,48 @@ class _ReportsAndBlocksScreenState
           skipLoadingOnRefresh: false,
           loading: () => [const LinearProgressIndicator()],
           error: (error, _) => [
-            _sectionError(error, () => ref.invalidate(_reports)),
+            if (_notDeployed(error))
+              _guide(
+                'Reports are handled by your LGU/TODA office for now. Find the trip date and reference before you contact them.',
+                Icons.history,
+                'View trips',
+                () {
+                  final driver =
+                      ref.read(demoStateProvider).currentUser?.role ==
+                      DemoRole.driver;
+                  context.go(driver ? '/driver/trips' : '/trips');
+                },
+              )
+            else
+              _retry('reports', () => ref.invalidate(_reports)),
           ],
           data: (items) => [
-            if (items.isEmpty) const Text('Nobody has reported you.'),
+            if (items.isEmpty) const Text('No reports in the past year.'),
             for (final report in items)
               _ReportCard(
                 report: report,
-                onAnswer: () => _answer(repository, report),
+                onAnswer: _pending.contains(report.id)
+                    ? null
+                    : () => _answer(repository, report),
               ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xl),
+        const Divider(height: AppSpacing.xxl),
         Text('People you blocked', style: AppTypography.h2),
         const SizedBox(height: AppSpacing.xs),
         ...blocks.when<List<Widget>>(
           skipLoadingOnRefresh: false,
           loading: () => [const LinearProgressIndicator()],
           error: (error, _) => [
-            _sectionError(error, () => ref.invalidate(_blocks)),
+            if (_notDeployed(error))
+              _guide(
+                'In-app blocking is not available yet. For help with a specific rider or driver, contact your LGU/TODA office.',
+                Icons.help_outline,
+                'Read safety guide',
+                _safetyGuide,
+              )
+            else
+              _retry('block list', () => ref.invalidate(_blocks)),
           ],
           data: (items) => [
             if (items.isEmpty)
@@ -189,7 +215,9 @@ class _ReportsAndBlocksScreenState
                 contentPadding: EdgeInsets.zero,
                 title: Text(person.name),
                 trailing: TextButton(
-                  onPressed: () => _unblock(repository, person),
+                  onPressed: _pending.contains(person.id)
+                      ? null
+                      : () => _unblock(repository, person),
                   child: const Text('Unblock'),
                 ),
               ),
@@ -199,21 +227,61 @@ class _ReportsAndBlocksScreenState
     );
   }
 
-  Widget _sectionError(Object error, VoidCallback retry) => _notDeployed(error)
-      ? const Text('This service is not available yet.')
-      : Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _retry(String section, VoidCallback retry) => _guide(
+    'Your $section could not be refreshed. Try again in a moment.',
+    Icons.refresh,
+    'Retry',
+    retry,
+  );
+
+  Widget _guide(
+    String message,
+    IconData icon,
+    String label,
+    VoidCallback action,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(message, style: AppTypography.bodySm),
+      const SizedBox(height: AppSpacing.sm),
+      OutlinedButton.icon(
+        onPressed: action,
+        icon: Icon(icon),
+        label: Text(label),
+      ),
+    ],
+  );
+
+  void _safetyGuide() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
-            const Text('Could not load this section.'),
-            TextButton(onPressed: retry, child: const Text('Retry')),
+            Text(tripSafety.title, style: AppTypography.h2),
+            const SizedBox(height: AppSpacing.sm),
+            Text(tripSafety.answer),
+            const SizedBox(height: AppSpacing.md),
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Done'),
+            ),
           ],
-        );
+        ),
+      ),
+    );
+  }
 }
 
 class _ReportCard extends StatelessWidget {
   const _ReportCard({required this.report, required this.onAnswer});
   final ReportAboutMe report;
-  final VoidCallback onAnswer;
+  final VoidCallback? onAnswer;
 
   @override
   Widget build(BuildContext context) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
@@ -70,13 +71,22 @@ Future<void> _confirmBlock(
   final messenger = ScaffoldMessenger.of(context);
   try {
     await onBlock();
+    if (!messenger.mounted) return;
     messenger.showSnackBar(
       const SnackBar(content: Text('Blocked. Any trip now under way goes on.')),
     );
-  } catch (_) {
+  } catch (error) {
+    if (!messenger.mounted) return;
+    final unavailable =
+        error is PostgrestException &&
+        const {'PGRST202', '42883'}.contains(error.code);
     messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Not blocked. Check your connection and try again.'),
+      SnackBar(
+        content: Text(
+          unavailable
+              ? 'Nobody was blocked. Contact your LGU/TODA office for help while in-app blocking is unavailable.'
+              : 'Block not confirmed. Check Reports and blocks in Profile or contact your LGU/TODA office.',
+        ),
       ),
     );
   }

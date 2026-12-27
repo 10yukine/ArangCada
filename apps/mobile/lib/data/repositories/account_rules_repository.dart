@@ -41,8 +41,7 @@ typedef AverageRating = ({double? average, int total});
 abstract class AccountRulesRepository {
   Future<List<ReportAboutMe>> reportsAboutMe();
 
-  /// Gives the person's side once. Throws a [PostgrestException] whose message
-  /// is written for them.
+  /// Gives the person's side once.
   Future<void> answer(String reportId, String statement);
   Future<List<BlockedPerson>> blockedPeople();
   Future<void> unblock(String personId);
@@ -80,10 +79,12 @@ class SupabaseAccountRulesRepository implements AccountRulesRepository {
   ];
 
   @override
-  Future<void> answer(String reportId, String statement) => _client.rpc(
-    'answer_report',
-    params: {'p_complaint_id': reportId, 'p_statement': statement},
-  );
+  Future<void> answer(String reportId, String statement) => _client
+      .rpc(
+        'answer_report',
+        params: {'p_complaint_id': reportId, 'p_statement': statement},
+      )
+      .timeout(_timeout);
 
   @override
   Future<List<BlockedPerson>> blockedPeople() async => [
@@ -97,6 +98,15 @@ class SupabaseAccountRulesRepository implements AccountRulesRepository {
   ];
 
   @override
-  Future<void> unblock(String personId) =>
-      _client.from('personal_blocks').delete().eq('blocked_id', personId);
+  Future<void> unblock(String personId) async {
+    final removed = await _client
+        .from('personal_blocks')
+        .delete()
+        .eq('blocked_id', personId)
+        .select('blocked_id')
+        .timeout(_timeout);
+    if (removed.length != 1 || removed.single['blocked_id'] != personId) {
+      throw StateError('Block removal was not confirmed.');
+    }
+  }
 }

@@ -1,3 +1,6 @@
+import 'package:arangcada/data/mock/demo_state.dart';
+import 'package:arangcada/domain/models/demo_user.dart';
+import 'package:go_router/go_router.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/account_rules_repository.dart';
 import 'package:arangcada/features/profile/reports_and_blocks_screen.dart';
@@ -28,6 +31,7 @@ class _Unavailable extends _Rules {
 }
 
 class _Rules implements AccountRulesRepository {
+  bool failAnswer = false;
   final answers = <String>[];
   List<BlockedPerson> blocked = [(id: 'd1', name: 'Marco Cruz')];
 
@@ -45,8 +49,12 @@ class _Rules implements AccountRulesRepository {
     ),
   ];
   @override
-  Future<void> answer(String reportId, String statement) async =>
-      answers.add(statement);
+  Future<void> answer(String reportId, String statement) async {
+    if (failAnswer)
+      throw const PostgrestException(message: 'private database info');
+    answers.add(statement);
+  }
+
   @override
   Future<List<BlockedPerson>> blockedPeople() async => blocked;
   @override
@@ -69,13 +77,87 @@ void main() {
       if (partial) {
         expect(find.text('Marco Cruz'), findsOneWidget);
         expect(find.text('Retry'), findsOneWidget);
-        expect(find.text('Nobody has reported you.'), findsNothing);
+        expect(find.text('No reports in the past year.'), findsNothing);
       } else {
-        expect(find.text('Reports and blocks unavailable'), findsOneWidget);
+        expect(find.text('View trips'), findsOneWidget);
+        await tester.tap(find.text('Read safety guide'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('A report does not block'), findsOneWidget);
+        await tester.ensureVisible(find.text('Done'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
         expect(find.text('Retry'), findsNothing);
       }
     });
   }
+
+  for (final role in DemoRole.values) {
+    testWidgets('trip lookup opens the correct history for $role', (
+      tester,
+    ) async {
+      final state = DemoState(
+        initialUser: DemoUser(
+          email: 'demo@example.test',
+          displayName: 'Sample',
+          role: role,
+        ),
+      );
+      addTearDown(state.dispose);
+      final path = role == DemoRole.driver ? '/driver/trips' : '/trips';
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const ReportsAndBlocksScreen()),
+          GoRoute(
+            path: path,
+            builder: (_, _) => const Scaffold(body: Text('Trip history')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            accountRulesRepositoryProvider.overrideWithValue(_Unavailable()),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View trips'));
+      await tester.pumpAndSettle();
+      expect(find.text('Trip history'), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+    'a failed reply stays editable without showing database details',
+    (tester) async {
+      final rules = _Rules()..failAnswer = true;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [accountRulesRepositoryProvider.overrideWithValue(rules)],
+          child: const MaterialApp(home: ReportsAndBlocksScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dispute this report'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'My reply');
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('private database'), findsNothing);
+      expect(rules.answers, isEmpty);
+      rules.failAnswer = false;
+      await tester.tap(find.text('Dispute this report'));
+      await tester.pumpAndSettle();
+      expect(find.text('My reply'), findsOneWidget);
+      await tester.tap(find.text('Send'));
+      await tester.pumpAndSettle();
+      expect(rules.answers, ['My reply']);
+    },
+  );
 
   testWidgets('a report can be disputed once and a block undone', (
     tester,

@@ -68,8 +68,8 @@ final signInAttemptsProvider = Provider<SignInAttempts>(
   ),
 );
 
-/// The signed-in driver's papers, for the home card. Null for anyone else and
-/// whenever they cannot be read: a card is a reminder, never an error.
+/// Share one request between the driver's dashboard and the records screen.
+/// Only the records screen needs to offer recovery on a failed read.
 final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
   ref,
 ) async {
@@ -78,11 +78,7 @@ final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
     demoStateProvider.select((state) => state.currentUser?.role),
   );
   if (repository == null || role != DemoRole.driver) return null;
-  try {
-    return await repository.load();
-  } catch (_) {
-    return null;
-  }
+  return repository.load();
 }, retry: (_, _) => null);
 
 final savedPlacesRepositoryProvider =

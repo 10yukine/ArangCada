@@ -21,7 +21,22 @@ class SupportTopic {
   final String? actionLabel;
 }
 
+const tripSafety = SupportTopic(
+  id: 'trip-safety',
+  title: 'How do I report a problem with a trip?',
+  answer:
+      'Open Trips and select the ride. Choose Report an issue, select a '
+      'reason and describe what happened. A report does not block the other '
+      'person. If blocking is available, choose Block instead and confirm. '
+      'For help with a report about you or a block, give your LGU/TODA '
+      'office the trip date and reference. For immediate danger, contact '
+      'local emergency services.',
+  keywords:
+      'reports blocked blocking dispute complaint safety passenger driver',
+);
+
 const supportTopics = [
+  tripSafety,
   SupportTopic(
     id: 'booking',
     title: 'How do I book a ride?',
@@ -54,8 +69,8 @@ const supportTopics = [
     answer:
         'Open Franchise & documents to view your registration details, '
         'uploaded images, and review notes. Tap an uploaded document to zoom in. '
-        'Use Refresh records after an update. Your LGU/TODA office manages '
-        'corrections, replacements, and approval. Demo accounts have no '
+        'Use Add photo or Replace when shown, then Refresh records after an update. '
+        'Otherwise bring changes to your LGU/TODA office for review. Demo accounts have no '
         'uploaded documents.',
     keywords:
         'driver document documents franchise mtop license licence plate '

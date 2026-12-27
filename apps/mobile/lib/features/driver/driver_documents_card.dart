@@ -15,7 +15,7 @@ class DriverDocumentsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final records = ref.watch(driverRecordsProvider).value;
+    final records = ref.watch(driverRecordsProvider).asData?.value;
     final next = records?.nextStep(DateTime.now());
     if (next == null) return const SizedBox.shrink();
     final name = next.document?.label ?? '';

@@ -1204,8 +1204,9 @@ class SupabaseRideRepository extends ChangeNotifier {
   }
 
   /// Asks never to be matched with the other person on [tripId] again.
-  Future<void> blockCounterpart(String tripId) =>
-      _client.rpc('block_trip_counterpart', params: {'p_trip_id': tripId});
+  Future<void> blockCounterpart(String tripId) => _client
+      .rpc('block_trip_counterpart', params: {'p_trip_id': tripId})
+      .timeout(const Duration(seconds: 15));
 
   Future<void> submitRating({required int stars, String? comment}) async {
     final tripId = _state.liveTripId;

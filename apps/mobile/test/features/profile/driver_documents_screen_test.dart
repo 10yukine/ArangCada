@@ -30,12 +30,16 @@ const _records = DriverRecords(
 class _Repository implements DriverDocumentsRepository {
   DriverRecords? records = _records;
   bool fail = false;
+  bool timedOut = false;
+  int loads = 0;
   bool imageFail = false;
   int imageRequests = 0;
   Completer<DriverRecords?>? pending;
 
   @override
   Future<DriverRecords?> load() async {
+    loads++;
+    if (timedOut) throw TimeoutException('transport');
     if (fail) throw StateError('private transport detail');
     return pending == null ? records : pending!.future;
   }
@@ -108,10 +112,7 @@ void main() {
       );
       await tester.pumpWidget(harness());
       await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Photo uploads are unavailable'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Tap a document to view it'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Driver’s licence'), 200);
       expect(find.text('Replace'), findsNothing);
       expect(find.text('Add photo'), findsNothing);
@@ -203,7 +204,7 @@ void main() {
     repository.fail = true;
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
-    expect(find.text('Could not load your records'), findsOneWidget);
+    expect(find.text('Records temporarily unavailable'), findsOneWidget);
     expect(find.textContaining('private transport'), findsNothing);
     final retry = tester.getRect(find.widgetWithText(FilledButton, 'Retry'));
     expect(retry.left, greaterThanOrEqualTo(24));
@@ -213,6 +214,40 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test TODA'), findsOneWidget);
   });
+
+  testWidgets(
+    'refresh keeps the previous records read-only on timeout and clears them on denial',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      Future<void> refresh() async {
+        await tester.scrollUntilVisible(find.text('Refresh records'), 250);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Refresh records'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Refresh records'));
+        await tester.pumpAndSettle();
+      }
+
+      repository.timedOut = true;
+      await refresh();
+      expect(repository.loads, 2);
+      expect(find.text('Add photo'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Retry'), -250);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsOneWidget);
+      repository.timedOut = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Replace'), 200);
+      repository.fail = true;
+      await refresh();
+      expect(find.text('Test TODA'), findsNothing);
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
 
   testWidgets('missing records and demo mode have honest empty states', (
     tester,

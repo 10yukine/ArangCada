@@ -16,6 +16,8 @@ void main() {
       '/profile/saved-places',
       '/profile/discount-eligibility',
       '/profile/support',
+      '/profile/driver-documents',
+      '/profile/reports-and-blocks',
       '/profile/app-settings',
       '/profile/about',
       '/profile/demo-tools',
