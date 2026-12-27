@@ -67,6 +67,73 @@ enum DocumentKind {
   }
 }
 
+/// The web console's file window: the browser's own file input inside a modal
+/// with Cancel. Null when the person closes it. Kept apart from
+/// [documentPickerProvider] so its keys can be tested off the web.
+@visibleForTesting
+Future<Uint8List?> showWebDocumentPicker(BuildContext context) {
+  // Material DialogRoute wraps its contents in a full-window opaque
+  // semantics node. The web console keeps semantics on; that node
+  // would swallow clicks before the real HTML file input sees them.
+  // The general route retains a modal barrier and explicit Cancel,
+  // but does not cover the platform view with that opaque node.
+  return Navigator.of(context, rootNavigator: true).push<Uint8List>(
+    RawDialogRoute<Uint8List>(
+      barrierDismissible: false,
+      barrierColor:
+          Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
+      traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+      transitionDuration: const Duration(milliseconds: 150),
+      pageBuilder: (dialogContext, _, _) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () {
+            if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+              Navigator.pop(dialogContext);
+            }
+          },
+        },
+        // On open, focus rests on the route's own focus scope, which sits
+        // above this widget, so Escape never reached the shortcut until a
+        // click or Tab moved focus inside. Holding focus here from the start
+        // fixes that. Escape inside the browser's file input is handled by
+        // NativeDocumentInput itself.
+        // No semantics node of its own, so nothing new sits over the file
+        // input for screen readers or clicks.
+        child: Focus(
+          autofocus: true,
+          includeSemantics: false,
+          child: SafeArea(
+            child: AlertDialog(
+              title: const Text('Upload a PDF or photo'),
+              content: SizedBox(
+                width: 340,
+                child: NativeDocumentInput(
+                  onPicked: (bytes) {
+                    if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+                      Navigator.pop(dialogContext, bytes);
+                    }
+                  },
+                  onCancel: () {
+                    if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 typedef DocumentFile = ({Uint8List bytes, DocumentKind kind});
 
 /// A file that cannot be sent as it is. [message] says what to do about it.
@@ -79,57 +146,7 @@ class DocumentFileException implements Exception {
 final documentPickerProvider =
     Provider<Future<Uint8List?> Function(BuildContext)>(
       (ref) => (context) async {
-        if (kIsWeb) {
-          // Material DialogRoute wraps its contents in a full-window opaque
-          // semantics node. The web console keeps semantics on; that node
-          // would swallow clicks before the real HTML file input sees them.
-          // The general route retains a modal barrier and explicit Cancel,
-          // but does not cover the platform view with that opaque node.
-          return Navigator.of(context, rootNavigator: true).push<Uint8List>(
-            RawDialogRoute<Uint8List>(
-              barrierDismissible: false,
-              barrierColor:
-                  Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
-              traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
-              transitionDuration: const Duration(milliseconds: 150),
-              pageBuilder: (dialogContext, _, _) => CallbackShortcuts(
-                bindings: {
-                  const SingleActivator(LogicalKeyboardKey.escape): () {
-                    if (ModalRoute.of(dialogContext)?.isCurrent == true) {
-                      Navigator.pop(dialogContext);
-                    }
-                  },
-                },
-                child: SafeArea(
-                  child: AlertDialog(
-                    title: const Text('Upload a PDF or photo'),
-                    content: SizedBox(
-                      width: 340,
-                      child: NativeDocumentInput(
-                        onPicked: (bytes) {
-                          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
-                            Navigator.pop(dialogContext, bytes);
-                          }
-                        },
-                        onCancel: () {
-                          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
-                            Navigator.pop(dialogContext);
-                          }
-                        },
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(dialogContext),
-                        child: const Text('Cancel'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
+        if (kIsWeb) return showWebDocumentPicker(context);
         final file = await openFile(
           acceptedTypeGroups: const [
             XTypeGroup(
