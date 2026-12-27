@@ -15,6 +15,7 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
   SupabaseChatRepository(this._client, this._rides) {
     _rides.addListener(_synchronizeTrips);
     _synchronizeTrips();
+    unawaited(_loadRecentTrips());
   }
 
   static const _uuid = Uuid();
@@ -37,11 +38,54 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
   Timer? _expiryTimer;
   bool _disposed = false;
 
+  /// The server's 30-day read of this user's trips, by id. A live row for
+  /// the same trip replaces its entry as it arrives, so the entry is never
+  /// older than the last live row. It keeps a conversation listed for its
+  /// 30 days after the live list has moved past its trip.
+  final Map<String, Map<String, dynamic>> _recentTrips = {};
+
+  Future<void> _loadRecentTrips() async {
+    List<Map<String, dynamic>> rows;
+    try {
+      rows = await _rides.loadRecentTrips();
+    } catch (_) {
+      // The live list still shows its own trips' conversations.
+      return;
+    }
+    if (_disposed) return;
+    final live = {for (final row in _rides.trips) row['id']};
+    for (final row in rows) {
+      final id = row['id'];
+      if (id is String && !live.contains(id)) _recentTrips[id] = row;
+    }
+    _synchronizeTrips();
+  }
+
+  List<Map<String, dynamic>> _mergedTrips() {
+    final live = _rides.trips;
+    if (_recentTrips.isEmpty) return live;
+    final ids = <Object?>{};
+    for (final row in live) {
+      final id = row['id'];
+      ids.add(id);
+      if (id is String && _recentTrips.containsKey(id)) _recentTrips[id] = row;
+    }
+    return [
+      ...live,
+      for (final row in _recentTrips.values)
+        if (!ids.contains(row['id'])) row,
+    ]..sort(
+      (a, b) => (b['requested_at'] as String? ?? '').compareTo(
+        a['requested_at'] as String? ?? '',
+      ),
+    );
+  }
+
   String get _userId => _client.auth.currentUser!.id;
 
   void _synchronizeTrips() {
     if (_disposed) return;
-    _groups = TripChatGroup.retained(_rides.trips);
+    _groups = TripChatGroup.retained(_mergedTrips());
     final visible = _groups.expand((group) => group.trips).toList();
     _expiryTimer?.cancel();
     DateTime? nextExpiry;
@@ -497,6 +541,7 @@ class SupabaseChatRepository extends ChangeNotifier implements ChatRepository {
 
   @override
   void clearSession() {
+    _recentTrips.clear();
     _expiryTimer?.cancel();
     _historyRetry?.cancel();
     _historyRetry = null;

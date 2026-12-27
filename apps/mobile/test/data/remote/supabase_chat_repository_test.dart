@@ -40,6 +40,15 @@ class _Rides extends ChangeNotifier implements SupabaseRideRepository {
     notifyListeners();
   }
 
+  /// What the server's 30-day read returns.
+  List<Row> recent = [];
+  int recentReads = 0;
+  @override
+  Future<List<Row>> loadRecentTrips({DateTime? now}) async {
+    recentReads++;
+    return recent;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -412,4 +421,85 @@ void main() {
       chat.clearSession();
     },
   );
+
+  testWidgets(
+    'a busy driver keeps 30 days of chats after the live list moves past them',
+    (tester) async {
+      final now = DateTime.now().toUtc();
+      // 60 completed trips with 60 riders inside 30 days, newest first.
+      final all = [
+        for (var i = 0; i < 60; i++)
+          {
+            'id': 't$i',
+            'status': 'completed',
+            'rider_id': 'r$i',
+            'driver_id': 'me',
+            'requested_at': now
+                .subtract(Duration(hours: 10 * i + 1))
+                .toIso8601String(),
+            'completed_at': now
+                .subtract(Duration(hours: 10 * i))
+                .toIso8601String(),
+          },
+      ];
+      rides.recent = all;
+      // The live list only holds the newest 50.
+      rides.replace(all.take(50).toList());
+      chat.dispose();
+      chat = SupabaseChatRepository(client, rides);
+      await tester.pump();
+      expect(rides.recentReads, 2);
+      expect(chat.threads, hasLength(60));
+      final queried = history.expand(
+        (uri) => _tripIds(uri.queryParameters['trip_id']!),
+      );
+      expect(queried, containsAll(['t50', 't59']));
+
+      // A trip older than 30 days still drops out.
+      rides.recent = [
+        ...all,
+        {
+          ...all.last,
+          'id': 'old',
+          'rider_id': 'r-old',
+          'completed_at': now
+              .subtract(const Duration(days: 31))
+              .toIso8601String(),
+        },
+      ];
+      chat.dispose();
+      chat = SupabaseChatRepository(client, rides);
+      await tester.pump();
+      expect(chat.threads, hasLength(60));
+      rides.replace([]);
+      rides.recent = [];
+      chat.dispose();
+      chat = SupabaseChatRepository(client, rides);
+      await tester.pump();
+    },
+  );
+
+  testWidgets('a live row replaces the 30-day read of the same trip', (
+    tester,
+  ) async {
+    rides.recent = [trip('a', 'accepted')];
+    chat.dispose();
+    chat = SupabaseChatRepository(client, rides);
+    await tester.pump();
+    expect(client.feeds.keys, ['a']);
+    await tester.pump();
+    // The trip completes while the live list still holds it, then the live
+    // list moves on. The chat must not come back as an open trip.
+    rides.replace([trip('a')]);
+    await tester.pump();
+    rides.replace([]);
+    await tester.pump();
+    expect(chat.threads.single.id, isNotEmpty);
+    expect(
+      client.feeds['a']!.every((c) => c.isClosed || !c.hasListener),
+      isTrue,
+    );
+    expect(chat.threads.single.isActiveTrip, isFalse);
+    chat.clearSession();
+  });
 }

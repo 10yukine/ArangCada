@@ -689,6 +689,35 @@ class SupabaseRideRepository extends ChangeNotifier {
     return row == null ? null : Map.unmodifiable(row);
   }
 
+  /// The signed-in user's open trips and the trips they completed in the
+  /// last 30 days, for the chat list, which keeps a finished trip's
+  /// conversation for 30 days whether or not the live list still holds it.
+  Future<List<Map<String, dynamic>>> loadRecentTrips({DateTime? now}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final cutoff = (now ?? DateTime.now()).toUtc().subtract(
+      const Duration(days: 30),
+    );
+    final rows = await _client
+        .from('trips')
+        .select(
+          '$tripSummaryColumns, rider_display_name, driver_display_name, toda_name',
+        )
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .or(
+          'completed_at.gte.${cutoff.toIso8601String()},'
+          'status.in.(accepted,driver_en_route,arrived,in_progress,emergency_reported)',
+        )
+        .order('requested_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(recentTripsLimit);
+    if (_disposed || _client.auth.currentUser?.id != userId) return const [];
+    return [for (final row in rows) Map.unmodifiable(row)];
+  }
+
+  /// The most trips [loadRecentTrips] reads: more than 30 busy days.
+  static const recentTripsLimit = 1000;
+
   /// How many trips one page of [loadTripHistoryPage] holds.
   static const tripHistoryPageSize = 30;
 

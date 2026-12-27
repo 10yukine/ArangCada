@@ -155,4 +155,24 @@ void main() {
     expect(query['offset'], '30');
     expect(query['limit'], '30');
   });
+
+  test(
+    'the chat list reads open trips and 30 days of completed ones',
+    () async {
+      tripsAnswer = [
+        {'id': 'c1', 'status': 'completed'},
+      ];
+      final rows = await rides.loadRecentTrips(now: DateTime.utc(2026, 12, 27));
+      expect(rows.single['id'], 'c1');
+      final query = requests.single.url.queryParameters;
+      expect(query['rider_id'], 'eq.rider');
+      expect(
+        query['or'],
+        contains('completed_at.gte.2026-11-27T00:00:00.000Z'),
+      );
+      expect(query['or'], contains('status.in.(accepted,'));
+      expect(query['select'], contains('rider_display_name'));
+      expect(query['limit'], '1000');
+    },
+  );
 }
