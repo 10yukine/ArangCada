@@ -142,11 +142,31 @@ void main() {
     expect(state.activeBooking?.status, BookingStatus.completed);
   });
 
-  test('a re-sent active trip still applies, so a live ride survives a reconnect', () {
-    rides.receiveTripsForTest([_trip('in_progress')]);
-    state.setDestination(DemoData.places.last);
-    rides.receiveTripsForTest([_trip('in_progress')]);
-    expect(state.destination?.name, 'Old destination');
+  test(
+    'a re-sent active trip still applies, so a live ride survives a reconnect',
+    () {
+      rides.receiveTripsForTest([_trip('in_progress')]);
+      state.setDestination(DemoData.places.last);
+      rides.receiveTripsForTest([_trip('in_progress')]);
+      expect(state.destination?.name, 'Old destination');
+      expect(state.activeBooking?.status, BookingStatus.inProgress);
+    },
+  );
+
+  test('the followed trip closes even when newer requests sort above it', () {
+    // An offer for an older request: once it closes, three trips requested
+    // later sit above it in the list.
+    final newer = [
+      for (var i = 1; i <= 3; i++)
+        {
+          ..._trip('completed', id: 'newer-$i'),
+          'requested_at': '2026-12-27T0$i:00:00Z',
+        },
+    ];
+    rides.receiveTripsForTest([_trip('in_progress'), ...newer]);
     expect(state.activeBooking?.status, BookingStatus.inProgress);
+    rides.receiveTripsForTest([_trip('completed'), ...newer]);
+    expect(rides.trips.first['id'], 'newer-3');
+    expect(state.activeBooking?.status, BookingStatus.completed);
   });
 }

@@ -22,6 +22,7 @@ void main() {
   late DemoState state;
   late SupabaseRideRepository rides;
   late List<http.Request> requests;
+  late List<http.Request> startup;
   Object? tripsAnswer;
 
   setUp(() async {
@@ -95,6 +96,7 @@ void main() {
       const MockFareRepository(),
     );
     await Future<void>.delayed(const Duration(milliseconds: 50));
+    startup = List.of(requests);
     requests.clear();
   });
   tearDown(() async {
@@ -175,4 +177,37 @@ void main() {
       expect(query['limit'], '1000');
     },
   );
+
+  test('the live list asks for the newest 50 trips by last change', () {
+    final query = startup
+        .where((r) => r.url.path.endsWith('/rest/v1/trips'))
+        .single
+        .url
+        .queryParameters;
+    expect(query['rider_id'], 'eq.rider');
+    expect(query['order'], startsWith('updated_at.desc'));
+    expect(query['limit'], '${SupabaseRideRepository.tripStreamLimit}');
+    expect(SupabaseRideRepository.tripStreamLimit, 50);
+  });
+
+  test('rows arrive newest change first and are kept newest request first', () {
+    rides.receiveTripsForTest([
+      {
+        'id': 'b',
+        'status': 'completed',
+        'requested_at': '2026-12-27T01:00:00Z',
+      },
+      {
+        'id': 'c',
+        'status': 'completed',
+        'requested_at': '2026-12-27T02:00:00Z',
+      },
+      {
+        'id': 'a',
+        'status': 'completed',
+        'requested_at': '2026-12-27T00:00:00Z',
+      },
+    ]);
+    expect(rides.trips.map((t) => t['id']), ['c', 'b', 'a']);
+  });
 }

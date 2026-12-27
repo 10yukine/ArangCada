@@ -148,18 +148,38 @@ class SupabaseRideRepository extends ChangeNotifier {
     return remaining.inSeconds.clamp(0, completionWindow.inSeconds);
   }
 
+  /// How many trips the live list holds. Older ones are read in pages
+  /// ([loadTripHistoryPage]) or, for chats, by [loadRecentTrips].
+  static const tripStreamLimit = 50;
+
   void _subscribeToTrips() {
     final ownerColumn = _isDriver ? 'driver_id' : 'rider_id';
+    // Newest by updated_at, not requested_at: every change to a live trip
+    // (an offer, acceptance, each step) sets updated_at, and nothing touches a
+    // closed trip's updated_at again, so the live trip is always among the
+    // newest rows even when its request is older than 50 others
+    // (supabase/tests/117_late_offer_stays_in_capped_list_test.sql). The SDK
+    // sorts every realtime change by this column and keeps the first 50.
     _tripSubscription = _client
         .from('trips')
         .stream(primaryKey: ['id'])
         .eq(ownerColumn, _userId)
-        .order('requested_at', ascending: false)
+        .order('updated_at', ascending: false)
+        .limit(tripStreamLimit)
         .listen(_receiveTrips, onError: _recordError);
   }
 
-  void _receiveTrips(List<Map<String, dynamic>> rows) {
+  static int _newestRequestFirst(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) => (b['requested_at'] as String? ?? '').compareTo(
+    a['requested_at'] as String? ?? '',
+  );
+
+  void _receiveTrips(List<Map<String, dynamic>> incoming) {
     if (_disposed) return;
+    // Screens read the list newest request first, as before.
+    final rows = [...incoming]..sort(_newestRequestFirst);
     _trips = List.unmodifiable(rows);
     Map<String, dynamic>? selected;
     for (final trip in rows) {
@@ -174,7 +194,11 @@ class SupabaseRideRepository extends ChangeNotifier {
       }
     }
     if (selected == null && rows.isNotEmpty) {
-      final latest = rows.first;
+      // The trip this phone is following, wherever its request sorts: an
+      // offer for an older request can close after newer ones.
+      final latest =
+          rows.where((row) => row['id'] == _state.liveTripId).firstOrNull ??
+          rows.first;
       // A closed trip is applied once, when it closes. The stream sends every
       // row again after a reconnect, and applying the same closed trip again
       // would put its pickup, destination and "completed" status onto whatever

@@ -21,11 +21,59 @@ import '../../domain/state/driver_trip_state_machine.dart';
 /// The trip summary sits flat on the page -- a top divider and spacing mark
 /// it off, not a bordered card. There is exactly one summary block here, so
 /// a card would not be communicating hierarchy over anything else.
-class TripsScreen extends ConsumerWidget {
+class TripsScreen extends ConsumerStatefulWidget {
   const TripsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TripsScreen> createState() => _TripsScreenState();
+}
+
+class _TripsScreenState extends ConsumerState<TripsScreen> {
+  /// Trips older than the live list holds, read a page at a time.
+  final List<Map<String, dynamic>> _older = [];
+  int _nextOffset = 0;
+  bool _loadingOlder = false;
+  bool _noMoreOlder = false;
+  String? _olderProblem;
+  SupabaseRideRepository? _olderSource;
+
+  /// Reads pages until one adds a trip the live list doesn't hold, so a
+  /// press never comes back with nothing new while more remain.
+  Future<void> _loadOlder(SupabaseRideRepository rides) async {
+    if (_loadingOlder || _noMoreOlder) return;
+    setState(() {
+      _loadingOlder = true;
+      _olderProblem = null;
+    });
+    try {
+      var added = 0;
+      while (added == 0 && !_noMoreOlder) {
+        final page = await rides.loadTripHistoryPage(_nextOffset);
+        if (!mounted || !identical(rides, _olderSource)) return;
+        _nextOffset += page.length;
+        if (page.length < SupabaseRideRepository.tripHistoryPageSize) {
+          _noMoreOlder = true;
+        }
+        final known = {
+          for (final trip in rides.trips) trip['id'],
+          for (final trip in _older) trip['id'],
+        };
+        for (final trip in page) {
+          if (!known.contains(trip['id'])) {
+            _older.add(trip);
+            added++;
+          }
+        }
+      }
+    } catch (_) {
+      if (mounted) _olderProblem = 'Older trips could not be loaded.';
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(demoStateProvider);
     final liveRides = ref.watch(liveRideRepositoryProvider);
     final isDriver = state.currentUser?.role == DemoRole.driver;
@@ -48,11 +96,31 @@ class TripsScreen extends ConsumerWidget {
               return const _CommuterSampleHistory();
             }
             if (liveRides != null) {
-              final trips = liveRides.trips.where((trip) {
-                final status = trip['status'] as String?;
-                return status != 'cancelled_by_rider' &&
-                    status != 'no_driver_available';
-              }).toList();
+              if (!identical(liveRides, _olderSource)) {
+                _olderSource = liveRides;
+                _older.clear();
+                _nextOffset = 0;
+                _noMoreOlder = false;
+                _olderProblem = null;
+              }
+              final liveIds = {for (final trip in liveRides.trips) trip['id']};
+              // The live list holds the newest trips; older ones come from
+              // pages the driver or rider asks for.
+              final mayHaveOlder =
+                  !_noMoreOlder &&
+                  (_older.isNotEmpty ||
+                      liveRides.trips.length >=
+                          SupabaseRideRepository.tripStreamLimit);
+              final trips =
+                  [
+                    ...liveRides.trips,
+                    for (final trip in _older)
+                      if (!liveIds.contains(trip['id'])) trip,
+                  ].where((trip) {
+                    final status = trip['status'] as String?;
+                    return status != 'cancelled_by_rider' &&
+                        status != 'no_driver_available';
+                  }).toList();
               if (trips.isEmpty) {
                 return Padding(
                   padding: const EdgeInsets.all(AppSpacing.md),
@@ -73,10 +141,36 @@ class TripsScreen extends ConsumerWidget {
               }
               return ListView.separated(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                itemCount: trips.length,
+                itemCount: trips.length + (mayHaveOlder ? 1 : 0),
                 separatorBuilder: (_, _) =>
                     const Divider(height: 1, indent: 66),
                 itemBuilder: (context, index) {
+                  if (index == trips.length) {
+                    return Padding(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: Column(
+                        children: [
+                          if (_olderProblem case final problem?)
+                            Text(
+                              problem,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          TextButton(
+                            onPressed: _loadingOlder
+                                ? null
+                                : () => _loadOlder(liveRides),
+                            child: Text(
+                              _loadingOlder
+                                  ? 'Loading older trips…'
+                                  : 'Show older trips',
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
                   final trip = trips[index];
                   final status = trip['status'] as String;
                   final completed = status == 'completed';
