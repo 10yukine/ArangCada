@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:arangcada/app/app.dart';
 import 'package:arangcada/app/appearance.dart';
 import 'package:arangcada/app/theme/app_colors.dart';
+import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,66 @@ void main() {
       expect(faint, isEmpty);
     });
   }
+
+  test('dark Material surfaces retain a visible tonal order', () {
+    AppColors.dark = true;
+    final scheme = AppTheme.current.colorScheme;
+    final levels = [
+      scheme.surfaceContainerLowest,
+      scheme.surfaceContainerLow,
+      scheme.surfaceContainer,
+      scheme.surfaceContainerHigh,
+      scheme.surfaceContainerHighest,
+    ];
+    for (var i = 1; i < levels.length; i++) {
+      expect(
+        levels[i].computeLuminance(),
+        greaterThan(levels[i - 1].computeLuminance()),
+        reason: 'Surface level $i must lift away from the one beneath it',
+      );
+    }
+    for (final ground in [...levels, scheme.surface, scheme.surfaceBright]) {
+      for (final foreground in [
+        scheme.onSurface,
+        scheme.onSurfaceVariant,
+        AppColors.textMuted,
+        scheme.primary,
+      ]) {
+        expect(_contrast(foreground, ground), greaterThanOrEqualTo(4.5));
+      }
+    }
+    for (final pair in [
+      (scheme.onPrimaryContainer, scheme.primaryContainer),
+      (scheme.onSecondaryContainer, scheme.secondaryContainer),
+      (scheme.onErrorContainer, scheme.errorContainer),
+      (scheme.onTertiaryContainer, scheme.tertiaryContainer),
+      (scheme.onInverseSurface, scheme.inverseSurface),
+      (scheme.inversePrimary, scheme.inverseSurface),
+    ]) {
+      expect(_contrast(pair.$1, pair.$2), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  test(
+    'dark field edge and sheet grip identify controls without bright cards',
+    () {
+      AppColors.dark = true;
+      final theme = AppTheme.current;
+      final field = theme.inputDecorationTheme.enabledBorder!.borderSide.color;
+      for (final ground in [AppColors.inputFill, AppColors.surface]) {
+        expect(_contrast(field, ground), greaterThanOrEqualTo(3));
+      }
+      final sheet = theme.bottomSheetTheme;
+      expect(
+        _contrast(sheet.dragHandleColor!, sheet.backgroundColor!),
+        greaterThanOrEqualTo(3),
+      );
+      expect(
+        _contrast(AppColors.border, AppColors.surface),
+        lessThan(_contrast(field, AppColors.surface)),
+      );
+    },
+  );
 
   testWidgets('choosing Dark repaints the screen that is open', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: ArangCadaApp()));

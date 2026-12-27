@@ -7,20 +7,22 @@ import 'app_typography.dart';
 abstract final class AppTheme {
   /// In the colors AppColors holds at this moment, light or dark.
   static ThemeData get current {
-    final colorScheme = ColorScheme.light(
-      primary: AppColors.primary,
-      onPrimary: AppColors.onPrimary,
-      primaryContainer: AppColors.primaryFill,
-      onPrimaryContainer: AppColors.primaryText,
-      secondary: AppColors.sky,
-      onSecondary: AppColors.onPrimary,
-      surface: AppColors.surface,
-      onSurface: AppColors.ink,
-      error: AppColors.danger,
-      onError: AppColors.onDanger,
-      outline: AppColors.borderStrong,
-      outlineVariant: AppColors.border,
-    ).copyWith(brightness: AppColors.dark ? Brightness.dark : Brightness.light);
+    final colorScheme = AppColors.dark
+        ? _nightScheme()
+        : ColorScheme.light(
+            primary: AppColors.primary,
+            onPrimary: AppColors.onPrimary,
+            primaryContainer: AppColors.primaryFill,
+            onPrimaryContainer: AppColors.primaryText,
+            secondary: AppColors.sky,
+            onSecondary: AppColors.onPrimary,
+            surface: AppColors.surface,
+            onSurface: AppColors.ink,
+            error: AppColors.danger,
+            onError: AppColors.onDanger,
+            outline: AppColors.borderStrong,
+            outlineVariant: AppColors.border,
+          );
 
     final textTheme = TextTheme(
       displaySmall: AppTypography.display,
@@ -122,11 +124,11 @@ abstract final class AppTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
-          borderSide: BorderSide(color: AppColors.borderStrong),
+          borderSide: BorderSide(color: AppColors.controlOutline),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
-          borderSide: BorderSide(color: AppColors.borderStrong),
+          borderSide: BorderSide(color: AppColors.controlOutline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.all(Radius.circular(AppRadii.input)),
@@ -216,10 +218,12 @@ abstract final class AppTheme {
         checkmarkColor: AppColors.primaryText,
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.raisedSurface,
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
-        dragHandleColor: AppColors.disabledFill,
+        dragHandleColor: AppColors.dark
+            ? AppColors.controlOutline
+            : AppColors.disabledFill,
         dragHandleSize: Size(36, 4),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(
@@ -256,7 +260,7 @@ abstract final class AppTheme {
         space: 1,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AppColors.surface,
+        backgroundColor: AppColors.raisedSurface,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: AppTypography.displaySm,
         shape: RoundedRectangleBorder(
@@ -266,4 +270,42 @@ abstract final class AppTheme {
       ),
     );
   }
+
+  // Supply Material's actual dark roles, especially the container ladder
+  // used by switches, menus and pickers. Changing only brightness leaves
+  // those controls with the light scheme's fallbacks.
+  static ColorScheme _nightScheme() => ColorScheme.dark(
+    primary: AppColors.primary,
+    onPrimary: AppColors.onPrimary,
+    primaryContainer: AppColors.primaryFill,
+    onPrimaryContainer: AppColors.primaryText,
+    secondary: AppColors.sky,
+    onSecondary: AppColors.onPrimary,
+    secondaryContainer: AppColors.primaryFill,
+    onSecondaryContainer: AppColors.primaryText,
+    tertiary: AppColors.green,
+    onTertiary: AppColors.onPrimary,
+    tertiaryContainer: AppColors.greenFill,
+    onTertiaryContainer: AppColors.greenDark,
+    error: AppColors.danger,
+    onError: AppColors.onDanger,
+    errorContainer: AppColors.dangerFill,
+    onErrorContainer: AppColors.dangerDark,
+    surface: AppColors.surface,
+    onSurface: AppColors.ink,
+    onSurfaceVariant: AppColors.textSecondary,
+    surfaceDim: AppColors.screenBackground,
+    surfaceBright: AppColors.disabledFill,
+    surfaceContainerLowest: AppColors.screenBackground,
+    surfaceContainerLow: AppColors.surface,
+    surfaceContainer: AppColors.inputFill,
+    surfaceContainerHigh: AppColors.raisedSurface,
+    surfaceContainerHighest: AppColors.neutralFill,
+    outline: AppColors.controlOutline,
+    outlineVariant: AppColors.border,
+    inverseSurface: AppColors.label,
+    onInverseSurface: AppColors.screenBackground,
+    inversePrimary: AppColors.primaryDeep,
+    surfaceTint: Colors.transparent,
+  );
 }
