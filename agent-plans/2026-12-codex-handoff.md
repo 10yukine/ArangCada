@@ -18,6 +18,16 @@ Built the ARM64 test APK locally after approval using `flutter build apk --relea
 
 Verified with aapt and apksigner against the published 4063 reference. Same package and signing certificate, Android version code increased from 6063 to 6064, release manifest non-debuggable with backup and cleartext disabled. R8 produced its mapping and the APK passed zipalign with 16 KiB page alignment. Signing and shrinking configuration is in `android/app/build.gradle.kts:89-97`, cleartext policy in `android/app/src/main/AndroidManifest.xml:16`. In-place installation succeeded on two physical ARM64 devices from build 4062 to 4064. Android reported version code 6064 and unchanged first-install timestamps on both. The exact 4063 upgrade path, runtime R8, sign-in, push delivery, process death and battery saver remain untested. Driver polling at `lib/data/remote/supabase_ride_repository.dart:968` and screen wake lock at `lib/features/driver/driver_screens.dart:100` cannot guarantee background tracking. The mandatory update redirect at `lib/app/router.dart:122` still takes precedence during trips.
 
+## Mobile UI follow-up
+
+Local `codex/android-10k` commit `be26fa8` follows the installed 4064 APK. These changes are source only. No new APK or database changes.
+
+- `lib/data/remote/supabase_driver_documents_repository.dart:27` and `lib/features/profile/driver_documents_screen.dart:164` retry only a missing expiry column with the previous owner-filtered select. Existing records and photos remain viewable. The old schema shows office instructions until the self-upload migration from `38875de` is available.
+- `lib/features/profile/reports_and_blocks_screen.dart:15,128` loads the two sections independently and distinguishes unavailable services from retryable failures.
+- `lib/core/widgets/rated_avatar.dart:10`, `lib/features/home/commuter_home_screen.dart:569`, `lib/features/driver/driver_screens.dart:538`, `lib/features/profile/profile_screen.dart:442` use compact overlapping ratings on Home, Profile and trip cards. A dash means unavailable. New means the service returned no publishable average. No admin rating work.
+- `lib/features/chat/chat_thread_screen.dart:539` wraps message metadata that overflowed by 47 pixels at 320 logical pixels and 1.3x text.
+- Flutter analysis clean and 346 selected tests passed. The phone sweep covers all 40 screen classes in 48 cases. Simulated widget rendering only, no real account or device validation of this follow-up.
+
 ## For Claude
 
 - Which of the nine pending backend updates are prerequisites for testing the mobile flows on this integration base?
