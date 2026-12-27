@@ -1248,6 +1248,7 @@ class _DriverDocumentRow extends ConsumerStatefulWidget {
 
 class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   bool _busy = false;
+  bool _choosing = false;
   // Shown in the card. A message at the foot of the page sits behind this
   // dialog, where nobody sees it.
   String? _problem;
@@ -1257,10 +1258,10 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
   String? get _status => widget.driver.documentStatuses[widget.documentType];
 
   Future<void> _choose() async {
+    if (_busy || _choosing) return;
+    setState(() => _choosing = true);
     try {
-      // Nothing may run ahead of the picker: a browser opens the file window
-      // only straight from the tap.
-      final bytes = await ref.read(documentPickerProvider)();
+      final bytes = await ref.read(documentPickerProvider)(context);
       if (bytes == null || !mounted) return;
       setState(() {
         _busy = true;
@@ -1278,7 +1279,12 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _choosing = false;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -1478,7 +1484,7 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
                 StatusPill(description, tone: tone),
                 const SizedBox(width: 6),
                 TextButton.icon(
-                  onPressed: _busy ? null : _choose,
+                  onPressed: _busy || _choosing ? null : _choose,
                   style: TextButton.styleFrom(
                     minimumSize: const Size(40, 38),
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1570,7 +1576,7 @@ class _DriverDocumentRowState extends ConsumerState<_DriverDocumentRow> {
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
-                    if (_unsent case final file? when !_busy)
+                    if (_unsent case final file? when !_busy && !_choosing)
                       TextButton(
                         onPressed: () => _send(file),
                         child: const Text('Try again'),
@@ -1625,6 +1631,8 @@ class _DriverDocumentPhoto extends ConsumerStatefulWidget {
 
 class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
   late Future<String> _url;
+  bool _opening = false;
+  String? _linkProblem;
 
   @override
   void initState() {
@@ -1633,22 +1641,62 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
   }
 
   /// The link on screen lasts five minutes, and a review can take longer.
-  Future<void> _open() async {
+  Future<void> _open({bool download = false}) async {
+    if (_opening) return;
+    final path = widget.path;
+    final controller = ref.read(adminProvider.notifier);
+    setState(() {
+      _opening = true;
+      _linkProblem = null;
+    });
     try {
-      openInNewTab(
-        await ref
-            .read(adminProvider.notifier)
-            .driverDocumentPhotoUrl(widget.path),
+      await openInNewTab(
+        () => controller.driverDocumentPhotoUrl(path, download: download),
       );
     } catch (_) {
-      if (mounted) setState(() => _url = Future.error('unavailable'));
+      if (mounted && widget.path == path) {
+        setState(
+          () => _linkProblem = 'Could not open this document. Try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _opening = false);
     }
   }
+
+  bool get _isPdf => widget.path.toLowerCase().endsWith('.pdf');
+  bool get _noInlinePreview => RegExp(
+    r'\.(heic|heif|tiff?)$',
+    caseSensitive: false,
+  ).hasMatch(widget.path);
+
+  Widget _openButton() => TextButton.icon(
+    onPressed: _opening ? null : () => _open(),
+    icon: Icon(_isPdf ? Icons.picture_as_pdf : Icons.open_in_new),
+    label: Text(_isPdf ? 'Open PDF' : 'Open full size'),
+  );
+
+  Widget _downloadButton() => TextButton.icon(
+    onPressed: _opening ? null : () => _open(download: true),
+    icon: const Icon(Icons.download_outlined),
+    label: Text(_isPdf ? 'Download PDF' : 'Download image'),
+  );
+
+  Widget _linkError() => _linkProblem == null
+      ? const SizedBox.shrink()
+      : Semantics(
+          liveRegion: true,
+          child: Text(
+            _linkProblem!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        );
 
   @override
   void didUpdateWidget(covariant _DriverDocumentPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.path != widget.path) {
+      _linkProblem = null;
       _url = ref
           .read(adminProvider.notifier)
           .driverDocumentPhotoUrl(widget.path);
@@ -1674,17 +1722,28 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
           );
         }
         if (snapshot.hasError || !snapshot.hasData) {
-          return const SizedBox(
-            height: 40,
-            child: Center(child: Text('Could not load this document.')),
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Could not load this document.'),
+              _downloadButton(),
+              _linkError(),
+            ],
           );
         }
-        final isPdf = widget.path.toLowerCase().endsWith('.pdf');
+        if (_noInlinePreview) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [_openButton(), _downloadButton(), _linkError()],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!isPdf)
+            if (!_isPdf)
               ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Image.network(
@@ -1692,15 +1751,19 @@ class _DriverDocumentPhotoState extends ConsumerState<_DriverDocumentPhoto> {
                   height: 96,
                   fit: BoxFit.contain,
                   alignment: Alignment.centerLeft,
-                  errorBuilder: (_, _, _) =>
+                  errorBuilder: (_, _, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       const Text('No preview for this file.'),
+                      _downloadButton(),
+                    ],
+                  ),
                 ),
               ),
-            TextButton.icon(
-              onPressed: _open,
-              icon: Icon(isPdf ? Icons.picture_as_pdf : Icons.open_in_new),
-              label: Text(isPdf ? 'Open PDF' : 'Open full size'),
-            ),
+            _openButton(),
+            if (_isPdf) _downloadButton(),
+            _linkError(),
           ],
         );
       },

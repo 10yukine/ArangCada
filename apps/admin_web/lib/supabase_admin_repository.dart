@@ -921,10 +921,17 @@ class SupabaseAdminRepository {
   /// A short-lived signed URL for a driver's uploaded document -- same
   /// shape as fareClassClaimPhotoUrl, gated by
   /// driver_documents_photos_select_own_or_admin instead.
-  Future<String> driverDocumentPhotoUrl(String path) async {
+  Future<String> driverDocumentPhotoUrl(
+    String path, {
+    bool download = false,
+  }) async {
     final signed = await client.storage
         .from('driver-documents')
-        .createSignedUrl(path, 300);
+        .createSignedUrl(
+          path,
+          300,
+          download: download ? DownloadBehavior.withOriginalName : null,
+        );
     return signed;
   }
 

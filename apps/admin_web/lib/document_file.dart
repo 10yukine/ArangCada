@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,7 +25,12 @@ enum DocumentKind {
   jpeg('jpg', 'image/jpeg'),
   png('png', 'image/png'),
   webp('webp', 'image/webp'),
+  gif('gif', 'image/gif'),
+  bmp('bmp', 'image/bmp'),
+  tiff('tiff', 'image/tiff'),
   heic('heic', 'image/heic'),
+  heif('heif', 'image/heif'),
+  avif('avif', 'image/avif'),
   pdf('pdf', 'application/pdf');
 
   const DocumentKind(this.extension, this.contentType);
@@ -42,10 +50,18 @@ enum DocumentKind {
     if (at(0, const [0x89, 0x50, 0x4E, 0x47])) return png;
     if (at(0, const [0x25, 0x50, 0x44, 0x46])) return pdf; // %PDF
     if (at(0, 'RIFF'.codeUnits) && at(8, 'WEBP'.codeUnits)) return webp;
+    if (at(0, 'GIF87a'.codeUnits) || at(0, 'GIF89a'.codeUnits)) return gif;
+    if (at(0, 'BM'.codeUnits)) return bmp;
+    if (at(0, const [0x49, 0x49, 0x2a, 0]) ||
+        at(0, const [0x4d, 0x4d, 0, 0x2a])) {
+      return tiff;
+    }
     if (at(4, 'ftyp'.codeUnits)) {
-      for (final brand in const ['heic', 'heix', 'hevc', 'mif1', 'msf1']) {
+      for (final brand in const ['heic', 'heix', 'hevc', 'hevx']) {
         if (at(8, brand.codeUnits)) return heic;
       }
+      if (at(8, 'mif1'.codeUnits) || at(8, 'msf1'.codeUnits)) return heif;
+      if (at(8, 'avif'.codeUnits) || at(8, 'avis'.codeUnits)) return avif;
     }
     return null;
   }
@@ -60,21 +76,87 @@ class DocumentFileException implements Exception {
 }
 
 /// Asks for one photo or PDF. Null when the person closes the file window.
-final documentPickerProvider = Provider<Future<Uint8List?> Function()>(
-  (ref) => () async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: 'Photos and PDF files',
-          mimeTypes: ['image/*', 'application/pdf'],
-          extensions: ['jpg', 'jpeg', 'jfif', 'png', 'webp', 'heic', 'pdf'],
-          webWildCards: ['image/*'],
-        ),
-      ],
+final documentPickerProvider =
+    Provider<Future<Uint8List?> Function(BuildContext)>(
+      (ref) => (context) async {
+        if (kIsWeb) {
+          // Material DialogRoute wraps its contents in a full-window opaque
+          // semantics node. The web console keeps semantics on; that node
+          // would swallow clicks before the real HTML file input sees them.
+          // The general route retains a modal barrier and explicit Cancel,
+          // but does not cover the platform view with that opaque node.
+          return Navigator.of(context, rootNavigator: true).push<Uint8List>(
+            RawDialogRoute<Uint8List>(
+              barrierDismissible: false,
+              barrierColor:
+                  Theme.of(context).dialogTheme.barrierColor ?? Colors.black54,
+              traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop,
+              transitionDuration: const Duration(milliseconds: 150),
+              pageBuilder: (dialogContext, _, _) => CallbackShortcuts(
+                bindings: {
+                  const SingleActivator(LogicalKeyboardKey.escape): () {
+                    if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+                      Navigator.pop(dialogContext);
+                    }
+                  },
+                },
+                child: SafeArea(
+                  child: AlertDialog(
+                    title: const Text('Upload a PDF or photo'),
+                    content: SizedBox(
+                      width: 340,
+                      child: NativeDocumentInput(
+                        onPicked: (bytes) {
+                          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+                            Navigator.pop(dialogContext, bytes);
+                          }
+                        },
+                        onCancel: () {
+                          if (ModalRoute.of(dialogContext)?.isCurrent == true) {
+                            Navigator.pop(dialogContext);
+                          }
+                        },
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        final file = await openFile(
+          acceptedTypeGroups: const [
+            XTypeGroup(
+              label: 'Photos and PDF files',
+              mimeTypes: ['image/*', 'application/pdf'],
+              extensions: [
+                'jpg',
+                'jpeg',
+                'jfif',
+                'png',
+                'webp',
+                'gif',
+                'bmp',
+                'tiff',
+                'tif',
+                'heic',
+                'heif',
+                'avif',
+                'pdf',
+              ],
+              webWildCards: ['image/*'],
+            ),
+          ],
+        );
+        return file?.readAsBytes();
+      },
     );
-    return file?.readAsBytes();
-  },
-);
 
 /// Checks [bytes] and gets them ready to send. Photos are scaled to 2000 px
 /// and saved as JPEG, which keeps them small on a slow connection and leaves
@@ -98,7 +180,7 @@ Future<DocumentFile> prepareDocument(
     final smaller = await shrink(bytes, kind.contentType);
     if (smaller != null) {
       file = (bytes: smaller, kind: DocumentKind.jpeg);
-    } else if (kind == DocumentKind.heic) {
+    } else if (kind == DocumentKind.heic || kind == DocumentKind.heif) {
       throw const DocumentFileException(
         'This browser cannot open iPhone HEIC photos. Save the photo as JPG '
         'or PDF, then choose it again.',

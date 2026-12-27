@@ -782,7 +782,7 @@ class AdminController extends Notifier<AdminState> {
   /// A short-lived signed URL for a driver's uploaded document. Same
   /// rejected-Future-not-a-throw shape as fareClassClaimPhotoUrl above, and
   /// for the same reason.
-  Future<String> driverDocumentPhotoUrl(String path) {
+  Future<String> driverDocumentPhotoUrl(String path, {bool download = false}) {
     final repository = ref.read(adminRepositoryProvider);
     if (repository == null) {
       return Future.error(
@@ -791,7 +791,7 @@ class AdminController extends Notifier<AdminState> {
         ),
       );
     }
-    return repository.driverDocumentPhotoUrl(path);
+    return repository.driverDocumentPhotoUrl(path, download: download);
   }
 
   Future<({String id, String path})> uploadDriverDocument({

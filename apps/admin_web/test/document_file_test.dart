@@ -32,6 +32,70 @@ void main() {
     expect(DocumentKind.of(Uint8List(0)), isNull);
   });
 
+  test('wider image kinds are identified from bytes', () {
+    final formats = <(List<int>, String, String)>[
+      ('GIF87a'.codeUnits, 'gif', 'image/gif'),
+      ('GIF89a'.codeUnits, 'gif', 'image/gif'),
+      ('BM'.codeUnits, 'bmp', 'image/bmp'),
+      ([0x49, 0x49, 0x2a, 0], 'tiff', 'image/tiff'),
+      ([0x4d, 0x4d, 0, 0x2a], 'tiff', 'image/tiff'),
+      ([0, 0, 0, 24, ...'ftyphevx'.codeUnits], 'heic', 'image/heic'),
+      ([0, 0, 0, 24, ...'ftypmif1'.codeUnits], 'heif', 'image/heif'),
+      ([0, 0, 0, 24, ...'ftypmsf1'.codeUnits], 'heif', 'image/heif'),
+      ([0, 0, 0, 24, ...'ftypavif'.codeUnits], 'avif', 'image/avif'),
+      ([0, 0, 0, 24, ...'ftypavis'.codeUnits], 'avif', 'image/avif'),
+    ];
+    for (final (signature, extension, contentType) in formats) {
+      final kind = DocumentKind.of(_file(signature));
+      expect(kind?.extension, extension, reason: contentType);
+      expect(kind?.contentType, contentType);
+    }
+    expect(DocumentKind.of(_file('GIFx9a'.codeUnits)), isNull);
+    expect(
+      DocumentKind.of(_file([0, 0, 0, 24, ...'ftypmp42'.codeUnits])),
+      isNull,
+    );
+    expect(DocumentKind.of(_file('<svg/>'.codeUnits)), isNull);
+  });
+
+  test('additional decodable photos use the same JPEG preparation', () async {
+    final gif = _file('GIF89a'.codeUnits);
+    final photo = await prepareDocument(
+      gif,
+      shrink: (bytes, type) async {
+        expect(bytes, same(gif));
+        expect(type, 'image/gif');
+        return _jpeg;
+      },
+    );
+    expect(photo.kind, DocumentKind.jpeg);
+    expect(photo.bytes, same(_jpeg));
+    final tiff = _file([0x49, 0x49, 0x2a, 0]);
+    final original = await prepareDocument(tiff, shrink: _cannotOpen);
+    expect(original.kind.contentType, 'image/tiff');
+    expect(original.bytes, same(tiff));
+    final heif = _file([0, 0, 0, 24, ...'ftypmif1'.codeUnits]);
+    await expectLater(
+      prepareDocument(heif, shrink: _cannotOpen),
+      throwsA(
+        isA<DocumentFileException>().having(
+          (e) => e.message,
+          'message',
+          contains('HEIC'),
+        ),
+      ),
+    );
+    final oversized = _file('GIF89a'.codeUnits, maxDocumentBytes + 1);
+    final smaller = await prepareDocument(
+      oversized,
+      shrink: (_, _) async => _jpeg,
+    );
+    expect(smaller.bytes, same(_jpeg));
+    await expectLater(
+      prepareDocument(oversized, shrink: _cannotOpen),
+      throwsA(isA<DocumentFileException>()),
+    );
+  });
   test('a photo is sent as a JPEG and a PDF is sent untouched', () async {
     final photo = await prepareDocument(
       _file(const [0x89, 0x50, 0x4E, 0x47]),
