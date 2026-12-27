@@ -39,7 +39,6 @@ class _Repository extends Fake implements SupabaseAdminRepository {
     complaints: const [],
     ratings: const [],
     fareClassClaims: const [],
-    reportedChats: const [],
     rides: const [],
     boundaries: const [],
   );
@@ -47,7 +46,9 @@ class _Repository extends Fake implements SupabaseAdminRepository {
   void subscribe({
     required AdminSession session,
     required VoidCallback onDataChanged,
-    required VoidCallback onSafetyInserted,
+    required ValueChanged<String?> onSafetyInserted,
+    required VoidCallback onSafetyRecovery,
+    required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) => changed = onDataChanged;
   @override
   Future<void> acknowledgeNewReport(String reportId) async {

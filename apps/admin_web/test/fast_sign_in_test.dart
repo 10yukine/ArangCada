@@ -13,7 +13,6 @@ const _snapshot = AdminSnapshot(
   complaints: [],
   ratings: [],
   fareClassClaims: [],
-  reportedChats: [],
   rides: [],
   boundaries: [],
 );
@@ -29,10 +28,19 @@ class _Repository extends Fake implements SupabaseAdminRepository {
   void subscribe({
     required AdminSession session,
     required VoidCallback onDataChanged,
-    required VoidCallback onSafetyInserted,
+    required ValueChanged<String?> onSafetyInserted,
+    required VoidCallback onSafetyRecovery,
+    required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) => subscribed = true;
   @override
-  Future<List<ReportedTripChat>> loadReportedChats(AdminSession session) async {
+  Future<Map<String, DateTime>> loadReportedChatIndex(
+    AdminSession session,
+  ) async => {'report': DateTime.utc(2026)};
+  @override
+  Future<List<ReportedTripChat>> loadReportedChats(
+    AdminSession session,
+    List<String> ids,
+  ) async {
     chatLoads++;
     return const [];
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'captcha.dart';
@@ -12,7 +13,6 @@ class AdminSnapshot {
     required this.complaints,
     required this.ratings,
     required this.fareClassClaims,
-    required this.reportedChats,
     required this.rides,
     required this.boundaries,
     this.driverCancellations = const [],
@@ -24,16 +24,13 @@ class AdminSnapshot {
   final List<Complaint> complaints;
   final List<TripRating> ratings;
   final List<FareClassClaim> fareClassClaims;
-  final List<ReportedTripChat> reportedChats;
   final List<Ride> rides;
   final List<Boundary> boundaries;
   final List<DriverCancellation> driverCancellations;
   final List<ArchivedRecord> archived;
 }
 
-/// LGU-only, loaded on demand by AdminsScreen -- see AdminSnapshot's own
-/// docstring precedent (reportedChats) for why this is not folded into the
-/// main snapshot.
+/// LGU-only, loaded on demand by AdminsScreen rather than on every refresh.
 class AdminAccountsSnapshot {
   const AdminAccountsSnapshot({
     required this.accounts,
@@ -82,7 +79,8 @@ class SupabaseAdminRepository {
   final Future<String?> Function() captcha;
   RealtimeChannel? _channel;
   Timer? _refreshDebounce;
-  DateTime? _waitingSince;
+  Timer? _refreshDeadline;
+  VisiblePoll? _recovery;
 
   bool get hasSession => client.auth.currentSession != null;
 
@@ -313,14 +311,13 @@ class SupabaseAdminRepository {
           )
           .order('created_at', ascending: false)
           .limit(100),
-      if (session.role == AdminRole.lgu) loadReportedChats(session),
       client.rpc('archived_records_json'),
       client.rpc('account_flags'),
       client.rpc('driver_average_ratings'),
       // Always last in this list: RLS on fare_class_claims (is_admin() only,
       // no TODA scoping -- commuters have no TODA affiliation to scope by)
       // already returns zero rows for a TODA-scoped admin, so no client-side
-      // role branch is needed here the way reportedChats needs one above.
+      // role branch is needed for these rows.
       client
           .from('fare_class_claims')
           .select(
@@ -339,11 +336,6 @@ class SupabaseAdminRepository {
     final documentRows = _rows(results[5]);
     final complaintRows = _rows(results[6]);
     final ratingRows = _rows(results[7]);
-    final reportedChats = session.role == AdminRole.lgu
-        ? results[8] as List<ReportedTripChat>
-        : const <ReportedTripChat>[];
-    // Always the last element (see the comment where it is queried above),
-    // regardless of whether the conditional reportedChats entry shifted it.
     final fareClassClaimRows = _rows(results.last);
     final averages = {
       for (final row in _rows(results[results.length - 2]))
@@ -420,6 +412,15 @@ class SupabaseAdminRepository {
         for (final row in driverRows)
           Driver.fromRow({
             ...row,
+            // Keep both map pins and their watermark on the same row. The RPC
+            // remains authoritative for freshness-adjusted online status.
+            'latitude': locations[row['driver_id']?.toString()]?['latitude'],
+            'longitude': locations[row['driver_id']?.toString()]?['longitude'],
+            'availability_updated_at':
+                locations[row['driver_id']?.toString()]?['updated_at'],
+            'updated_at':
+                locations[row['driver_id']?.toString()]?['updated_at'] ??
+                row['updated_at'],
             'document_statuses':
                 documentStatuses[row['driver_id']?.toString()] ??
                 const <String, String>{},
@@ -458,7 +459,6 @@ class SupabaseAdminRepository {
       fareClassClaims: [
         for (final row in fareClassClaimRows) FareClassClaim.fromRow(row),
       ],
-      reportedChats: reportedChats,
       rides: rides,
       driverCancellations: driverCancellations,
       boundaries: _boundaries(zoneRows),
@@ -510,19 +510,41 @@ class SupabaseAdminRepository {
     return [for (final row in rows) SafetyReport.fromRow(row)];
   }
 
-  Future<List<ReportedTripChat>> loadReportedChats(AdminSession session) async {
+  Future<Map<String, DateTime>> loadReportedChatIndex(
+    AdminSession session,
+  ) async {
+    if (session.role != AdminRole.lgu) {
+      throw StateError('Reported conversations are restricted to LGU review.');
+    }
+    final rows = await client
+        .from('reported_trip_chats')
+        .select('id, created_at')
+        .order('created_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(50);
+    return {
+      for (final row in rows)
+        row['id'] as String: DateTime.parse(row['created_at'] as String),
+    };
+  }
+
+  Future<List<ReportedTripChat>> loadReportedChats(
+    AdminSession session,
+    List<String> ids,
+  ) async {
     if (session.role != AdminRole.lgu) {
       throw StateError(
         'Reported conversations can only be reviewed by an LGU administrator.',
       );
     }
+    if (ids.isEmpty) return const [];
     final rows = await client
         .from('reported_trip_chats')
         .select(
           'id, trip_id, reporter_id, reason, messages, consented_at, created_at, '
           'trips(rider_id, driver_id, rider_display_name, driver_display_name, toda_name)',
         )
-        .order('created_at', ascending: false)
+        .inFilter('id', ids)
         .limit(50);
     final reports = <ReportedTripChat>[];
     for (final row in rows) {
@@ -538,13 +560,57 @@ class SupabaseAdminRepository {
   void subscribe({
     required AdminSession session,
     required VoidCallback onDataChanged,
-    required VoidCallback onSafetyInserted,
+    required ValueChanged<String?> onSafetyInserted,
+    required VoidCallback onSafetyRecovery,
+    required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) {
     _removeChannel();
     final channel = client.channel('admin-console:${session.userId}');
+    _channel = channel;
+    var pendingReload = false, pendingSafety = false;
+    void flush() {
+      if (!identical(_channel, channel)) return;
+      _cancelDebounce();
+      final reload = pendingReload, safety = pendingSafety;
+      pendingReload = pendingSafety = false;
+      if (safety) onSafetyRecovery();
+      if (reload) onDataChanged();
+    }
+
+    void reload({bool safety = false}) {
+      pendingReload = true;
+      pendingSafety |= safety;
+      flush();
+    }
+
+    void queueReload({bool availabilityOnly = false}) {
+      pendingReload |= !availabilityOnly;
+      // Old full snapshots also recovered a missed SOS on every heartbeat.
+      // Preserve that opportunity with the same short debounce, but read
+      // just the safety feed when the location patch needs no snapshot.
+      pendingSafety |= availabilityOnly;
+      _refreshDeadline ??= Timer(const Duration(seconds: 1), flush);
+      _refreshDebounce?.cancel();
+      _refreshDebounce = Timer(const Duration(milliseconds: 180), flush);
+    }
+
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.all,
+      schema: 'public',
+      table: 'driver_availability',
+      callback: (event) {
+        if (!identical(_channel, channel)) return;
+        final patch = _availability(event);
+        if (patch == null) {
+          queueReload();
+        } else {
+          onAvailabilityChanged(patch);
+          queueReload(availabilityOnly: true);
+        }
+      },
+    );
     for (final table in const [
       'trips',
-      'driver_availability',
       'driver_profiles',
       'driver_documents',
       'sos_reports',
@@ -562,35 +628,79 @@ class SupabaseAdminRepository {
         schema: 'public',
         table: table,
         callback: (payload) {
+          if (!identical(_channel, channel)) return;
           if (table == 'sos_reports' &&
               payload.eventType == PostgresChangeEvent.insert) {
-            onSafetyInserted();
-          }
-          _refreshDebounce?.cancel();
-          // Each event restarts the wait. Without a limit, a steady stream of
-          // driver locations could hold every reload back, an SOS included.
-          final waitingSince = _waitingSince ??= DateTime.now();
-          void reload() {
-            _waitingSince = null;
-            onDataChanged();
-          }
-
-          if (DateTime.now().difference(waitingSince) >=
-              const Duration(seconds: 1)) {
-            reload();
+            onSafetyInserted(payload.newRecord['id']?.toString());
+            reload(safety: true);
           } else {
-            _refreshDebounce = Timer(const Duration(milliseconds: 180), reload);
+            queueReload();
           }
         },
       );
     }
     var joined = false;
-    _channel = channel.subscribe((status, _) {
+    _recovery = VisiblePoll(const Duration(minutes: 1), reload);
+    channel.subscribe((status, _) {
       if (status != RealtimeSubscribeStatus.subscribed) return;
       // Whatever happened while the connection was down was never announced.
-      if (joined) onDataChanged();
+      if (joined) reload();
       joined = true;
     });
+  }
+
+  static AvailabilityPatch? _availability(PostgresChangePayload event) {
+    if (event.errors != null &&
+        !(event.errors is List && (event.errors as List).isEmpty)) {
+      return null;
+    }
+    final deleted = event.eventType == PostgresChangeEvent.delete;
+    final row = deleted ? event.oldRecord : event.newRecord;
+    final id = row['driver_id'];
+    if (id is! String || id.isEmpty) return null;
+    if (deleted) {
+      return event.commitTimestamp.millisecondsSinceEpoch <= 0
+          ? null
+          : AvailabilityPatch(id: id, at: event.commitTimestamp, deleted: true);
+    }
+    final at = DateTime.tryParse(row['updated_at']?.toString() ?? '');
+    final online = row['is_online'];
+    final zone = row['toda_zone_id'];
+    final lat = row['latitude'], lng = row['longitude'];
+    if (at == null ||
+        online is! bool ||
+        zone is! String ||
+        !row.containsKey('latitude') ||
+        !row.containsKey('longitude') ||
+        (lat != null && lat is! num) ||
+        (lng != null && lng is! num)) {
+      return null;
+    }
+    if (online) {
+      // admin_list_drivers also tests the driver's last_seen_at against a
+      // configurable 30..900s window. A raw online flag alone is not enough.
+      // At ambiguous ages use the RPC rather than guessing the setting.
+      final seen = DateTime.tryParse(row['last_seen_at']?.toString() ?? '');
+      if (seen == null) return null;
+      const minimumFreshWindow = Duration(seconds: 30);
+      final ageAtCommit = event.commitTimestamp.difference(seen);
+      // A queued event can have been fresh on the server but no longer be
+      // fresh when the tab wakes. Large client clock skew is also ambiguous.
+      final ageOnArrival = DateTime.now().difference(seen);
+      if (ageAtCommit.isNegative ||
+          ageAtCommit >= minimumFreshWindow ||
+          ageOnArrival.abs() >= minimumFreshWindow) {
+        return null;
+      }
+    }
+    return AvailabilityPatch(
+      id: id,
+      at: at,
+      zone: zone,
+      online: online,
+      latitude: (lat as num?)?.toDouble(),
+      longitude: (lng as num?)?.toDouble(),
+    );
   }
 
   Future<void> updateDriver({
@@ -1212,12 +1322,19 @@ class SupabaseAdminRepository {
     await client.auth.signOut();
   }
 
-  void dispose() {
+  void dispose() => _removeChannel();
+
+  void _cancelDebounce() {
+    _refreshDeadline?.cancel();
+    _refreshDeadline = null;
     _refreshDebounce?.cancel();
-    _removeChannel();
+    _refreshDebounce = null;
   }
 
   void _removeChannel() {
+    _cancelDebounce();
+    _recovery?.dispose();
+    _recovery = null;
     final channel = _channel;
     _channel = null;
     if (channel != null) unawaited(client.removeChannel(channel));
@@ -1244,6 +1361,40 @@ class SupabaseAdminRepository {
       }
     }
     return results;
+  }
+}
+
+/// The web binding reports both document visibility and window focus changes.
+class VisiblePoll with WidgetsBindingObserver {
+  VisiblePoll(this.interval, this.poll) {
+    WidgetsBinding.instance.addObserver(this);
+    _schedule(WidgetsBinding.instance.lifecycleState);
+  }
+  final Duration interval;
+  final VoidCallback poll;
+  Timer? _timer;
+  bool get visible => _timer != null;
+
+  void _schedule(AppLifecycleState? state) {
+    if (state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive) {
+      _timer ??= Timer.periodic(interval, (_) => poll());
+    } else {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _schedule(state);
+    if (state == AppLifecycleState.resumed) poll();
+  }
+
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    _timer = null;
   }
 }
 
