@@ -27,7 +27,7 @@ Audited at `d6128ac` on `main` (2026-12-17). Line numbers refer to that commit, 
 | 6 | One live chat stream, not one per old trip | COMPUTE WINS | Grows with trip count, estimate | Medium | M | Not started |
 | 7 | One GPS loop while online | COMPUTE WINS | About half the idle GPS fixes, estimate | Medium | S | Not started |
 | 8 | Remove dead code | 10WH | 258 Dart lines, 164 SQL lines, 72,712 bytes | Low | S | Not started |
-| 9 | Bound the trips stream | COMPUTE WINS | Grows with trip history, estimate | High | L | Blocked on an earnings total from the server |
+| 9 | Bound the trips stream | COMPUTE WINS | Grows with trip history, estimate | High | L | Design note written (9a); needs a migration, so Joshua's yes |
 
 CI comes before the app changes because it gives them a baseline. Items 4 and 8 don't depend on anything and can go any time. Keep 6, 7 and 9 out of a pilot build until they've been tried on real phones.
 
@@ -143,6 +143,68 @@ Needed first, in this order: a server function for earnings totals (a new migrat
 
 **Validate:** for a test driver with 500 trips, totals match the old screen exactly, and the first payload shrinks. **Rollback:** revert the app. The function can stay unused.
 
+### 9a. Design note (2026-12-27, proposal only, nothing built)
+
+**Who reads `rides.trips` today** (on `claude/eval-6-dark-theme`): the earnings screen (`features/driver/driver_earnings_screen.dart:37-110`, today's total, all-time total and the 3 most recent), the trips screen (`features/trips/trips_screen.dart:51`), the digital receipt (`features/receipt/digital_receipt_screen.dart:43`, looks a trip up by id in the list), the chat repository (`TripChatGroup.retained`, trips of the last 30 days) and `_receiveTrips` itself, which picks the active trip.
+
+**Earnings rules to keep exactly.** A trip counts when `status = 'completed'`. Its amount is `final_fare - system_fee` in pesos, times 100, rounded to centavos; a trip with no `final_fare` counts as nothing. "Today" means `completed_at` falls on today's date in the phone's local time zone. All-time is every completed trip.
+
+**1. Server function** (new migration, needs Joshua's yes):
+
+```sql
+-- proposal: supabase/migrations/<newest+1>_driver_earnings_summary.sql
+create or replace function public.driver_earnings_summary(p_tz text default 'Asia/Manila')
+returns table (today_centavos bigint, today_trips int, total_centavos bigint, total_trips int)
+language sql stable security invoker set search_path = public, pg_temp
+as $$
+  select
+    coalesce(sum(round((t.final_fare - t.system_fee) * 100))
+      filter (where (t.completed_at at time zone p_tz)::date = (now() at time zone p_tz)::date), 0)::bigint,
+    (count(*) filter (where (t.completed_at at time zone p_tz)::date = (now() at time zone p_tz)::date))::int,
+    coalesce(sum(round((t.final_fare - t.system_fee) * 100)), 0)::bigint,
+    count(*)::int
+  from public.trips t
+  where t.driver_id = auth.uid() and t.status = 'completed';
+$$;
+grant execute on function public.driver_earnings_summary(text) to authenticated;
+```
+
+- `security invoker` keeps the existing `trips_select_participant` policy in charge. No new access.
+- Check the edge cases before writing it: a completed trip with a null `final_fare` adds nothing (sum ignores null), but `count(*)` still counts it, which matches the screen's `today.length`. Check how the current code's rounding treats .5 centavos against Postgres `round` on numeric.
+- The phone passes its own zone name, so "today" stays local. Default is Asia/Manila.
+
+**2. pgTAP tests** (proposal: `supabase/tests/<nn>_driver_earnings_summary_test.sql`):
+1. A driver sees only their own trips. Another driver's completed trips don't count.
+2. Only `completed` counts, never cancelled or in-progress.
+3. `system_fee` is subtracted, and a null `final_fare` adds 0 but counts as a trip.
+4. The today boundary is in the passed zone: a trip completed at 23:59 Manila counts as yesterday at 00:01 Manila.
+5. A rider calling it gets zeros.
+6. It returns the same totals as summing the rows the way the Dart code does, for 500 seeded trips.
+
+**3. Client changes**, in order, each one shippable alone:
+1. **Earnings screen:** call the RPC for the two totals and the counts, and keep the 3 most recent from the list. Cache the last result for offline. Refresh it on trip completion and on screen open.
+2. **Receipt by id:** `from('trips').select(<receipt columns>).eq('id', id).maybeSingle()` when the id isn't in the list.
+3. **Paged history** for the trips screen: `order('requested_at', ascending: false).range(offset, offset + 29)`, with explicit columns, loaded on scroll.
+4. **Bounded stream, last:** keep `.stream(primaryKey: ['id']).eq(owner, uid)` but add `.order('requested_at', ascending: false).limit(50)`. supabase's stream builder applies `limit` to the initial and reconnect fetch, so 50 rows replace the whole history. Check that the chat repository's 30-day window (`TripChatGroup.retained`) fits in 50 for a busy driver. If not, fetch chat history the paged way Klaud's `klaud/chat-streams` already does.
+   - Columns: `.stream()` always selects `*`. Shrinking the columns would need a view, so leave it.
+
+**What this keeps safe:**
+- `_receiveTrips` still sees the newest rows first, so active-trip selection and the closed-trip guard work. `claude/audit-reconnect-test` covers the guard.
+- Earnings totals no longer depend on how much history the phone holds.
+
+**Validate:**
+- Seed a test driver with 500 trips. The RPC totals must equal the old screen's totals exactly, today and all-time.
+- The stream's first payload drops from 500 rows to 50; count the bytes in the Supabase API logs or with a proxy.
+- The receipt for trip 400 still opens.
+- The trips screen pages to the oldest trip.
+- Run airplane mode on and off with an active trip.
+
+**Rollback:** revert the app. The function can stay, unused.
+
+**Risks:**
+- The stream limit hides trips older than the newest 50 from anything still reading `rides.trips`. Search for every reader again before step 4.
+- Time zone: compare the RPC's "today" with the phone's local "today" near midnight.
+
 ## Measure before changing
 
 - **Startup:** `main()` waits on storage, Firebase and Supabase one after another. Take five cold starts with `flutter run --profile --trace-startup` on the oldest phone you have. Reorder only if the numbers justify it.
@@ -190,6 +252,7 @@ Not reachable from the audit. Suggested, and only on Joshua's own yes since it a
 
 Newest first. Say what changed, what you ran and the result, and what's next.
 
+- 2026-12-27 (morning): **Klaud's overnight branches reviewed** (full notes in the project folder, `repo-audit/arangcada/klaud-review.md`). All four ArangCada branches hold up. Reran here with Flutter 3.44.9 and the CI dummy defines, base `claude/eval-6-dark-theme`: admin 155 → 178 passed (admin-live-updates), mobile 615 → 623 (chat-streams) and 626 (gps-loop), dead-code 155 / 615 unchanged. For admin-live-updates, no path found where an SOS reaches an admin later than on eval-6. A missed SOS still appears at 4.180 s after a heartbeat at 4.000 s (`test/admin_live_updates_test.dart:219`), the same 180 ms debounce eval-6 uses; Klaud's own baseline test and its 9,660 → 1,120 request harness aren't in the repo, so those numbers aren't reproduced. Small follow-ups: reported-chat ids with no returned row are never refetched; `VisiblePoll` may wait for focus if the lifecycle state is null at start; heartbeat cadence shifts slightly on gps-loop. **Integration:** `claude/integration-klaud` (`206dbd1`) = eval-6 + the four klaud/ branches, merged with no conflicts and no fixes needed. analyze clean on both apps; admin 178 passed, 2 skipped; mobile 634 passed; database PASS, 58 files, 1135 tests; track_web 34; web 8 + 1 skipped. Eval-6 and draft PR 4 untouched. The upload migration on eval-6 is `20261218013800_driver_document_file_upload.sql`, the same version and name as on the live database, so a push would skip it (its content wasn't compared with the live one). **Reconnect test:** `claude/audit-reconnect-test` (`4439c79`, from eval-6): the code already guards against re-applying a closed trip; two new tests pass, and removing the guard makes one fail. Messages: supabase's stream builder re-sorts by `created_at` on every event (supabase 2.16.1, `supabase_stream_builder.dart:324`), so out-of-order arrival is already handled; no test forced. **Item 9:** design note 9a written above. **Landing-page browser check: not done.** This machine has no Chrome or Chromium, and installing one needs Joshua's yes.
 - 2026-12-26 (night, last): **Evals checked** (see the table): migration order and small screens confirmed fail-before and pass-on-main; reconnect only partly (compile failure before the fix). The migration grader script is printed under the eval table. **Coverage on `main`**, `flutter test --coverage` with the CI's dummy defines, counted from `coverage/lcov.info` (only files the tests load; 132 of 141 mobile and 24 of 26 admin `lib` files): mobile 7,755 of 10,503 lines (73.8%), admin 3,315 of 4,903 (67.6%). Lowest: `supabase_chat_repository.dart` 0% of 223 lines, `supabase_admin_repository.dart` 14% of 488, `admin_controller.dart` 45% of 304. Items 3 and 6 change exactly those files, so give them tests first. **The failing arrival test** (`rider_destination_arrival_test.dart:177`): the test went out of date after `d6128ac`, and `claude/eval-6-dark-theme` fixes it; it's left alone on the audit branches. Note: Flutter 3.50.4, run once by mistake early on, added an `analyzer: exclude:` block to `apps/mobile/analysis_options.yaml` in the local worktree; it was reverted and `flutter analyze` rerun clean on the original file. Next (tomorrow): a reconnect test that fails today, if wanted; browser check of item 4; first CI run once Joshua says yes.
 - 2026-12-26 (late): **Repeat runs on `main` (`d6128ac`)**, Flutter 3.44.9, 4-vCPU cloud machine, nothing else running. Mobile tests with the CI's dummy key defines, 8 runs: always 585 passed, 0 skipped, 1 failed (the same `rider_destination_arrival_test.dart:177`), median 88.7 s (85.4 to 96.3). Admin, 8 runs: always 126 passed, 2 skipped, median 41.0 s (37.4 to 52.9). Database, 6 valid runs: always PASS, 53 files, 1018 tests, median 10.3 s (8.2 to 13.1); two earlier runs failed only because PostgreSQL wasn't running after the machine restarted, and were dropped. `apps/track_web` and `apps/web`: 8 of 8 green. **No flaky test found**: every run had the same results. Coverage not measured yet (`flutter test --coverage` is the next step). The three evals in the table above are **still unconfirmed**: stopped for the day's credit before starting them.
 - 2026-12-26 (night): **Item 2 built** on `claude/audit-2-ci` (`4585fcd`): `.github/workflows/checks.yml`, jobs Flutter (mobile, admin_web; Flutter 3.44.9 checked by sha256), Database (pgTAP via apt) and Web + Edge Functions (Deno 2.9.10 from npm). Triggers: pull_request, push to main, manual; pushing the branch started no run (Actions API: 0 runs, 0 workflows). Dummy defines (`ORS_API_KEY`, `GOOGLE_ROUTES_API_KEY`, `GOOGLE_PLACES_API_KEY`, `GOOGLE_MAPS_API_KEY`, `MAPTILER_KEY` = `ci`) unskip the 13 mobile tests: locally 585 passed, 0 skipped, 1 failed (the known `rider_destination_arrival_test.dart:177`), 114 s. `SUPABASE_URL` stays unset so the app keeps its offline test mode; admin's 2 skips remain. It will be red until that test is fixed. Deno tests untested locally (deno.land blocked here). No pub cache (no pinned cache action available), so expect about 1 min of pub get per Flutter job. Not run on GitHub yet: a manual run or a PR needs Joshua's yes.
