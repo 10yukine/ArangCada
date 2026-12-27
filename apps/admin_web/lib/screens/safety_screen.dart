@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../admin_controller.dart';
 import '../models.dart';
 import '../session.dart';
+import '../sos_ack_status.dart';
 import '../supabase_admin_repository.dart' show VisiblePoll;
 import '../theme.dart';
 import '../widgets.dart';
@@ -112,7 +113,7 @@ class _SafetyScreenState extends ConsumerState<SafetyScreen> {
     );
     final detail = active == null
         ? const Panel(child: EmptyState(message: 'Select a report.'))
-        : _SafetyDetail(active);
+        : _SafetyDetail(active, key: ValueKey((session, active.id)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -409,11 +410,18 @@ class _ReportTile extends StatelessWidget {
   );
 }
 
-class _SafetyDetail extends ConsumerWidget {
-  const _SafetyDetail(this.report);
+class _SafetyDetail extends ConsumerStatefulWidget {
+  const _SafetyDetail(this.report, {super.key});
   final SafetyReport report;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Panel(
+  ConsumerState<_SafetyDetail> createState() => _SafetyDetailState();
+}
+
+class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
+  SafetyReport get report => widget.report;
+  bool _ackPending = false;
+  @override
+  Widget build(BuildContext context) => Panel(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -474,6 +482,8 @@ class _SafetyDetail extends ConsumerWidget {
               ),
           ],
         ),
+        const SizedBox(height: 12),
+        SosAckStatus(report: report, session: auth.value!),
         const SizedBox(height: 22),
         Text('Response log', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
@@ -507,11 +517,11 @@ class _SafetyDetail extends ConsumerWidget {
                     : () => _updateReport(context, ref, ReportStatus.resolved),
                 child: const Text('Mark resolved'),
               ),
-              OutlinedButton(
-                onPressed: () =>
-                    _updateReport(context, ref, ReportStatus.acknowledged),
-                child: const Text('Acknowledge'),
-              ),
+              if (report.status == ReportStatus.newReport)
+                OutlinedButton(
+                  onPressed: _ackPending ? null : _acknowledge,
+                  child: const Text('Acknowledge'),
+                ),
               OutlinedButton(
                 onPressed: () =>
                     _updateReport(context, ref, ReportStatus.investigating),
@@ -539,6 +549,31 @@ class _SafetyDetail extends ConsumerWidget {
       ],
     ),
   );
+
+  Future<void> _acknowledge() async {
+    if (_ackPending) return;
+    setState(() => _ackPending = true);
+    final session = auth.value;
+    String message;
+    try {
+      final written = await ref
+          .read(adminProvider.notifier)
+          .acknowledgeNewReport(report.id);
+      message = written
+          ? 'Acknowledgment saved.'
+          : 'Already handled; no change was made.';
+    } catch (_) {
+      message =
+          'Acknowledgment not confirmed. Check your connection and retry.';
+    }
+    if (!mounted) return;
+    setState(() => _ackPending = false);
+    if (identical(session, auth.value)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
 
   Future<void> _updateReport(
     BuildContext context,

@@ -51,14 +51,18 @@ class _Repository extends Fake implements SupabaseAdminRepository {
     required ValueChanged<AvailabilityPatch> onAvailabilityChanged,
   }) => changed = onDataChanged;
   @override
-  Future<void> acknowledgeNewReport(String reportId) async {
+  Future<bool> acknowledgeNewReport(String reportId) async {
     if (down) throw StateError('offline');
+    final written = server.any(
+      (r) => r.id == reportId && r.status == ReportStatus.newReport,
+    );
     server = [
       for (final report in server)
         report.id == reportId && report.status == ReportStatus.newReport
             ? report.copyWith(status: ReportStatus.acknowledged)
             : report,
     ];
+    return written;
   }
 
   @override
@@ -207,7 +211,7 @@ void main() {
     await tester.tap(find.text('Acknowledge'));
     await tester.pump();
     expect(find.text('Help a'), findsOneWidget);
-    expect(find.textContaining('Not saved'), findsOneWidget);
+    expect(find.textContaining('Not confirmed'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
