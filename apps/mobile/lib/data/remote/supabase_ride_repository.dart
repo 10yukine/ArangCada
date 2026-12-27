@@ -630,6 +630,84 @@ class SupabaseRideRepository extends ChangeNotifier {
     'safety_concern': 'Safety concern',
   };
 
+  /// Columns a receipt and a trip-history row read. Kept explicit so a page
+  /// of history never pulls GPS or other live columns.
+  static const tripSummaryColumns =
+      'id, status, rider_id, driver_id, requested_at, completed_at, '
+      'pickup_label, destination_label, final_fare, fare_estimate, '
+      'system_fee, service_supplement, base_trip_fare, pickup_fare, '
+      'pickup_distance_m, receipt_ref, ride_type, payment_method';
+
+  DriverEarnings? _earnings;
+
+  /// The last earnings totals the server gave this session, if any.
+  DriverEarnings? get lastEarnings => _earnings;
+
+  /// Earnings totals for the signed-in driver from the server
+  /// (`driver_earnings_summary`), with "today" as the phone's own local day.
+  Future<DriverEarnings> loadEarningsSummary({DateTime? now}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Not signed in.');
+    final local = (now ?? DateTime.now()).toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    final end = DateTime(local.year, local.month, local.day + 1);
+    final rows = await _client.rpc(
+      'driver_earnings_summary',
+      params: {
+        'p_day_start': start.toUtc().toIso8601String(),
+        'p_day_end': end.toUtc().toIso8601String(),
+      },
+    );
+    final row = (rows as List).first as Map<String, dynamic>;
+    final earnings = DriverEarnings(
+      todayCentavos: (row['today_centavos'] as num).toInt(),
+      todayTrips: (row['today_trips'] as num).toInt(),
+      totalCentavos: (row['total_centavos'] as num).toInt(),
+      totalTrips: (row['total_trips'] as num).toInt(),
+    );
+    if (!_disposed && _client.auth.currentUser?.id == userId) {
+      _earnings = earnings;
+    }
+    return earnings;
+  }
+
+  /// One of the signed-in user's trips by id, from the list when it is there
+  /// and from the server otherwise, for a receipt of an older trip.
+  Future<Map<String, dynamic>?> tripById(String tripId) async {
+    for (final row in _trips) {
+      if (row['id'] == tripId) return row;
+    }
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return null;
+    final row = await _client
+        .from('trips')
+        .select(tripSummaryColumns)
+        .eq('id', tripId)
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .maybeSingle();
+    if (_disposed || _client.auth.currentUser?.id != userId) return null;
+    return row == null ? null : Map.unmodifiable(row);
+  }
+
+  /// How many trips one page of [loadTripHistoryPage] holds.
+  static const tripHistoryPageSize = 30;
+
+  /// A page of the signed-in user's trips, newest first, for the trips
+  /// screen once it scrolls past what the live list holds.
+  Future<List<Map<String, dynamic>>> loadTripHistoryPage(int offset) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final rows = await _client
+        .from('trips')
+        .select(tripSummaryColumns)
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .order('requested_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + tripHistoryPageSize - 1);
+    if (_disposed || _client.auth.currentUser?.id != userId) return const [];
+    return [for (final row in rows) Map.unmodifiable(row)];
+  }
+
   Future<String?> counterpartPhone(String tripId) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) return null;
@@ -1102,4 +1180,20 @@ class SupabaseRideRepository extends ChangeNotifier {
     unawaited(_locationSubscription?.cancel());
     super.dispose();
   }
+}
+
+/// Earnings totals for one driver, in centavos, from the server.
+@immutable
+class DriverEarnings {
+  const DriverEarnings({
+    required this.todayCentavos,
+    required this.todayTrips,
+    required this.totalCentavos,
+    required this.totalTrips,
+  });
+
+  final int todayCentavos;
+  final int todayTrips;
+  final int totalCentavos;
+  final int totalTrips;
 }

@@ -37,6 +37,23 @@ class _Rides extends ChangeNotifier implements SupabaseRideRepository {
     reportedId = tripId;
   }
 
+  final lookedUp = <String>[];
+  @override
+  Future<Map<String, dynamic>?> tripById(String tripId) async {
+    lookedUp.add(tripId);
+    return tripId != 'older-trip'
+        ? null
+        : {
+            'id': 'older-trip',
+            'status': 'completed',
+            'pickup_label': 'Older pickup',
+            'destination_label': 'Older destination',
+            'final_fare': 61.00,
+            'ride_type': 'special',
+            'payment_method': 'cash',
+          };
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -136,6 +153,12 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('No completed trip receipt.'), findsOneWidget);
         expect(find.text('₱82.50'), findsNothing);
+        // A trip older than the live list holds is read from the server.
+        router.go('/receipt?trip=older-trip');
+        await tester.pumpAndSettle();
+        expect(find.text('Older destination'), findsWidgets);
+        expect(find.text('₱61.00'), findsOneWidget);
+        expect(rides.lookedUp, ['missing', 'older-trip']);
       }
     });
   }
