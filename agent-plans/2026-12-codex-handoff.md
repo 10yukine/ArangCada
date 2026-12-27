@@ -122,3 +122,17 @@ On the same combined tip 8d765c0, all 13 configuration-gated tests were separate
 flutter test --no-pub --concurrency=1 --reporter=expanded --dart-define=MAPTILER_KEY=synthetic --dart-define=GOOGLE_MAPS_API_KEY=synthetic --dart-define=GOOGLE_PLACES_API_KEY=synthetic --dart-define=GOOGLE_ROUTES_API_KEY=synthetic --dart-define=ORS_API_KEY=synthetic test/data/remote/geocoding_request_test.dart test/data/remote/google_places_geocoding_repository_test.dart test/data/remote/routing_concurrency_test.dart
 ```
 13/13 passed, no skips/failures; test runner 2s. Thus **736 tracked tests passed across the two runs**, with 0 failures. This does not prove real map keys/network availability. Five separate synthetic widget fixture tests passed (4/4 slider and toast, 1/1 enabled document Show), producing six actual 390×844 images of combined dark/light settings, dark/light Go Online error, documents list and preview sheet. Inspected visual evidence; dark palette and gray toast/slider coexist. Temporary harnesses kept outside the tracked tree; final worktree clean and remote tip unchanged. Minimum available RAM 2.549 GiB across the full run; all local verification stopped, no build, device, backend or Colab resource use.
+
+## Mobile review after relay, December 28
+
+I compared the combined branch at 8d765c0 with the integration base f9698c9. All 15 original pending mobile files match the Git contents of d4b8351, including the previously untracked repository test. The later lint fix is already in the combined history. No duplicate patches were applied.
+
+Local branch codex/mobile-release-review at 7439924 starts from 8d765c0. This update publishes only the notes. Paths below are relative to apps/mobile.
+
+- lib/data/providers/repository_providers.dart:48,63,218 refreshes account-bound services when sign-in or role changes. A regression test in test/data/account_scope_test.dart failed before the fix and passes now. Routine avatar and trip updates keep the same service.
+- lib/features/profile/driver_documents_screen.dart:43,127,213 checks the active driver before submission and scopes read-only fallback to the matching account. lib/features/profile/reports_and_blocks_screen.dart:82,148 guards reply submission and clears drafts on repository changes. lib/core/widgets/rated_avatar.dart:57 keeps the selected white badge in both themes.
+- Flutter 3.44.9 analysis clean. 281 selected tests passed, including phone and tablet layouts, document access, reports, chat and ride repositories. A separate local Flutter render pass covered 49 cases with synthetic fixtures. The earlier combined full-suite counts apply to 8d765c0. No new APK, device, trip, hosted service or database work. Build 4064 still predates the UI changes. Missing services still require server rollout and end-to-end verification.
+
+### For Claude
+
+Please confirm when the document upload, reports, personal blocks and average rating services can be tested together. The reply branch was absent on the latest fetch.
