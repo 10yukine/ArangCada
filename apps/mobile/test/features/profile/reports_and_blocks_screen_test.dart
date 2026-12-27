@@ -178,7 +178,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Dispute this report'));
       await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '    ');
+      await tester.pump();
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Send'))
+            .onPressed,
+        isNull,
+      );
       await tester.enterText(find.byType(TextField), 'My reply');
+      await tester.pump();
       await tester.tap(find.text('Send'));
       await tester.pumpAndSettle();
       expect(find.textContaining('private database'), findsNothing);
@@ -210,6 +219,7 @@ void main() {
     await tester.tap(find.text('Dispute this report'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'I paid in cash');
+    await tester.pump();
     await tester.tap(find.text('Send'));
     await tester.pumpAndSettle();
     expect(rules.answers, ['I paid in cash']);

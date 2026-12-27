@@ -26,7 +26,7 @@ class RatedAvatar extends ConsumerWidget {
     final result = _own || tripId != null
         ? ref.watch(averageRatingProvider(tripId))
         : null;
-    final rating = result?.value;
+    final rating = result?.asData?.value;
     final average = rating?.average;
     final text = rating == null ? '—' : average?.toStringAsFixed(1) ?? 'New';
     final subject = _own ? 'Your rating' : 'Rating';
@@ -54,7 +54,7 @@ class RatedAvatar extends ConsumerWidget {
           child: ExcludeSemantics(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: AppColors.surface,
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: AppColors.border),
                 boxShadow: const [
@@ -76,7 +76,7 @@ class RatedAvatar extends ConsumerWidget {
                           : Icons.star_rounded,
                       size: 13,
                       color: average == null
-                          ? AppColors.textSecondary
+                          ? const Color(0xFF48586B)
                           : const Color(0xFFE89A00),
                     ),
                     const SizedBox(width: 2),
@@ -85,7 +85,7 @@ class RatedAvatar extends ConsumerWidget {
                       style: AppTypography.caption.copyWith(
                         fontSize: 11,
                         height: 1.2,
-                        color: AppColors.ink,
+                        color: const Color(0xFF0F1A28),
                         fontWeight: FontWeight.w600,
                       ),
                     ),

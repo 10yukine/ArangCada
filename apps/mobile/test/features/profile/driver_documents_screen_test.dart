@@ -358,6 +358,25 @@ void main() {
     expect(find.textContaining('will review it'), findsOneWidget);
   });
 
+  testWidgets(
+    'a photo cannot follow a driver change during date confirmation',
+    (tester) async {
+      onPhoto = DateTime(DateTime.now().year + 1, 4, 15);
+      await choosePhoto(tester, 'Driver’s licence');
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'next@example.test',
+          displayName: 'Next',
+          role: DemoRole.driver,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
   testWidgets('an unread date is never made up', (tester) async {
     await choosePhoto(tester, 'Driver’s licence');
     expect(find.textContaining('printed on the document'), findsOneWidget);
@@ -441,6 +460,27 @@ void main() {
       await refresh();
       expect(find.text('Test TODA'), findsNothing);
       expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a timeout after switching drivers cannot show the previous records',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsOneWidget);
+      repository.timedOut = true;
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'other@example.test',
+          displayName: 'Other',
+          role: DemoRole.driver,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsNothing);
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+      expect(repository.loads, 2);
     },
   );
 

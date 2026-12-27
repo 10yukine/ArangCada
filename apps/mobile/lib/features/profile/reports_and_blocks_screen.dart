@@ -54,38 +54,45 @@ class _ReportsAndBlocksScreenState
     var text = _drafts[report.id] ?? '';
     final statement = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Your side'),
-        content: TextFormField(
-          initialValue: text,
-          onChanged: (value) => text = value,
-          autofocus: true,
-          minLines: 3,
-          maxLines: 6,
-          maxLength: 1000,
-          decoration: const InputDecoration(
-            labelText: 'What happened?',
-            helperText:
-                'Only the LGU/TODA office reads this. You can send it '
-                'once.',
-            helperMaxLines: 4,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: const Text('Your side'),
+          content: TextFormField(
+            initialValue: text,
+            onChanged: (value) => update(() => text = value),
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            maxLength: 1000,
+            decoration: const InputDecoration(
+              labelText: 'What happened?',
+              helperText:
+                  'Only the LGU/TODA office reads this. You can send it '
+                  'once.',
+              helperMaxLines: 4,
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(context, text.trim()),
+              child: const Text('Send'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, text.trim()),
-            child: const Text('Send'),
-          ),
-        ],
       ),
     );
     if (statement == null || statement.isEmpty || !mounted) return;
-    if (!_pending.add(report.id)) return;
+    if (!identical(ref.read(accountRulesRepositoryProvider), repository) ||
+        !_pending.add(report.id)) {
+      return;
+    }
     setState(() => _drafts[report.id] = statement);
     try {
       await repository.answer(report.id, statement);
@@ -138,6 +145,12 @@ class _ReportsAndBlocksScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(accountRulesRepositoryProvider, (previous, next) {
+      if (!identical(previous, next)) {
+        _drafts.clear();
+        _pending.clear();
+      }
+    });
     final repository = ref.watch(accountRulesRepositoryProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Reports and blocks')),
