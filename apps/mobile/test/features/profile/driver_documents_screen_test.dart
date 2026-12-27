@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/driver_documents_repository.dart';
@@ -91,7 +92,34 @@ void main() {
       ),
       expiryReaderProvider.overrideWithValue((photo) async => onPhoto),
     ],
-    child: const MaterialApp(home: DriverDocumentsScreen()),
+    child: MaterialApp(
+      theme: AppTheme.current,
+      home: const DriverDocumentsScreen(),
+    ),
+  );
+
+  testWidgets(
+    'legacy records remain viewable without offering unusable uploads',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'approved',
+        uploadsAvailable: false,
+        documents: [_document],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Photo uploads are unavailable'),
+        findsOneWidget,
+      );
+      await tester.scrollUntilVisible(find.text('Driver’s licence'), 200);
+      expect(find.text('Replace'), findsNothing);
+      expect(find.text('Add photo'), findsNothing);
+      await tester.tap(find.text('Driver’s licence'));
+      await tester.pumpAndSettle();
+      expect(repository.imageRequests, 1);
+      expect(repository.submitted, isEmpty);
+    },
   );
 
   testWidgets('shows loading, actual status, missing values and review notes', (
@@ -177,6 +205,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Could not load your records'), findsOneWidget);
     expect(find.textContaining('private transport'), findsNothing);
+    final retry = tester.getRect(find.widgetWithText(FilledButton, 'Retry'));
+    expect(retry.left, greaterThanOrEqualTo(24));
+    expect(retry.center.dx, tester.getCenter(find.byType(Scaffold)).dx);
     repository.fail = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();

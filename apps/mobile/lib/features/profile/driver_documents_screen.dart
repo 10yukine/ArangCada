@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../app/theme/app_dimensions.dart';
+import '../../app/theme/app_typography.dart';
 import '../../core/widgets/empty_state_card.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/driver_documents_repository.dart';
@@ -125,14 +126,12 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                 child: Text('These records are available to drivers.'),
               )
             : repository == null
-            ? const Align(
-                alignment: Alignment.topCenter,
-                child: EmptyStateCard(
-                  icon: Icons.description_outlined,
-                  title: 'Records unavailable',
-                  message:
-                      'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
-                ),
+            ? const EmptyStateCard(
+                fullPage: true,
+                icon: Icons.description_outlined,
+                title: 'Records unavailable',
+                message:
+                    'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
               )
             : FutureBuilder<DriverRecords?>(
                 future: _records ??= repository.load(),
@@ -141,38 +140,33 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                     return const Center(child: CircularProgressIndicator());
                   }
                   if (snapshot.hasError) {
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: EmptyStateCard(
-                        icon: Icons.cloud_off,
-                        title: 'Could not load your records',
-                        message: 'Check your connection and try again.',
-                        actionLabel: 'Retry',
-                        onAction: _reload,
-                      ),
+                    return EmptyStateCard(
+                      fullPage: true,
+                      icon: Icons.cloud_off,
+                      title: 'Could not load your records',
+                      message:
+                          'Try again later or contact your LGU/TODA office.',
+                      actionLabel: 'Retry',
+                      onAction: _reload,
                     );
                   }
                   final records = snapshot.data;
                   if (records == null) {
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: EmptyStateCard(
-                        icon: Icons.description_outlined,
-                        title: 'No driver records yet',
-                        message:
-                            'Contact your LGU/TODA office to check your registration.',
-                        actionLabel: 'Refresh',
-                        onAction: _reload,
-                      ),
+                    return EmptyStateCard(
+                      fullPage: true,
+                      icon: Icons.description_outlined,
+                      title: 'No driver records yet',
+                      message:
+                          'Contact your LGU/TODA office to check your registration.',
+                      actionLabel: 'Refresh',
+                      onAction: _reload,
                     );
                   }
                   return ListView(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     children: [
-                      const Text(
-                        'Send a clear photo of each document. Your LGU/TODA office checks it before it counts. You can also bring your papers there and they will add them for you.',
-                      ),
-                      const SizedBox(height: AppSpacing.md),
+                      Text('Registration', style: AppTypography.h2),
+                      const SizedBox(height: AppSpacing.xs),
                       _RecordField(
                         'Registration status',
                         _status(records.status),
@@ -183,14 +177,24 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                       _RecordField('Body number', records.bodyNumber),
                       _RecordField('Plate number', records.plateNumber),
                       _RecordField('Licence expiry', records.licenceExpiresOn),
-                      const _RecordField(
-                        'MTOP / franchise number',
-                        'See your uploaded franchise permit below.',
-                      ),
-                      const Divider(),
+                      if (records.documents.any(
+                        (doc) => doc.type == 'mtop_franchise',
+                      ))
+                        const _RecordField(
+                          'MTOP / franchise number',
+                          'See your uploaded franchise permit below.',
+                        ),
+                      const Divider(height: AppSpacing.xxl),
                       Text(
                         'Documents',
                         style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        records.uploadsAvailable
+                            ? 'Add or replace photos here for review by your LGU/TODA office. You can also bring the documents in person.'
+                            : 'Photo uploads are unavailable right now. Bring new or replacement documents to your LGU/TODA office.',
+                        style: AppTypography.bodySm,
                       ),
                       if (records.documents.isEmpty)
                         const Padding(
@@ -221,7 +225,11 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                                           document.rejectionReason!,
                                       ].join('\n'),
                               ),
-                              trailing: _sending == entry.key
+                              trailing: !records.uploadsAvailable
+                                  ? (document == null
+                                        ? null
+                                        : const Icon(Icons.chevron_right))
+                                  : _sending == entry.key
                                   ? const SizedBox.square(
                                       dimension: 20,
                                       child: CircularProgressIndicator(
@@ -304,11 +312,21 @@ class _RecordField extends StatelessWidget {
   final String? value;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    subtitle: Text(
-      value == null || value!.trim().isEmpty ? 'Not recorded' : value!,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label, style: AppTypography.bodySm)),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            value == null || value!.trim().isEmpty ? 'Not recorded' : value!,
+            textAlign: TextAlign.end,
+            style: AppTypography.bodySm.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -351,16 +369,14 @@ class _DocumentViewerState extends State<_DocumentViewer> {
     super.dispose();
   }
 
-  Widget _error() => Align(
-    alignment: Alignment.topCenter,
-    child: EmptyStateCard(
-      icon: Icons.broken_image_outlined,
-      title: 'Could not open this document',
-      message:
-          'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
-      actionLabel: 'Retry',
-      onAction: _retry,
-    ),
+  Widget _error() => EmptyStateCard(
+    fullPage: true,
+    icon: Icons.broken_image_outlined,
+    title: 'Could not open this document',
+    message:
+        'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
+    actionLabel: 'Retry',
+    onAction: _retry,
   );
 
   @override
@@ -383,14 +399,12 @@ class _DocumentViewerState extends State<_DocumentViewer> {
             }
             if (snapshot.hasError || !snapshot.hasData) return _error();
             if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
-              return const Align(
-                alignment: Alignment.topCenter,
-                child: EmptyStateCard(
-                  icon: Icons.picture_as_pdf_outlined,
-                  title: 'Saved as a PDF',
-                  message:
-                      'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
-                ),
+              return const EmptyStateCard(
+                fullPage: true,
+                icon: Icons.picture_as_pdf_outlined,
+                title: 'Saved as a PDF',
+                message:
+                    'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
               );
             }
             _image ??= MemoryImage(snapshot.data!);

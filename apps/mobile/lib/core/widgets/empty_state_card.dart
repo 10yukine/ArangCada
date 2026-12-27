@@ -11,11 +11,13 @@ class EmptyStateCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.fullPage = false,
     this.actionLabel,
     this.onAction,
     super.key,
   });
 
+  final bool fullPage;
   final IconData icon;
   final String title;
   final String message;
@@ -24,13 +26,18 @@ class EmptyStateCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 40, color: AppColors.primary),
           const SizedBox(height: AppSpacing.sm),
-          Text(title, style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             message,
@@ -41,9 +48,22 @@ class EmptyStateCard extends StatelessWidget {
           ),
           if (actionLabel != null && onAction != null) ...[
             const SizedBox(height: AppSpacing.md),
-            FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(128, AppSizes.buttonHeight),
+              ),
+              onPressed: onAction,
+              child: Text(actionLabel!, textAlign: TextAlign.center),
+            ),
           ],
         ],
+      ),
+    );
+    if (!fullPage) return content;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+        child: content,
       ),
     );
   }

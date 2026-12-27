@@ -4,6 +4,28 @@ import 'package:arangcada/features/profile/reports_and_blocks_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
+class _Unavailable extends _Rules {
+  bool offline = false;
+  @override
+  Future<List<ReportAboutMe>> reportsAboutMe() async {
+    if (offline) throw Exception('timeout');
+    throw const PostgrestException(
+      message: 'internal rpc details',
+      code: 'PGRST202',
+    );
+  }
+
+  @override
+  Future<List<BlockedPerson>> blockedPeople() async {
+    if (offline) return blocked;
+    throw const PostgrestException(
+      message: 'internal table details',
+      code: 'PGRST205',
+    );
+  }
+}
 
 class _Rules implements AccountRulesRepository {
   final answers = <String>[];
@@ -32,6 +54,29 @@ class _Rules implements AccountRulesRepository {
 }
 
 void main() {
+  for (final partial in [false, true]) {
+    testWidgets('missing reports, blocks available: $partial', (tester) async {
+      final rules = _Unavailable()..offline = partial;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [accountRulesRepositoryProvider.overrideWithValue(rules)],
+          child: const MaterialApp(home: ReportsAndBlocksScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('internal'), findsNothing);
+      expect(find.textContaining('Check your connection'), findsNothing);
+      if (partial) {
+        expect(find.text('Marco Cruz'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('Nobody has reported you.'), findsNothing);
+      } else {
+        expect(find.text('Reports and blocks unavailable'), findsOneWidget);
+        expect(find.text('Retry'), findsNothing);
+      }
+    });
+  }
+
   testWidgets('a report can be disputed once and a block undone', (
     tester,
   ) async {

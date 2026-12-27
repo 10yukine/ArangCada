@@ -536,15 +536,16 @@ class _Bubble extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 3),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            alignment: mine ? WrapAlignment.end : WrapAlignment.start,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
             children: [
               Text(
                 RelativeTime.timeOfDay(message.sentAt),
                 style: AppTypography.caption.copyWith(fontSize: 11),
               ),
               if (mine) ...[
-                const SizedBox(width: 4),
                 // Status is text + icon, never colour alone.
                 if (message.status == ChatMessageStatus.sending)
                   Text(
@@ -563,12 +564,14 @@ class _Bubble extends StatelessWidget {
                           color: AppColors.danger,
                         ),
                         const SizedBox(width: 2),
-                        Text(
-                          'Not sent · Retry',
-                          style: AppTypography.caption.copyWith(
-                            fontSize: 11,
-                            color: AppColors.danger,
-                            fontWeight: FontWeight.w600,
+                        Flexible(
+                          child: Text(
+                            'Not sent · Retry',
+                            style: AppTypography.caption.copyWith(
+                              fontSize: 11,
+                              color: AppColors.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
                       ],

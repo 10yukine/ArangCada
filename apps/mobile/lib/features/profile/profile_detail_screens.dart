@@ -126,6 +126,10 @@ class AppSettingsScreen extends ConsumerWidget {
         Text('Theme', style: AppTypography.h2),
         const SizedBox(height: AppSpacing.xs),
         SegmentedButton<Appearance>(
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: AppColors.primary,
+            selectedForegroundColor: AppColors.onPrimary,
+          ),
           showSelectedIcon: false,
           expandedInsets: EdgeInsets.zero,
           segments: [

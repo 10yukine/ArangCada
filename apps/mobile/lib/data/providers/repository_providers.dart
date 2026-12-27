@@ -302,8 +302,8 @@ final locationRepositoryProvider = Provider<LocationRepository>((ref) {
   return const GeolocatorLocationRepository();
 });
 
-/// Under a profile photo: the signed-in person's own average, or that of the
-/// other person on the trip. A failed read shows nothing rather than an error.
+/// Null means the rating is unavailable. A result with a null average means
+/// the account has too few ratings to show an average yet.
 final averageRatingProvider = FutureProvider.autoDispose
     .family<AverageRating?, String?>((ref, tripId) async {
       try {

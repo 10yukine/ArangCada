@@ -77,7 +77,10 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
               ),
               Expanded(
                 child: threads.isEmpty
-                    ? _EmptyChats(filtered: _filter == _ChatFilter.unread)
+                    ? _EmptyChats(
+                        filtered: _filter == _ChatFilter.unread,
+                        isDriver: viewerIsDriver,
+                      )
                     : ListView.builder(
                         padding: EdgeInsets.zero,
                         itemCount: threads.length,
@@ -334,14 +337,16 @@ class _ThreadRow extends ConsumerWidget {
 }
 
 class _EmptyChats extends StatelessWidget {
-  const _EmptyChats({required this.filtered});
+  const _EmptyChats({required this.filtered, required this.isDriver});
+
+  final bool isDriver;
 
   final bool filtered;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -360,6 +365,8 @@ class _EmptyChats extends StatelessWidget {
             Text(
               filtered
                   ? 'You are all caught up.'
+                  : isDriver
+                  ? 'Your chats with passengers will appear here.'
                   : 'Chats open when a driver is assigned to your ride.',
               textAlign: TextAlign.center,
               style: AppTypography.caption,

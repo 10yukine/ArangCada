@@ -12,11 +12,13 @@ void main() {
   late List<http.Request> requests;
   var path = 'driver-a/license.jpg';
   var suspended = false;
+  String? columnError;
   var missingProfile = false;
   var downloadStatus = 200;
 
   setUp(() async {
     requests = [];
+    columnError = null;
     path = 'driver-a/license.jpg';
     suspended = false;
     missingProfile = false;
@@ -54,6 +56,18 @@ void main() {
       } else if (uri.path.endsWith('/profiles')) {
         body = {'status': suspended ? 'suspended' : 'active'};
       } else if (uri.path.endsWith('/driver_documents')) {
+        if (columnError != null &&
+            uri.queryParameters['select']!.contains('expires_on')) {
+          return http.Response(
+            jsonEncode({
+              'code': columnError,
+              'message': 'column driver_documents.expires_on does not exist',
+            }),
+            400,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         body = uri.queryParameters['select'] == 'storage_path'
             ? {'storage_path': path}
             : [
@@ -117,6 +131,35 @@ void main() {
         isNot(contains('storage_path')),
       );
     }
+  });
+
+  test(
+    'older server still shows own records without upload controls',
+    () async {
+      columnError = '42703';
+      final records = (await repository.load())!;
+      expect(records.uploadsAvailable, isFalse);
+      expect(records.plateNumber, 'ABC123');
+      expect(records.documents.single.expiresOn, DateTime(2027, 9, 1));
+      final queries = requests.where(
+        (r) => r.url.path.endsWith('/driver_documents'),
+      );
+      expect(queries, hasLength(2));
+      expect(
+        queries.last.url.queryParameters['select'],
+        isNot(contains('expires_on')),
+      );
+      for (final query in queries) {
+        expect(query.url.queryParameters['driver_id'], 'eq.driver-a');
+        expect(query.method, 'GET');
+      }
+    },
+  );
+
+  test('permission errors never trigger a legacy records query', () async {
+    columnError = '42501';
+    await expectLater(repository.load(), throwsA(isA<PostgrestException>()));
+    expect(requests, hasLength(3));
   });
 
   test('account suspension overrides registration approval state', () async {

@@ -48,6 +48,7 @@ class DriverRecords {
   const DriverRecords({
     required this.status,
     required this.documents,
+    this.uploadsAvailable = true,
     this.toda,
     this.bodyNumber,
     this.plateNumber,
@@ -62,6 +63,7 @@ class DriverRecords {
   final String? licenceExpiresOn;
   final String? rejectionReason;
   final List<DriverDocument> documents;
+  final bool uploadsAvailable;
 
   /// How many days before an expiry the driver is told about it.
   static const expiryNotice = 30;

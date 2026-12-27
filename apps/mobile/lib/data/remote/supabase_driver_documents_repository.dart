@@ -22,6 +22,27 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
     if (_userId() != id) throw StateError('The account has changed.');
   }
 
+  // The expiry column and driver self-upload were introduced together.
+  // Older deployments can still show existing records and signed photos.
+  Future<({PostgrestList rows, bool uploads})> _documents(String id) async {
+    const fields = 'id, document_type, status, rejection_reason';
+    Future<PostgrestList> read(String columns) => _client
+        .from('driver_documents')
+        .select(columns)
+        .eq('driver_id', id)
+        .order('created_at');
+    try {
+      return (rows: await read('$fields, expires_on'), uploads: true);
+    } on PostgrestException catch (error) {
+      if (!const {'42703', 'PGRST204'}.contains(error.code) ||
+          !error.message.contains('expires_on')) {
+        rethrow;
+      }
+      _checkSession(id);
+      return (rows: await read(fields), uploads: false);
+    }
+  }
+
   @override
   Future<DriverRecords?> load() async {
     final id = _userId();
@@ -35,16 +56,14 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
           .eq('id', id)
           .maybeSingle(),
       _client.from('profiles').select('status').eq('id', id).single(),
-      _client
-          .from('driver_documents')
-          .select('id, document_type, status, rejection_reason, expires_on')
-          .eq('driver_id', id)
-          .order('created_at'),
+      _documents(id),
     ]).timeout(_timeout);
     _checkSession(id);
     final profile = results[0] as Map<String, dynamic>?;
     if (profile == null) return null;
+    final documents = results[2] as ({PostgrestList rows, bool uploads});
     return DriverRecords(
+      uploadsAvailable: documents.uploads,
       status: results[1]['status'] == 'suspended'
           ? 'suspended'
           : profile['verification_status'] as String,
@@ -54,7 +73,7 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
       licenceExpiresOn: profile['license_expires_on'] as String?,
       rejectionReason: profile['rejection_reason'] as String?,
       documents: [
-        for (final row in results[2] as List)
+        for (final row in documents.rows)
           DriverDocument(
             id: row['id'] as String,
             type: row['document_type'] as String,

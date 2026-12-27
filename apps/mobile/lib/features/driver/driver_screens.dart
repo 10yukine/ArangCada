@@ -535,11 +535,13 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                       child: InkWell(
                         onTap: () => context.push('/driver/profile'),
                         borderRadius: BorderRadius.circular(24),
-                        child: ArangAvatar(
-                          name: state.currentUser?.displayName ?? 'Driver',
-                          background: AppColors.primary,
-                          foreground: AppColors.onPrimary,
-                          imageUrl: state.currentUser?.avatarUrl,
+                        child: RatedAvatar.own(
+                          avatar: ArangAvatar(
+                            name: state.currentUser?.displayName ?? 'Driver',
+                            background: AppColors.primary,
+                            foreground: AppColors.onPrimary,
+                            imageUrl: state.currentUser?.avatarUrl,
+                          ),
                         ),
                       ),
                     ),

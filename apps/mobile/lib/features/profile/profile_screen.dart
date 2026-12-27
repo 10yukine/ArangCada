@@ -439,7 +439,7 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        RatedAvatar(
+        RatedAvatar.own(
           avatar: ArangAvatar(
             name: name,
             size: 52,

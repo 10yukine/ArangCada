@@ -60,7 +60,7 @@ extension AutomaticLocation on LocationRepository {
     }
     throw const LocationFailure(
       LocationFailureReason.permissionDenied,
-      'Allow location access to use driver GPS. Tap Try again or check Settings.',
+      'Allow location access to use GPS. Tap Try again or check Settings.',
     );
   }
 }

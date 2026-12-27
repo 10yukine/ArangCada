@@ -9,6 +9,7 @@ import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/adaptive_screen_frame.dart';
 import '../../core/widgets/arang_ui.dart';
+import '../../core/widgets/rated_avatar.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/location_repository.dart';
@@ -98,7 +99,9 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
     });
     try {
       final repository = ref.read(locationRepositoryProvider);
-      final fix = await repository.currentLocation();
+      final fix = await (silent
+          ? repository.automaticFix()
+          : repository.currentLocation());
       if (!mounted) return;
       // Pickup follows GPS. A nudged pin is kept only while the commuter is
       // still near it; walk away and pickup snaps back to where they are.
@@ -563,7 +566,9 @@ class _HomeHeader extends StatelessWidget {
           child: InkWell(
             onTap: () => context.push('/profile'),
             borderRadius: BorderRadius.circular(24),
-            child: ArangAvatar(name: name, imageUrl: imageUrl, size: 44),
+            child: RatedAvatar.own(
+              avatar: ArangAvatar(name: name, imageUrl: imageUrl, size: 44),
+            ),
           ),
         ),
         const SizedBox(width: 12),

@@ -60,7 +60,9 @@ class SupabaseAccountRulesRepository implements AccountRulesRepository {
   @override
   Future<AverageRating?> averageRating(String? tripId) async {
     final rows =
-        await _client.rpc('average_rating', params: {'p_trip_id': tripId})
+        await _client
+                .rpc('average_rating', params: {'p_trip_id': tripId})
+                .timeout(_timeout)
             as List;
     if (rows.isEmpty) return null;
     final row = rows.first as Map<String, dynamic>;
@@ -89,7 +91,8 @@ class SupabaseAccountRulesRepository implements AccountRulesRepository {
         in await _client
             .from('personal_blocks')
             .select('blocked_id, blocked_name')
-            .order('created_at'))
+            .order('created_at')
+            .timeout(_timeout))
       (id: row['blocked_id'] as String, name: row['blocked_name'] as String),
   ];
 
