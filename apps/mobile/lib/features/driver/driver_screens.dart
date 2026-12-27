@@ -343,11 +343,16 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     }
   }
 
+  final _pendingActionErrors = <String>{};
+
   void _showLiveActionError(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    if (!mounted || !_pendingActionErrors.add(message)) return;
+    // Never clear the whole queue to remove a repeat: a safety notice may be
+    // waiting behind it.
+    final notice = ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+    notice.closed.then((_) => _pendingActionErrors.remove(message));
   }
 
   Future<void> _toggleAvailability() async {

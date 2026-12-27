@@ -71,6 +71,23 @@ abstract final class AppTheme {
         leadingWidth: 44,
         titleSpacing: 8,
       ),
+      // Leave Flutter in charge of queueing, screen-reader announcements,
+      // keyboard/navigation insets and actions. The surface alone is ours.
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.dark
+            ? const Color(0xEC454B53)
+            : const Color(0xECD6D9DD),
+        contentTextStyle: AppTypography.bodySm,
+        actionTextColor: AppColors.dark
+            ? Colors.white
+            : const Color(0xFF133D73),
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+        ),
+        elevation: 0,
+      ),
       cardTheme: CardThemeData(
         color: AppColors.surface,
         surfaceTintColor: Colors.transparent,

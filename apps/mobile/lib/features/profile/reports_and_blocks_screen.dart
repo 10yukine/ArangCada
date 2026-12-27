@@ -113,7 +113,10 @@ class _ReportsAndBlocksScreenState
     setState(() => _pending.add(person.id));
     try {
       await repository.unblock(person.id);
-      if (mounted) _say('You unblocked ${person.name}.');
+      // The refreshed list confirms removal visually.
+      if (mounted && MediaQuery.accessibleNavigationOf(context)) {
+        _say('You unblocked ${person.name}.');
+      }
     } catch (_) {
       if (mounted) {
         _say(

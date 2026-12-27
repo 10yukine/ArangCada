@@ -92,11 +92,67 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pump();
     expect(state.driverTrip.isOnline, isTrue);
+    expect(find.byType(SnackBar), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byType(Switch));
     await tester.pump();
     expect(state.driverTrip.isOnline, isFalse);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('refused go-online shows one useful error for repeated taps', (
+    tester,
+  ) async {
+    final state = DemoState(
+      initialUser: const DemoUser(
+        email: 'driver@example.test',
+        displayName: 'Test Driver',
+        role: DemoRole.driver,
+      ),
+    );
+    final rides = _RefusedAvailability();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          locationRepositoryProvider.overrideWithValue(_DriverLocation()),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+          notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.current,
+          home: const DriverHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    final toggle = find.byType(Switch);
+    const message =
+        'Could not change availability. Check driver approval, GPS, and connection.';
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text(message), findsOneWidget);
+      expect(state.driverTrip.isOnline, isFalse);
+    }
+    expect(rides.requests, 2);
+    final host = ScaffoldMessenger.of(tester.element(toggle));
+    host.showSnackBar(
+      const SnackBar(content: Text('Separate important notice')),
+    );
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump();
+    expect(find.text('Separate important notice'), findsOneWidget);
+    host.removeCurrentSnackBar();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(find.text(message), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -128,6 +184,20 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(rides.expireCalls, 2);
   });
+}
+
+class _RefusedAvailability extends _ExpiringRide {
+  int requests = 0;
+  @override
+  Future<LocationFix> readDriverFix({bool automatic = false}) =>
+      _DriverLocation().currentLocation();
+  @override
+  Map<String, dynamic>? get activeTrip => null;
+  @override
+  Future<void> setDriverOnline(bool online) async {
+    requests++;
+    throw Exception('test refusal');
+  }
 }
 
 class _DriverLocation implements LocationRepository {
