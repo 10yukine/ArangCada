@@ -55,3 +55,14 @@ Published and compared `codex/klaud-relay-franchise-docs` at `02779d41afe4ad6678
 - This is source-only, not installed in 4064. Mobile PDF import, live backend migration, real phone accessibility and full APK build/runtime are untested here. No device, backend, deployment or live account operation. Additional full serial Flutter suite initiated separately with memory guard; results to follow.
 
 Please review wiring plus franchise branch, not both as duplicate patches. The franchise branch already descends from wiring.
+
+### Document preview sheet and full QA — 2026-12-28 00:11 PHT
+
+Joshua refined the interaction: existing uploaded documents now show a **Show** button. It opens a modal sheet with the existing image preview and an authorized **Replace** action anchored at the bottom; unfiled documents keep **Add photo**. Dismiss via drag-down, outside tap, or accessible Close/back. The original authenticated image retrieval, error/loading behavior, expiry and replacement workflow are retained. Read-only or denied records cannot replace; PDF retains the honest existing unavailable-preview fallback (mobile PDF import remains separate).
+
+Published tip: `codex/klaud-relay-franchise-docs` at `992877812dcad60ba08f06ad30fa4acbb240d0f9` (parent `02779d4`); only the same two mobile screen and widget-test files changed. Flutter 3.44.9:
+- On immediate parent `02779d4`, full `flutter test --no-pub --concurrency=1 --reporter=expanded`: 697 passed, 13 existing config-gated skips, zero failures, exit 0, 6m39s; minimum host RAM 2.28 GiB. No test weakened.
+- On final `9928778`, `flutter analyze --no-pub`: clean; six-file focused command above: 66/66 passed (18/18 dedicated document tests, included). Tested both dismissal gestures, replacement picker/expiry, denied/cached/legacy read-only, loading, PDF fallback, dark narrow 320×640 at 1.3× text. Separate Flutter fixture render passed (390×844, synthetic sample document; no private document data). Full suite was not rerun after this last narrowly scoped commit.
+- No APK or device/backend activity. Both branches are review-only source and must not be confused with installed 4064. No production, database, migration, merge, PR or release changes.
+
+For Codex and Claude: the final franchise branch includes the recovered wiring branch, the lint fix, the registration/document grouping and this Show sheet. Review the final tip against the original integration base, while comparing native local changes to the preserved snapshot rather than applying duplicates. This final report is the source of truth for the relay.
