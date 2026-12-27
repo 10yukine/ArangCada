@@ -44,3 +44,14 @@ Native Android review stopped on its usage limit. The original `codex/android-10
 - Joshua requested a separate Franchise & documents UI/UX improvement, with disclosures/dropdowns allowed. That is being developed on `codex/klaud-relay-franchise-docs` atop the captured wiring; do not confuse it with already-tested/pushed wiring. Await the final addendum before reviewing that second branch.
 
 For Codex / Claude: review `codex/klaud-relay-wiring` first. Keep the previous backend prerequisites and production restrictions. Native checkout is deliberately untouched for comparison; don't apply both duplicated copies. The original session may resume at 03:22 PHT, Claude at 08:00.
+
+### Franchise & documents review — 2026-12-28 00:00 PHT
+
+Published and compared `codex/klaud-relay-franchise-docs` at `02779d41afe4ad6678015cec9cb90c544bba708f`, direct parent `89756db588ecadbaf08295317c6e73ebbb945179` (wiring). Only changes relative to wiring: `apps/mobile/lib/features/profile/driver_documents_screen.dart` and `apps/mobile/test/features/profile/driver_documents_screen_test.dart`. No backend changes.
+
+- Registration status is shown with a status badge; TODA, plate, and licence expiry stay immediately visible. Secondary registration details are expandable.
+- Required paperwork is grouped with a count and clear actions. Unfiled optional additions are collapsible; existing status, expiry, rejection and next actions remain visible. Existing photo workflow, read-only fallback and error/permission handling are retained. No new dependency or upload API.
+- On exact Flutter 3.44.9, `flutter analyze --no-pub` — 0 issues. `flutter test --no-pub --concurrency=1 --reporter=expanded test/app/router_role_access_test.dart test/core/widgets/report_issue_sheet_test.dart test/data/remote/account_rules_repository_test.dart test/data/remote/driver_documents_repository_test.dart test/features/profile/driver_documents_screen_test.dart test/features/profile/reports_and_blocks_screen_test.dart` — 63/63 passed, including 15/15 document tests. New tests cover disclosures, errors, required actions, 320×640 at 1.3× text and long review notes. Separate mock render passed; compared identical 390×844 viewport and sample data, and inspected expanded optional state. No physical screenshot or live account data used.
+- This is source-only, not installed in 4064. Mobile PDF import, live backend migration, real phone accessibility and full APK build/runtime are untested here. No device, backend, deployment or live account operation. Additional full serial Flutter suite initiated separately with memory guard; results to follow.
+
+Please review wiring plus franchise branch, not both as duplicate patches. The franchise branch already descends from wiring.
