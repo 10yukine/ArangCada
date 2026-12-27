@@ -117,6 +117,7 @@ class _Server extends SupabaseAdminRepository {
   final ids = <String, DateTime>{};
   Completer<void>? hold;
   final detailIds = <List<String>>[];
+  final unreadable = <String>{};
   @override
   Future<AdminSnapshot> load(AdminSession session) async {
     loads++;
@@ -171,7 +172,9 @@ class _Server extends SupabaseAdminRepository {
     transcripts++;
     detailIds.add(List.of(requested));
     return [
-      for (final entry in ids.entries.where((e) => requested.contains(e.key)))
+      for (final entry in ids.entries.where(
+        (e) => requested.contains(e.key) && !unreadable.contains(e.key),
+      ))
         ReportedTripChat.fromRow({
           'id': entry.key,
           'created_at': entry.value.toIso8601String(),
@@ -780,6 +783,26 @@ void main() {
     expect(server.detailIds.last, ['b']);
     close();
   });
+
+  testWidgets(
+    'a reported chat whose transcript read returned no row is read again',
+    (tester) async {
+      await open(tester);
+      final ctrl = container.read(adminProvider.notifier);
+      server.ids['a'] = epoch;
+      server.unreadable.add('a');
+      await ctrl.refreshReportedChats(lgu);
+      expect(state().reportedChats, isEmpty);
+      server.unreadable.clear();
+      await ctrl.refreshReportedChats(lgu);
+      expect(server.detailIds, [
+        ['a'],
+        ['a'],
+      ]);
+      expect(state().reportedChats.map((r) => r.id), ['a']);
+      close();
+    },
+  );
 
   testWidgets('TODA sessions never poll chat metadata or transcripts', (
     tester,

@@ -499,15 +499,24 @@ class AdminController extends Notifier<AdminState> {
       for (final entry in index.entries)
         if (_chatIndex[entry.key] != entry.value) entry.key,
     ];
+    final fetched = changed.isEmpty
+        ? const <ReportedTripChat>[]
+        : await repository.loadReportedChats(session, changed);
     final reports = {
       for (final r in state.reportedChats)
         if (!changed.contains(r.id)) r.id: r,
-      if (changed.isNotEmpty)
-        for (final r in await repository.loadReportedChats(session, changed))
-          r.id: r,
+      for (final r in fetched) r.id: r,
     };
     if (current()) {
-      _chatIndex = index;
+      // Leave out of the index any changed id that came back with no
+      // readable row, so the next poll asks for it again instead of
+      // treating it as already shown.
+      final returned = {for (final r in fetched) r.id};
+      _chatIndex = {
+        for (final entry in index.entries)
+          if (!changed.contains(entry.key) || returned.contains(entry.key))
+            entry.key: entry.value,
+      };
       state = state.copyWith(
         reportedChats: [for (final id in index.keys) ?reports[id]],
       );
