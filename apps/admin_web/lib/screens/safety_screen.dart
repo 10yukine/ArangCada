@@ -561,7 +561,7 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
           .acknowledgeNewReport(report.id);
       message = written
           ? 'Acknowledgment saved.'
-          : 'Already handled; no change was made.';
+          : 'No change: this report is no longer new or available.';
     } catch (_) {
       message =
           'Acknowledgment not confirmed. Check your connection and retry.';

@@ -808,8 +808,8 @@ class SupabaseAdminRepository {
         )
         .eq('action', 'safety.acknowledged')
         .eq('metadata->>report_id', id)
-        .order('created_at')
-        .order('id')
+        .order('created_at', ascending: true)
+        .order('id', ascending: true)
         .limit(1)
         .maybeSingle();
     if (row == null) return null;

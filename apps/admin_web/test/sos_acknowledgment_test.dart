@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:arangcada_admin/admin_controller.dart';
 import 'package:arangcada_admin/models.dart';
 import 'package:arangcada_admin/session.dart';
@@ -8,6 +9,9 @@ import 'package:arangcada_admin/screens/safety_screen.dart';
 import 'package:arangcada_admin/sos_ack_status.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 // Deliberately release responses separately from submitting requests. The
 // PostgreSQL harness in tool/ tests the lock; this tests the actual app client.
@@ -200,6 +204,60 @@ void main() {
     );
   });
 
+  test(
+    'historical duplicates select the first audit over HTTP, with stable tie-break and report scope',
+    () async {
+      final requests = <Uri>[];
+      final client = SupabaseClient(
+        'http://127.0.0.1:1',
+        'fixture',
+        authOptions: const AuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) async {
+          requests.add(request.url);
+          final q = request.url.queryParameters;
+          // The default PostgREST order is descending. Model a legacy incident
+          // with two audit entries, so a one-row fixture cannot hide a wrong sort.
+          final oldestFirst = q['order']?.startsWith('created_at.asc') == true;
+          final row = {
+            'created_at': oldestFirst
+                ? '2026-01-01T01:00:00Z'
+                : '2026-01-01T03:00:00Z',
+            'actor': {
+              'display_name': oldestFirst ? 'First reviewer' : 'Later reviewer',
+            },
+          };
+          return http.Response(
+            jsonEncode([row]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+      addTearDown(client.dispose);
+      final repository = SupabaseAdminRepository(client);
+      await expectLater(
+        repository.firstSosAck('case-a', session('toda', role: AdminRole.toda)),
+        throwsStateError,
+      );
+      expect(requests, isEmpty);
+      final receipt = await repository.firstSosAck('case-a', session('lgu'));
+      final sent = requests.single.queryParameters;
+      // Check the wire, not merely the order intended by the Dart call.
+      expect(
+        sent['order']
+            ?.split(',')
+            .map((term) => term.split('.').take(2).join('.')),
+        ['created_at.asc', 'id.asc'],
+      );
+      expect(sent['limit'], '1');
+      expect(sent['action'], 'eq.safety.acknowledged');
+      expect(sent['metadata->>report_id'], 'eq.case-a');
+      expect(receipt?.actor, 'First reviewer');
+      expect(receipt?.at.toUtc(), DateTime.utc(2026, 1, 1, 1));
+    },
+  );
+
   testWidgets(
     'first receipt uses the server time; no inference or audit requests for TODA',
     (tester) async {
@@ -266,7 +324,10 @@ void main() {
       server.calls.single.$2.complete(false);
       await tester.pump();
       await tester.pump();
-      expect(find.text('Already handled; no change was made.'), findsOneWidget);
+      expect(
+        find.text('No change: this report is no longer new or available.'),
+        findsOneWidget,
+      );
       expect(find.widgetWithText(OutlinedButton, 'Acknowledge'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
