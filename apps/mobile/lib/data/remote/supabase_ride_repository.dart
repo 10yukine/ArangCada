@@ -148,18 +148,38 @@ class SupabaseRideRepository extends ChangeNotifier {
     return remaining.inSeconds.clamp(0, completionWindow.inSeconds);
   }
 
+  /// How many trips the live list holds. Older ones are read in pages
+  /// ([loadTripHistoryPage]) or, for chats, by [loadRecentTrips].
+  static const tripStreamLimit = 50;
+
   void _subscribeToTrips() {
     final ownerColumn = _isDriver ? 'driver_id' : 'rider_id';
+    // Newest by updated_at, not requested_at: every change to a live trip
+    // (an offer, acceptance, each step) sets updated_at, and nothing touches a
+    // closed trip's updated_at again, so the live trip is always among the
+    // newest rows even when its request is older than 50 others
+    // (supabase/tests/117_late_offer_stays_in_capped_list_test.sql). The SDK
+    // sorts every realtime change by this column and keeps the first 50.
     _tripSubscription = _client
         .from('trips')
         .stream(primaryKey: ['id'])
         .eq(ownerColumn, _userId)
-        .order('requested_at', ascending: false)
+        .order('updated_at', ascending: false)
+        .limit(tripStreamLimit)
         .listen(_receiveTrips, onError: _recordError);
   }
 
-  void _receiveTrips(List<Map<String, dynamic>> rows) {
+  static int _newestRequestFirst(
+    Map<String, dynamic> a,
+    Map<String, dynamic> b,
+  ) => (b['requested_at'] as String? ?? '').compareTo(
+    a['requested_at'] as String? ?? '',
+  );
+
+  void _receiveTrips(List<Map<String, dynamic>> incoming) {
     if (_disposed) return;
+    // Screens read the list newest request first, as before.
+    final rows = [...incoming]..sort(_newestRequestFirst);
     _trips = List.unmodifiable(rows);
     Map<String, dynamic>? selected;
     for (final trip in rows) {
@@ -174,7 +194,11 @@ class SupabaseRideRepository extends ChangeNotifier {
       }
     }
     if (selected == null && rows.isNotEmpty) {
-      final latest = rows.first;
+      // The trip this phone is following, wherever its request sorts: an
+      // offer for an older request can close after newer ones.
+      final latest =
+          rows.where((row) => row['id'] == _state.liveTripId).firstOrNull ??
+          rows.first;
       // A closed trip is applied once, when it closes. The stream sends every
       // row again after a reconnect, and applying the same closed trip again
       // would put its pickup, destination and "completed" status onto whatever
@@ -630,6 +654,113 @@ class SupabaseRideRepository extends ChangeNotifier {
     'safety_concern': 'Safety concern',
   };
 
+  /// Columns a receipt and a trip-history row read. Kept explicit so a page
+  /// of history never pulls GPS or other live columns.
+  static const tripSummaryColumns =
+      'id, status, rider_id, driver_id, requested_at, completed_at, '
+      'pickup_label, destination_label, final_fare, fare_estimate, '
+      'system_fee, service_supplement, base_trip_fare, pickup_fare, '
+      'pickup_distance_m, receipt_ref, ride_type, payment_method';
+
+  DriverEarnings? _earnings;
+
+  /// The last earnings totals the server gave this session, if any.
+  DriverEarnings? get lastEarnings => _earnings;
+
+  /// Earnings totals for the signed-in driver from the server
+  /// (`driver_earnings_summary`), with "today" as the phone's own local day.
+  Future<DriverEarnings> loadEarningsSummary({DateTime? now}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) throw StateError('Not signed in.');
+    final local = (now ?? DateTime.now()).toLocal();
+    final start = DateTime(local.year, local.month, local.day);
+    final end = DateTime(local.year, local.month, local.day + 1);
+    final rows = await _client.rpc(
+      'driver_earnings_summary',
+      params: {
+        'p_day_start': start.toUtc().toIso8601String(),
+        'p_day_end': end.toUtc().toIso8601String(),
+      },
+    );
+    final row = (rows as List).first as Map<String, dynamic>;
+    final earnings = DriverEarnings(
+      todayCentavos: (row['today_centavos'] as num).toInt(),
+      todayTrips: (row['today_trips'] as num).toInt(),
+      totalCentavos: (row['total_centavos'] as num).toInt(),
+      totalTrips: (row['total_trips'] as num).toInt(),
+    );
+    if (!_disposed && _client.auth.currentUser?.id == userId) {
+      _earnings = earnings;
+    }
+    return earnings;
+  }
+
+  /// One of the signed-in user's trips by id, from the list when it is there
+  /// and from the server otherwise, for a receipt of an older trip.
+  Future<Map<String, dynamic>?> tripById(String tripId) async {
+    for (final row in _trips) {
+      if (row['id'] == tripId) return row;
+    }
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return null;
+    final row = await _client
+        .from('trips')
+        .select(tripSummaryColumns)
+        .eq('id', tripId)
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .maybeSingle();
+    if (_disposed || _client.auth.currentUser?.id != userId) return null;
+    return row == null ? null : Map.unmodifiable(row);
+  }
+
+  /// The signed-in user's open trips and the trips they completed in the
+  /// last 30 days, for the chat list, which keeps a finished trip's
+  /// conversation for 30 days whether or not the live list still holds it.
+  Future<List<Map<String, dynamic>>> loadRecentTrips({DateTime? now}) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final cutoff = (now ?? DateTime.now()).toUtc().subtract(
+      const Duration(days: 30),
+    );
+    final rows = await _client
+        .from('trips')
+        .select(
+          '$tripSummaryColumns, rider_display_name, driver_display_name, toda_name',
+        )
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .or(
+          'completed_at.gte.${cutoff.toIso8601String()},'
+          'status.in.(accepted,driver_en_route,arrived,in_progress,emergency_reported)',
+        )
+        .order('requested_at', ascending: false)
+        .order('id', ascending: false)
+        .limit(recentTripsLimit);
+    if (_disposed || _client.auth.currentUser?.id != userId) return const [];
+    return [for (final row in rows) Map.unmodifiable(row)];
+  }
+
+  /// The most trips [loadRecentTrips] reads: more than 30 busy days.
+  static const recentTripsLimit = 1000;
+
+  /// How many trips one page of [loadTripHistoryPage] holds.
+  static const tripHistoryPageSize = 30;
+
+  /// A page of the signed-in user's trips, newest first, for the trips
+  /// screen once it scrolls past what the live list holds.
+  Future<List<Map<String, dynamic>>> loadTripHistoryPage(int offset) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final rows = await _client
+        .from('trips')
+        .select(tripSummaryColumns)
+        .eq(_isDriver ? 'driver_id' : 'rider_id', userId)
+        .order('requested_at', ascending: false)
+        .order('id', ascending: false)
+        .range(offset, offset + tripHistoryPageSize - 1);
+    if (_disposed || _client.auth.currentUser?.id != userId) return const [];
+    return [for (final row in rows) Map.unmodifiable(row)];
+  }
+
   Future<String?> counterpartPhone(String tripId) async {
     final userId = _client.auth.currentUser?.id;
     if (userId == null) return null;
@@ -866,6 +997,11 @@ class SupabaseRideRepository extends ChangeNotifier {
   @visibleForTesting
   Future<void> publishLocationNow() => _publishLocation();
 
+  /// Feeds rows to the trips stream handler, as a reconnect re-fetch would.
+  @visibleForTesting
+  void receiveTripsForTest(List<Map<String, dynamic>> rows) =>
+      _receiveTrips(rows);
+
   bool _isCurrentLocationSession(int session) =>
       _canPublish && session == _locationSession;
 
@@ -1097,4 +1233,20 @@ class SupabaseRideRepository extends ChangeNotifier {
     unawaited(_locationSubscription?.cancel());
     super.dispose();
   }
+}
+
+/// Earnings totals for one driver, in centavos, from the server.
+@immutable
+class DriverEarnings {
+  const DriverEarnings({
+    required this.todayCentavos,
+    required this.todayTrips,
+    required this.totalCentavos,
+    required this.totalTrips,
+  });
+
+  final int todayCentavos;
+  final int todayTrips;
+  final int totalCentavos;
+  final int totalTrips;
 }

@@ -9,10 +9,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Rides extends ChangeNotifier implements SupabaseRideRepository {
-  _Rides(this.trips);
+  _Rides(this.trips, {this.server});
 
   @override
-  final List<Map<String, dynamic>> trips;
+  List<Map<String, dynamic>> trips;
+
+  /// What the server answers, or null when it can't be reached.
+  DriverEarnings? server;
+  int loads = 0;
+
+  @override
+  DriverEarnings? lastEarnings;
+
+  @override
+  Future<DriverEarnings> loadEarningsSummary({DateTime? now}) async {
+    loads++;
+    final answer = server;
+    if (answer == null) throw StateError('offline');
+    return lastEarnings = answer;
+  }
+
+  void replace(List<Map<String, dynamic>> rows) {
+    trips = rows;
+    notifyListeners();
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -63,4 +83,121 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  DemoState driver() => DemoState(
+    initialUser: const DemoUser(
+      email: 'testdriver@example.com',
+      displayName: 'Test Driver',
+      role: DemoRole.driver,
+    ),
+  );
+
+  Future<void> show(WidgetTester tester, DemoState state, _Rides rides) =>
+      tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(rides),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.current,
+            home: const DriverEarningsScreen(),
+          ),
+        ),
+      );
+
+  Map<String, dynamic> completedTrip(String id, num fare) => {
+    'id': id,
+    'status': 'completed',
+    'final_fare': fare,
+    'system_fee': 0,
+    'completed_at': DateTime.now().toUtc().toIso8601String(),
+    'pickup_label': 'Pickup $id',
+    'destination_label': 'Calamba',
+  };
+
+  testWidgets('server totals cover trips the phone no longer holds', (
+    tester,
+  ) async {
+    final state = driver();
+    final rides = _Rides(
+      [completedTrip('a', 40)],
+      server: const DriverEarnings(
+        todayCentavos: 12000,
+        todayTrips: 3,
+        totalCentavos: 1234500,
+        totalTrips: 600,
+      ),
+    );
+    addTearDown(state.dispose);
+    addTearDown(rides.dispose);
+    await show(tester, state, rides);
+    await tester.pump();
+
+    expect(rides.loads, 1);
+    expect(find.text('₱120.00'), findsOneWidget);
+    expect(find.text('3 completed trips'), findsOneWidget);
+    expect(find.text('₱12345.00'), findsOneWidget);
+    // The recent list still comes from the trips the phone has.
+    expect(find.text('Pickup a → Calamba'), findsOneWidget);
+    expect(find.text('₱40.00'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a newly completed trip asks the server again', (tester) async {
+    final state = driver();
+    final rides = _Rides(
+      [completedTrip('a', 40)],
+      server: const DriverEarnings(
+        todayCentavos: 4000,
+        todayTrips: 1,
+        totalCentavos: 4000,
+        totalTrips: 1,
+      ),
+    );
+    addTearDown(state.dispose);
+    addTearDown(rides.dispose);
+    await show(tester, state, rides);
+    await tester.pump();
+    expect(rides.loads, 1);
+
+    // A GPS update that changes nothing about completed trips asks nothing.
+    rides.replace([...rides.trips]);
+    await tester.pump();
+    expect(rides.loads, 1);
+
+    rides.server = const DriverEarnings(
+      todayCentavos: 9000,
+      todayTrips: 2,
+      totalCentavos: 9000,
+      totalTrips: 2,
+    );
+    rides.replace([completedTrip('b', 50), ...rides.trips]);
+    await tester.pump();
+    await tester.pump();
+    expect(rides.loads, 2);
+    expect(find.text('₱90.00'), findsNWidgets(2));
+    expect(find.text('2 completed trips'), findsOneWidget);
+  });
+
+  testWidgets('the last server totals show at once when the screen reopens', (
+    tester,
+  ) async {
+    final state = driver();
+    final rides = _Rides([completedTrip('a', 40)])
+      ..lastEarnings = const DriverEarnings(
+        todayCentavos: 7000,
+        todayTrips: 2,
+        totalCentavos: 50000,
+        totalTrips: 9,
+      );
+    addTearDown(state.dispose);
+    addTearDown(rides.dispose);
+    await show(tester, state, rides);
+    await tester.pump();
+    // The server can't be reached now, so the earlier totals stay.
+    expect(rides.loads, 1);
+    expect(find.text('₱70.00'), findsOneWidget);
+    expect(find.text('₱500.00'), findsOneWidget);
+  });
 }

@@ -10,15 +10,54 @@ import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/report_issue_sheet.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/providers/repository_providers.dart';
+import '../../data/remote/supabase_ride_repository.dart';
 import '../../domain/models/booking.dart';
 
-class DigitalReceiptScreen extends ConsumerWidget {
+class DigitalReceiptScreen extends ConsumerStatefulWidget {
   const DigitalReceiptScreen({this.tripId, super.key});
 
   final String? tripId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DigitalReceiptScreen> createState() =>
+      _DigitalReceiptScreenState();
+}
+
+class _DigitalReceiptScreenState extends ConsumerState<DigitalReceiptScreen> {
+  /// A trip the live list doesn't hold, read from the server by id.
+  Map<String, dynamic>? _fetched;
+  String? _fetchingId;
+  bool _fetching = false;
+
+  String? get tripId => widget.tripId;
+
+  void _fetchOlderTrip(SupabaseRideRepository rides, String id) {
+    if (_fetchingId == id) return;
+    _fetchingId = id;
+    _fetching = true;
+    Future<Map<String, dynamic>?> lookup;
+    try {
+      lookup = rides.tripById(id);
+    } catch (_) {
+      _fetching = false;
+      return;
+    }
+    lookup
+        .then((trip) {
+          if (mounted && _fetchingId == id) {
+            setState(() {
+              _fetched = trip;
+              _fetching = false;
+            });
+          }
+        })
+        .catchError((Object _) {
+          if (mounted && _fetchingId == id) setState(() => _fetching = false);
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(demoStateProvider);
     final rides = ref.watch(liveRideRepositoryProvider);
     return Scaffold(
@@ -44,6 +83,16 @@ class DigitalReceiptScreen extends ConsumerWidget {
               if (row['id'] == selectedId) {
                 trip = row;
                 break;
+              }
+            }
+            if (trip == null && rides != null && tripId != null) {
+              if (_fetched?['id'] == tripId) {
+                trip = _fetched;
+              } else {
+                _fetchOlderTrip(rides, tripId!);
+                if (_fetching) {
+                  return const Center(child: CircularProgressIndicator());
+                }
               }
             }
             if (connectedReceipt
