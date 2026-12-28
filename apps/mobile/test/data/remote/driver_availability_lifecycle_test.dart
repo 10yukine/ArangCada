@@ -128,7 +128,12 @@ void main() {
           tripLocations.add(jsonDecode(request.body) as Map<String, dynamic>);
           await holdHeartbeat?.future;
           if (locationError != null) {
-            status = 400;
+            status = switch (locationError) {
+              'PGRST301' || 'PGRST302' || 'PGRST303' => 401,
+              '42501' => 403,
+              '22023' => 400,
+              _ => 500,
+            };
             data = {'code': locationError, 'message': 'unavailable'};
           }
         }
@@ -352,19 +357,28 @@ void main() {
     },
   );
 
-  test(
-    'a refused authentication token ends the background lease immediately',
-    () async {
-      final tracking = await withService();
-      receive('in_progress');
-      await settle();
-      tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
-      locationError = 'PGRST303';
-      await rides.publishLocationNow();
-      expect(commands.last.method, 'stop');
-      expect(tracking.canSample, isFalse);
-    },
-  );
+  for (final refusal in [
+    '42501',
+    '22023',
+    'P0002',
+    'PGRST301',
+    'PGRST302',
+    'PGRST303',
+  ]) {
+    test(
+      'definitive server refusal $refusal ends the background lease immediately',
+      () async {
+        final tracking = await withService();
+        receive('in_progress');
+        await settle();
+        tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+        locationError = refusal;
+        await rides.publishLocationNow();
+        expect(commands.last.method, 'stop');
+        expect(tracking.canSample, isFalse);
+      },
+    );
+  }
 
   for (final allowedChecks in [0, 1]) {
     test(

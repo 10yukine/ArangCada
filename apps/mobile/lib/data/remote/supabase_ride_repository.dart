@@ -1317,7 +1317,9 @@ class SupabaseRideRepository extends ChangeNotifier {
             '42501',
             '22023',
             'P0002',
+            // Invalid, absent, or rejected bearer claims respectively.
             'PGRST301',
+            'PGRST302',
             'PGRST303',
           }.contains(error.code)) {
         _tracking?.rejected(publishedTrip);
