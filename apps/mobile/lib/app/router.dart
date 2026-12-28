@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/widgets/adaptive_screen_frame.dart';
+import '../data/mock/demo_state.dart';
 import '../data/providers/repository_providers.dart';
 import '../data/remote/push/push_notification_service.dart';
+import '../domain/models/booking.dart';
 import '../domain/models/demo_user.dart';
+import '../domain/state/driver_trip_state_machine.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/reset_password_screen.dart';
 import '../features/auth/verify_phone_screen.dart';
@@ -107,6 +110,20 @@ final rootNavigatorKey = GlobalKey<NavigatorState>();
 /// /reset-password; ResetPasswordScreen clears it and signs out.
 final passwordRecoveryPending = ValueNotifier<bool>(false);
 
+/// A ride that has a driver on it. A required update waits until it ends, so
+/// raising the minimum build never cuts off a rider or driver mid-trip. The
+/// update screen comes up as soon as the trip ends.
+bool tripHoldsUpdate(DemoState state) {
+  final booking = state.activeBooking?.status;
+  final drive = state.driverTrip.status;
+  return booking == BookingStatus.matched ||
+      booking == BookingStatus.approaching ||
+      booking == BookingStatus.inProgress ||
+      drive == DriverTripStatus.accepted ||
+      drive == DriverTripStatus.arrivedAtPickup ||
+      drive == DriverTripStatus.inProgress;
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final demoState = ref.watch(demoStateProvider);
   final router = GoRouter(
@@ -119,7 +136,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ]),
     redirect: (context, state) {
       final path = state.uri.path;
-      if (updateRequired.value) {
+      if (updateRequired.value && !tripHoldsUpdate(demoState)) {
         return path == '/update-required' ? null : '/update-required';
       }
       if (path == '/update-required') return '/splash';
