@@ -45,13 +45,13 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
     super.initState();
     _locationAgeTicker = Timer.periodic(const Duration(seconds: 5), (_) {
       final state = ref.read(demoStateProvider);
+      final silence = state.driverLocationSilence;
       if (mounted &&
           state.activeBooking?.status == BookingStatus.inProgress &&
-          state.liveDriverLocationReceivedAt != null) {
+          silence != null) {
         setState(() {});
         final rides = ref.read(liveRideRepositoryProvider);
-        final age = state.liveDriverLocationAge;
-        if (rides != null && age != null && age > const Duration(seconds: 30)) {
+        if (rides != null && silence > const Duration(seconds: 30)) {
           unawaited(rides.checkRiderDestinationArrival());
         }
       }
@@ -376,11 +376,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 ),
               );
             }
-            final locationAge = state.liveDriverLocationAge;
-            final staleLocation =
-                state.liveDriverLocation != null &&
-                locationAge != null &&
-                locationAge > const Duration(seconds: 15);
+            final silence = state.driverLocationSilence;
             // Reserve a dedicated 80px for the pinned safety footer,
             // preserving the collapsed body space for ride controls. Larger
             // system font sizes need extra room without shrinking their text.
@@ -433,7 +429,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 onPressed: () => _mapController.fitRoute(),
               ),
               overlay: [
-                if (staleLocation)
+                if (silence != null && silence > const Duration(seconds: 15))
                   Positioned(
                     top:
                         MediaQuery.paddingOf(context).top +
@@ -448,8 +444,10 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                         borderRadius: BorderRadius.circular(AppRadii.card),
                       ),
                       child: Text(
-                        "Driver's location last updated "
-                        '${locationAge.inSeconds < 60 ? '${locationAge.inSeconds} s' : '${locationAge.inMinutes} min'} ago',
+                        state.liveDriverLocation == null
+                            ? "Waiting for the driver's location"
+                            : "Driver's location last updated "
+                                  '${silence.inSeconds < 60 ? '${silence.inSeconds} s' : '${silence.inMinutes} min'} ago',
                         style: AppTypography.caption,
                       ),
                     ),

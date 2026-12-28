@@ -61,6 +61,18 @@ class DemoState extends ChangeNotifier {
       ? null
       : _now().difference(liveDriverLocationReceivedAt!);
 
+  // After a cold start a driver may already have lost signal. Measure the
+  // wait separately so the map never treats a missing point as a real fix.
+  DateTime? _waitingForDriverSince;
+  void waitForDriverLocation() {
+    if (liveDriverLocationReceivedAt == null) _waitingForDriverSince ??= _now();
+  }
+
+  Duration? get driverLocationSilence {
+    final since = liveDriverLocationReceivedAt ?? _waitingForDriverSince;
+    return since == null ? null : _now().difference(since);
+  }
+
   /// Server time identifies an update; local receipt time measures its age.
   /// Replaying the same row on reconnect must not make a frozen marker fresh.
   void recordLiveDriverLocation(
@@ -76,6 +88,7 @@ class DemoState extends ChangeNotifier {
         return;
       }
     }
+    _waitingForDriverSince = null;
     liveDriverLocation = coordinate;
     if (_liveLocationDriverId != driverId ||
         _liveDriverLocationUpdatedAt != updatedAt ||
@@ -87,6 +100,7 @@ class DemoState extends ChangeNotifier {
   }
 
   void clearLiveDriverLocation() {
+    _waitingForDriverSince = null;
     liveDriverLocation = null;
     liveDriverLocationReceivedAt = null;
     _liveDriverLocationUpdatedAt = null;

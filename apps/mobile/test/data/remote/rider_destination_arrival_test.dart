@@ -188,6 +188,40 @@ void main() {
     },
   );
 
+  test(
+    'a cold restart without a driver marker can still recover arrival',
+    () async {
+      state
+        ..activeBooking = null
+        ..destination = null
+        ..liveTripId = null
+        ..clearLiveDriverLocation();
+      final restored = {
+        'id': 'restored',
+        'driver_id': 'driver-2',
+        'status': 'in_progress',
+        'pickup_lat': 14.22,
+        'pickup_lng': 121.16,
+        'destination_lat': gps.coordinate.latitude,
+        'destination_lng': gps.coordinate.longitude,
+      };
+      rides.receiveTripsForTest([restored]);
+      expect(state.activeBooking?.status, BookingStatus.inProgress);
+      expect(state.liveDriverLocation, isNull);
+      expect(state.liveDriverLocationAge, isNull);
+      now = now.add(const Duration(seconds: 30));
+      rides.receiveTripsForTest([restored]);
+      await rides.checkRiderDestinationArrival();
+      expect(gps.calls, 0);
+      now = now.add(const Duration(seconds: 1));
+      await rides.checkRiderDestinationArrival();
+      expect(reports.single['p_trip_id'], 'restored');
+      expect(state.completionAvailableAt, isNotNull);
+      expect(state.liveDriverLocation, isNull);
+      expect(state.liveDriverLocationReceivedAt, isNull);
+    },
+  );
+
   test('an unavailable RPC is quiet and retried on the next check', () async {
     now = now.add(const Duration(seconds: 31));
     unsupported = true;

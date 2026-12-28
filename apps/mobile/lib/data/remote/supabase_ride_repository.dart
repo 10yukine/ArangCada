@@ -383,6 +383,9 @@ class SupabaseRideRepository extends ChangeNotifier {
         _locationSubscription = null;
         _state.clearLiveDriverLocation();
       }
+      if (status == 'in_progress' && driverId != null) {
+        _state.waitForDriverLocation();
+      }
       if (matched && !sameMatch && driverId != null) {
         _subscribeToAvailability(driverId);
       }
@@ -915,8 +918,8 @@ class SupabaseRideRepository extends ChangeNotifier {
   Future<void> checkRiderDestinationArrival() async {
     final tripId = _state.liveTripId;
     final destination = _state.destination?.coordinate;
-    final age = _state.liveDriverLocationAge;
-    if (_disposed ||
+    final age = _state.driverLocationSilence;
+    if (!_sessionActive() ||
         _checkingRiderArrival ||
         _state.currentUser?.role != DemoRole.commuter ||
         _state.activeBooking?.status != BookingStatus.inProgress ||
@@ -930,11 +933,11 @@ class SupabaseRideRepository extends ChangeNotifier {
     }
     _checkingRiderArrival = true;
     try {
-      if (!await _location.hasPermission()) return;
-      final fix = await _location.currentLocation();
+      final fix = await _location.automaticFix();
       // A new trip, completion or driver update may arrive while GPS resolves.
-      final latestAge = _state.liveDriverLocationAge;
-      if (_disposed ||
+      final latestAge = _state.driverLocationSilence;
+      if (!_sessionActive() ||
+          _state.currentUser?.role != DemoRole.commuter ||
           _state.liveTripId != tripId ||
           _state.activeBooking?.status != BookingStatus.inProgress ||
           _state.completionAvailableAt != null ||
@@ -955,7 +958,7 @@ class SupabaseRideRepository extends ChangeNotifier {
           'p_accuracy_meters': fix.accuracyMeters,
         },
       );
-      if (_disposed || _state.liveTripId != tripId) return;
+      if (!_sessionActive() || _state.liveTripId != tripId) return;
       _riderArrivalReportedTripId = tripId;
       if (_state.activeBooking?.status == BookingStatus.inProgress) {
         _applyTrip(_row(result));

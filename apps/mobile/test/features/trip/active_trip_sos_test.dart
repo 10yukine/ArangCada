@@ -278,6 +278,44 @@ void main() {
       });
     }
   }
+  testWidgets('restored ride waits for GPS without inventing a driver marker', (
+    tester,
+  ) async {
+    final state = DemoState(now: tester.binding.clock.now)
+      ..setDestination(DemoData.places[1])
+      ..setActiveBooking(inProgressBooking())
+      ..waitForDriverLocation();
+    final rides = _CompletionRepository();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+        ],
+        child: const MaterialApp(home: ActiveTripScreen()),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 30));
+    expect(rides.arrivalChecks, 0);
+    expect(find.text("Waiting for the driver's location"), findsOneWidget);
+    expect(find.textContaining("last updated"), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    expect(rides.arrivalChecks, 1);
+    state.recordLiveDriverLocation(
+      const GeoCoordinate(latitude: 14.2, longitude: 121.1),
+      driverId: 'driver-2',
+      updatedAt: '2026-10-14T05:33:57Z',
+    );
+    state.driverChanged();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text("Waiting for the driver's location"), findsNothing);
+    expect(rides.arrivalChecks, 1);
+    state.clearLiveDriverLocation();
+    expect(state.driverLocationSilence, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('driver location age updates and a fresh update hides it', (
     tester,
   ) async {
