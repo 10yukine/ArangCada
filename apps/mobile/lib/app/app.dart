@@ -74,11 +74,9 @@ class _ArangCadaAppState extends ConsumerState<ArangCadaApp>
         theme: AppTheme.current,
         routerConfig: ref.watch(appRouterProvider),
         builder: (context, child) {
-          // Respect the system text-scale setting (accessibility requires
-          // this stays adjustable) but clamp its upper end so a large-text
-          // setting cannot overflow the app's fixed-height pill buttons and
-          // 48 px minimum tap targets. 1.3x still reads noticeably larger.
-          // The person's own choice in Settings is applied within that.
+          // Apply the person's Settings choice as a floor, not a replacement
+          // for the phone's accessibility preference. TextSize preserves
+          // nonlinear system scaling up to the verified 200% layout bound.
           final clampedScaler = ref
               .watch(textSizeProvider)
               .applyTo(MediaQuery.textScalerOf(context));

@@ -82,7 +82,17 @@ void main() {
     expect(nonlinear.scale(10), 13);
     expect(nonlinear.scale(24), closeTo(27.6, 0.0001));
     expect(size(TextSize.large, 1.3), 13);
-    expect(size(TextSize.extraLarge, 2), 13, reason: 'the most that fits');
+    // The app preference is still 130%, but must not reduce the larger
+    // system preference. Very large external values are bounded at 200%.
+    expect(size(TextSize.extraLarge, 2), 20);
+    expect(size(TextSize.normal, 2), 20);
+    expect(size(TextSize.regularPlus, 3), 20);
+    expect(size(TextSize.normal, .5), 9);
+    final largeNonlinear = TextSize.extraLarge.applyTo(
+      const _LargeNonlinearTextScaler(),
+    );
+    expect(largeNonlinear.scale(10), 20);
+    expect(largeNonlinear.scale(24), closeTo(38.4, 0.0001));
   });
 }
 
@@ -92,4 +102,12 @@ class _NonlinearTextScaler extends TextScaler {
   double scale(double fontSize) => fontSize * (fontSize < 16 ? 1.3 : 1.0);
   @override
   double get textScaleFactor => 1.0;
+}
+
+class _LargeNonlinearTextScaler extends TextScaler {
+  const _LargeNonlinearTextScaler();
+  @override
+  double scale(double fontSize) => fontSize * (fontSize < 16 ? 2.2 : 1.6);
+  @override
+  double get textScaleFactor => 2.2;
 }
