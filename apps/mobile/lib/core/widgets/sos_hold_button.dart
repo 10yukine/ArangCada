@@ -219,6 +219,12 @@ Future<void> showSafetyReportFlow({
         ];
   String? selectedReason;
   bool committing = false;
+  // The trip card can disappear while its sheet still belongs to the
+  // navigator. Use the surviving overlay for the outcome, not the card.
+  final deliveryContext = Navigator.of(
+    context,
+    rootNavigator: true,
+  ).overlay!.context;
   final submitted = await showResizableSheet<bool>(
     context: context,
     resting: .84,
@@ -326,46 +332,96 @@ Future<void> showSafetyReportFlow({
       ),
     ),
   );
-  if (submitted != true || !context.mounted) return;
-  try {
-    if (onSubmitReason != null) {
-      await onSubmitReason(selectedReason!);
-    } else {
-      await onSubmit();
+  if (submitted != true) return;
+
+  Future<_ReportResult> send() async {
+    try {
+      if (onSubmitReason != null) {
+        await onSubmitReason(selectedReason!);
+      } else {
+        await onSubmit();
+      }
+      return _ReportResult.sent;
+    } on StateError {
+      return _ReportResult.unavailable;
+    } on Exception {
+      // A timeout can mean the receipt was lost. Do not claim delivery
+      // or silently submit again.
+      return _ReportResult.unconfirmed;
     }
-  } on Exception {
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          duration: Duration(seconds: 10),
-          content: Text(
-            'Safety report could not be sent. Check your signal and try '
-            'again. If you are in danger now, call 911.',
-          ),
-        ),
-      );
-    }
-    return;
   }
-  if (!context.mounted) return;
-  await showDialog<void>(
-    context: context,
-    builder: (context) => ArangDialog(
-      icon: Icon(Icons.shield_outlined, color: AppColors.green),
-      title: connected ? 'Administrators notified' : 'Safety report recorded',
-      content: Text(
-        connected
-            ? 'ArangCada administrators received your safety report. '
-                  'Police or emergency services were not contacted.'
-            : 'The report was saved locally for prototype review. '
-                  'No emergency service or administrator was contacted.',
+
+  while (true) {
+    if (!deliveryContext.mounted) return;
+    final result = send();
+    final retry = await showDialog<bool>(
+      context: deliveryContext,
+      barrierDismissible: false,
+      builder: (context) => FutureBuilder<_ReportResult>(
+        future: result,
+        builder: (context, snapshot) {
+          final status = snapshot.hasError
+              ? _ReportResult.unconfirmed
+              : snapshot.data;
+          void close(bool retry) {
+            if (ModalRoute.of(context)?.isCurrent == true) {
+              Navigator.pop(context, retry);
+            }
+          }
+
+          final (title, message) = switch (status) {
+            null => (
+              connected ? 'Sending safety report…' : 'Recording safety report…',
+              'If you are in danger now, call 911.',
+            ),
+            _ReportResult.unavailable => (
+              'Safety report not sent',
+              'This trip is no longer available for a new SOS. If you are in danger now, call 911.',
+            ),
+            _ReportResult.unconfirmed => (
+              'Delivery not confirmed',
+              'Check your signal and try again. If you are in danger now, call 911.',
+            ),
+            _ReportResult.sent =>
+              connected
+                  ? (
+                      'Administrators notified',
+                      'ArangCada administrators received your safety report. '
+                          'Police or emergency services were not contacted.',
+                    )
+                  : (
+                      'Safety report recorded',
+                      'The report was saved locally for prototype review. '
+                          'No emergency service or administrator was contacted.',
+                    ),
+          };
+          return PopScope(
+            canPop: status != null,
+            child: Semantics(
+              liveRegion: true,
+              child: ArangDialog(
+                title: title,
+                content: Text(message),
+                actions: [
+                  if (status != null)
+                    TextButton(
+                      onPressed: () => close(false),
+                      child: Text(connected ? 'Close' : 'Back to trip'),
+                    ),
+                  if (status == _ReportResult.unconfirmed)
+                    FilledButton(
+                      onPressed: () => close(true),
+                      child: const Text('Try again'),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Back to trip'),
-        ),
-      ],
-    ),
-  );
+    );
+    if (retry != true) return;
+  }
 }
+
+enum _ReportResult { sent, unavailable, unconfirmed }

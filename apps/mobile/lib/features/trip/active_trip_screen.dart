@@ -17,6 +17,7 @@ import '../../core/widgets/empty_state_card.dart';
 import '../../core/widgets/trip_call_sheet.dart';
 import '../../core/widgets/trip_share_sheet.dart';
 import '../../core/widgets/sos_hold_button.dart';
+import 'trip_safety_report.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/remote/ride_time_client.dart';
 import '../../data/remote/supabase_ride_repository.dart';
@@ -93,6 +94,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
         timer.cancel();
         return;
       }
+      if (_reportOpen) return;
       setState(() => _secondsLeft -= 1);
       if (_secondsLeft <= 0) {
         timer.cancel();
@@ -142,7 +144,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
     }
     if (state.activeBooking?.status == BookingStatus.completed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) context.go('/rating');
+        _openRating();
       });
       return;
     }
@@ -156,6 +158,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
       setState(() => _awaitingConfirmation = false);
       return;
     }
+    final trip = state.liveTripId;
     final now = ref.read(rideNowProvider);
     int secondsLeft() =>
         SupabaseRideRepository.completionSecondsRemaining(deadline, now: now());
@@ -168,9 +171,16 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
         timer.cancel();
         return;
       }
+      if (state.liveTripId != trip) {
+        timer.cancel();
+        setState(() => _awaitingConfirmation = false);
+        return;
+      }
+      // A new SOS needs an active trip. Keep the server deadline, but
+      // don't auto-finish underneath the report or its delivery receipt.
       final remaining = secondsLeft();
-      setState(() => _secondsLeft = remaining);
-      if (remaining <= 0) {
+      if (remaining != _secondsLeft) setState(() => _secondsLeft = remaining);
+      if (remaining <= 0 && !_reportOpen) {
         timer.cancel();
         _confirmArrival();
       }
@@ -229,15 +239,37 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
     }
   }
 
+  bool _reportOpen = false;
+  bool _ratingPending = false;
+
+  void _openRating() {
+    if (!mounted) return;
+    if (_reportOpen) {
+      _ratingPending = true;
+      return;
+    }
+    context.go('/rating');
+  }
+
   Future<void> _recordSos() async {
-    final liveRides = ref.read(liveRideRepositoryProvider);
-    await showSafetyReportFlow(
-      context: context,
-      driver: false,
-      onSubmit: () => ref.read(safetyRepositoryProvider).recordDemoAlert(),
-      onSubmitReason: liveRides?.createSafetyReport,
-      connected: liveRides != null,
-    );
+    if (_reportOpen) return;
+    _reportOpen = true;
+    final state = ref.read(demoStateProvider);
+    final booking = state.activeBooking;
+    final trip = state.liveTripId;
+    try {
+      await showTripSafetyReport(context, ref, driver: false);
+    } finally {
+      _reportOpen = false;
+      if (mounted &&
+          _ratingPending &&
+          (state.liveTripId == null || state.liveTripId == trip) &&
+          identical(booking, state.activeBooking) &&
+          booking?.status != BookingStatus.cancelled) {
+        _openRating();
+      }
+      _ratingPending = false;
+    }
   }
 
   Future<void> _completeTrip(DemoBooking booking) async {
@@ -246,7 +278,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
       try {
         await liveRides.completeTrip();
         if (!mounted || booking.status == BookingStatus.cancelled) return;
-        if (mounted) context.go('/rating');
+        _openRating();
       } catch (_) {
         if (mounted && booking.status == BookingStatus.inProgress) {
           final state = ref.read(demoStateProvider);
@@ -279,7 +311,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
     booking.completeTrip();
     state.bookingChanged();
     ref.read(chatRepositoryProvider).closeActiveTripThread();
-    if (mounted) context.go('/rating');
+    _openRating();
   }
 
   Future<void> _handleBack(BuildContext context) async {

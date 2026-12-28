@@ -22,6 +22,7 @@ import '../../core/widgets/map/route_preview_map.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/nav/external_navigation.dart';
 import '../../core/widgets/sos_hold_button.dart';
+import '../trip/trip_safety_report.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/remote/ride_time_client.dart';
 import '../../data/repositories/location_repository.dart';
@@ -474,8 +475,16 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     }
   }
 
+  Future<void>? _reportFlow;
+
+  Future<void> _recordSos() => _reportFlow ??=
+      showTripSafetyReport(context, ref, driver: true).whenComplete(() {
+        _reportFlow = null;
+      });
+
   Future<void> _completeTrip() async {
     final state = ref.read(demoStateProvider);
+    final trip = state.liveTripId;
     final liveRides = ref.read(liveRideRepositoryProvider);
     try {
       if (liveRides == null) {
@@ -484,8 +493,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
       } else {
         await liveRides.completeTrip();
       }
+      if (!mounted || state.liveTripId != trip) return;
       ref.read(chatRepositoryProvider).closeActiveTripThread();
-      if (mounted) context.go('/driver/rating');
+      // Completion can come back while the driver is filing an SOS.
+      final report = _reportFlow;
+      if (report != null) await report;
+      if (mounted && state.liveTripId == trip) context.go('/driver/rating');
     } on Exception {
       _showLiveActionError('Could not complete the trip. Please try again.');
     }
@@ -530,6 +543,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
               return _DriverTripModeCard(
                 mapController: _mapController,
                 onComplete: _completeTrip,
+                onSos: _recordSos,
               );
             }
             final publisher = _dashboardPublisher;
@@ -1233,10 +1247,12 @@ class _DriverTripModeCard extends ConsumerWidget {
   const _DriverTripModeCard({
     required this.mapController,
     required this.onComplete,
+    required this.onSos,
   });
 
   final LiveMapViewController mapController;
   final VoidCallback onComplete;
+  final Future<void> Function() onSos;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1294,18 +1310,7 @@ class _DriverTripModeCard extends ConsumerWidget {
             onCenterRoute: () => mapController.fitRoute(),
             // Keep SOS separate from the scrolling trip actions, including
             // when the driver reduces the panel to see the map.
-            footer: SosHoldButton(
-              onCompleted: () => showSafetyReportFlow(
-                context: context,
-                driver: true,
-                onSubmit: () =>
-                    ref.read(safetyRepositoryProvider).recordDemoAlert(),
-                onSubmitReason: ref
-                    .read(liveRideRepositoryProvider)
-                    ?.createSafetyReport,
-                connected: ref.read(liveRideRepositoryProvider) != null,
-              ),
-            ),
+            footer: SosHoldButton(onCompleted: onSos),
             header: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -342,6 +342,96 @@ void main() {
     expect(find.text('Safety report recorded'), findsOneWidget);
   });
 
+  testWidgets('SOS handles an unavailable trip after its launcher leaves', (
+    tester,
+  ) async {
+    final visible = ValueNotifier(true);
+    addTearDown(visible.dispose);
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (context, show, _) => show
+                ? Builder(
+                    builder: (launcher) => TextButton(
+                      onPressed: () => showSafetyReportFlow(
+                        context: launcher,
+                        driver: true,
+                        connected: true,
+                        onSubmit: () async =>
+                            fail('live reports must not use demo storage'),
+                        onSubmitReason: (reason) async {
+                          calls++;
+                          throw StateError('trip unavailable');
+                        },
+                      ),
+                      child: const Text('Report'),
+                    ),
+                  )
+                : const Text('Dashboard'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Report'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Other emergency'));
+    visible.value = false;
+    await tester.pumpAndSettle();
+    final submit = find.text('Send safety report');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    expect(find.text('Safety report not sent'), findsOneWidget);
+    expect(find.textContaining('911'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'a lost receipt needs an explicit retry with the original reason',
+    (tester) async {
+      final reasons = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSafetyReportFlow(
+                  context: context,
+                  driver: false,
+                  connected: true,
+                  onSubmit: () async => fail('unexpected demo report'),
+                  onSubmitReason: (reason) async {
+                    reasons.add(reason);
+                    if (reasons.length == 1) throw TimeoutException('offline');
+                  },
+                ),
+                child: const Text('Report'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Report'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Unsafe driving'));
+      await tester.pump();
+      await tester.tap(find.text('Send safety report'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delivery not confirmed'), findsOneWidget);
+      expect(find.text('Administrators notified'), findsNothing);
+      expect(reasons, ['Unsafe driving']);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(reasons, ['Unsafe driving', 'Unsafe driving']);
+      expect(find.text('Administrators notified'), findsOneWidget);
+    },
+  );
+
   testWidgets('connected SOS forwards its selected reason to administrators', (
     tester,
   ) async {

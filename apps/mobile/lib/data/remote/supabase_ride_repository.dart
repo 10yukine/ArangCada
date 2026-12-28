@@ -1206,7 +1206,7 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   Future<void> createSafetyReport(String reason) async {
     final tripId = _state.liveTripId;
-    if (tripId == null) {
+    if (tripId == null || !_sessionActive()) {
       throw StateError('Safety reports require an active trip.');
     }
     if (_sosKeyTrip != tripId || _sosKey == null) {
@@ -1223,6 +1223,10 @@ class SupabaseRideRepository extends ChangeNotifier {
       // A safety report must still be delivered if GPS is temporarily denied.
     } on TimeoutException {
       // Or slow.
+    }
+    // The session can change while the system looks for a fix.
+    if (!_sessionActive()) {
+      throw StateError('Safety report session ended.');
     }
     await _client
         .rpc(

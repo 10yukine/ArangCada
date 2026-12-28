@@ -230,6 +230,203 @@ void main() {
     expect(find.text('Rating destination'), findsOneWidget);
   });
 
+  for (final duringSend in [false, true]) {
+    testWidgets('SOS survives trip completion (sending: $duringSend)', (
+      tester,
+    ) async {
+      final state = DemoState();
+      final rides = _CompletionRepository();
+      final pending = Completer<void>();
+      rides.reportPending = pending;
+      addTearDown(state.dispose);
+      state.setDestination(DemoData.places[1]);
+      final booking = inProgressBooking();
+      state.setActiveBooking(booking);
+      state.liveTripId = 'original-trip';
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => const ActiveTripScreen()),
+          GoRoute(
+            path: '/rating',
+            builder: (_, _) => const Scaffold(body: Text('Rating destination')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(rides),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wrong route'));
+      await tester.pump();
+      final send = find.text('Send safety report');
+      await tester.ensureVisible(send);
+      await tester.pumpAndSettle();
+      if (duringSend) {
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(find.text('Sending safety report…'), findsOneWidget);
+        expect(rides.safetyReports, ['Wrong route']);
+      }
+      booking.completeTrip();
+      state.liveTripId = null;
+      state.bookingChanged();
+      await tester.pumpAndSettle();
+      expect(find.text('Rating destination'), findsNothing);
+      if (duringSend) {
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('Administrators notified'), findsOneWidget);
+        expect(rides.safetyReports, hasLength(1));
+      } else {
+        expect(find.text('Wrong route'), findsOneWidget);
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(rides.safetyReports, isEmpty);
+        expect(find.text('Safety report not sent'), findsOneWidget);
+        expect(find.textContaining('911'), findsOneWidget);
+      }
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Rating destination'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  for (final replaceTrip in [false, true]) {
+    testWidgets(
+      'SOS pauses auto-finish and stays on its original trip (replacement: $replaceTrip)',
+      (tester) async {
+        final state = DemoState();
+        final rides = _CompletionRepository();
+        addTearDown(state.dispose);
+        state.setDestination(DemoData.places[1]);
+        state.setActiveBooking(inProgressBooking());
+        state.liveTripId = 'first-trip';
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              demoStateProvider.overrideWithValue(state),
+              liveRideRepositoryProvider.overrideWithValue(rides),
+            ],
+            child: const MaterialApp(home: ActiveTripScreen()),
+          ),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Wrong route'));
+        await tester.pump();
+        if (replaceTrip) {
+          state.liveTripId = 'second-trip';
+          state.setActiveBooking(inProgressBooking());
+        } else {
+          state.completionAvailableAt = DateTime.now().subtract(
+            const Duration(seconds: 2),
+          );
+        }
+        state.bookingChanged();
+        await tester.pump(const Duration(seconds: 2));
+        expect(rides.calls, 0);
+        final send = find.text('Send safety report');
+        await tester.ensureVisible(send);
+        await tester.pumpAndSettle();
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(rides.safetyReports, replaceTrip ? <String>[] : ['Wrong route']);
+        expect(
+          find.text(
+            replaceTrip ? 'Safety report not sent' : 'Administrators notified',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 2));
+        expect(rides.calls, replaceTrip ? 0 : 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  testWidgets('driver rating waits for an SOS receipt during trip completion', (
+    tester,
+  ) async {
+    final state = DemoState(
+      initialUser: const DemoUser(
+        email: 'driver@example.test',
+        displayName: 'Example driver',
+        role: DemoRole.driver,
+      ),
+    );
+    final rides = _CompletionRepository();
+    final pending = Completer<void>();
+    rides.reportPending = pending;
+    addTearDown(state.dispose);
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.setDestination(DemoData.places[1]);
+    state.liveDriverLocation = state.destination!.coordinate;
+    state.liveTripId = 'driver-trip';
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => const DriverHomeScreen()),
+        GoRoute(
+          path: '/driver/rating',
+          builder: (_, _) => const Scaffold(body: Text('Rate passenger')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+          driverScreenAwakeProvider.overrideWithValue((_) async {}),
+          chatRepositoryProvider.overrideWith(
+            (ref) => ref.read(localChatRepositoryProvider),
+          ),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Complete Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Complete Trip'));
+    await tester.pump();
+    expect(rides.calls, 1);
+    await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unsafe passenger behavior'));
+    await tester.pump();
+    final send = find.text('Send safety report');
+    await tester.ensureVisible(send);
+    await tester.pumpAndSettle();
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(rides.safetyReports, ['Unsafe passenger behavior']);
+    rides.pending.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Sending safety report…'), findsOneWidget);
+    expect(find.text('Rate passenger'), findsNothing);
+    pending.complete();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rate passenger'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('SOS, Chat and Call are reachable without expanding the sheet', (
     tester,
   ) async {
@@ -537,10 +734,12 @@ void main() {
 
 class _CompletionRepository implements SupabaseRideRepository {
   final safetyReports = <String>[];
+  Completer<void>? reportPending;
 
   @override
   Future<void> createSafetyReport(String reason) async {
     safetyReports.add(reason);
+    await reportPending?.future;
   }
 
   @override

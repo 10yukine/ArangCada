@@ -104,6 +104,13 @@ void main() {
     await client.dispose();
   });
 
+  test('closing a session during GPS lookup prevents a late report', () async {
+    final send = rides.createSafetyReport('harassment');
+    await client.auth.signOut(scope: SignOutScope.local);
+    await expectLater(send, throwsStateError);
+    expect(keys, isEmpty);
+  });
+
   test('a slow GPS fix does not hold the report back', () async {
     final sent = Stopwatch()..start();
     await rides.createSafetyReport('harassment');
