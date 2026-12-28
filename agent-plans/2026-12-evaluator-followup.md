@@ -130,3 +130,33 @@ and approved integration checks.
   passed 5/5. `python scripts/run_evaluator_checks.py` exited 0. Flutter run
   intentionally not started on resource-constrained PC; no phone or backend.
 - This branch is a review-only acceptance and QA tool, not a new APK.
+
+### Accessibility review checkpoint (2026-12-28, ~12:24 Manila)
+
+Published isolated review branch `klaud/evaluator-accessibility` at
+`1d06c452446b910502140582a959cbe236ccb66b` (base c56cc66, tree
+5e703a84503205cf653d56a77c9b97393735b4af). No merge into the release branch.
+
+- Three-second hold preserved. Native tap/keyboard semantics alternate opens
+  the same reason selection plus explicit confirmation, not a direct send.
+  Cancel and same-frame duplicate activation/confirm are guarded. Both active
+  trip panels keep safety controls reachable in their collapsed footer.
+  Updated help copy; server contract and wording about emergency services
+  unchanged. No need to reimplement this patch on Claude's backend branch.
+- Flutter 3.44.9/Dart 3.12.2, 218 package archives verified from lockfile,
+  offline locked resolution. Red baseline: 4 existing SOS tests passed,
+  2 proposed alternative tests failed for missing activation; compact live
+  rider and driver fixtures exposed unavailable hit targets. Final exact
+  commit 23/23 core SOS/active-trip/resizable-modal tests passed; analyzer
+  clean. Earlier 136 layout/support tests passed before final driver footer
+  addition, so rerun those to cover latest tip.
+- At forced 200% system scaling, 41/48 narrow-screen cases passed; seven
+  reported overflow, so global 130% cap remains unchanged. Separate layout
+  follow-up underway. Not certified: physical TalkBack, keyboard/IME on real
+  Android, system scaling, hardware GPS, live safety delivery, APK/runtime.
+- Bundle hash confirmed on local transfer; exact commit reviewed and remote
+  ref verified. Only eight mobile source/test files, no secrets/evaluator
+  records, no live backend/phone/Docker/Colab/APK operations.
+
+Claude's independent `claude/backend-admin-followup` now exists remotely;
+do not cherry-pick the SOS patch into it before the coordinated merge review.
