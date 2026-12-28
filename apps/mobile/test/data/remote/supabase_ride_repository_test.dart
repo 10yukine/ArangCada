@@ -64,6 +64,16 @@ void main() {
       state.driverLocationDisplayAge(DateTime.utc(2026, 10, 14, 5, 34, 57)),
       const Duration(minutes: 1),
     );
+    expect(
+      state.driverLocationDisplayAge(DateTime.utc(2026, 10, 14, 5, 33, 40)),
+      isNull,
+      reason: 'A future-dated point must not be labelled live',
+    );
+    expect(
+      state.driverLocationDisplayAge(DateTime.utc(2026, 10, 14, 5, 33, 56)),
+      Duration.zero,
+      reason: 'Allow the precision of a fresh HTTP Date header',
+    );
     now = now.add(const Duration(seconds: 40));
     receive('2026-10-14T05:33:57Z');
     expect(state.liveDriverLocationReceivedAt, receivedAt);

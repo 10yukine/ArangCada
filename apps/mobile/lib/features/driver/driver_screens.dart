@@ -759,7 +759,11 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     ArangBadge(
-                      dashboardFix == null ? 'GPS unavailable' : 'Live GPS',
+                      dashboardFix != null
+                          ? 'Live GPS'
+                          : locationError == null
+                          ? 'No fix yet'
+                          : 'GPS unavailable',
                       tone: dashboardFix == null
                           ? ArangBadgeTone.neutral
                           : ArangBadgeTone.brand,

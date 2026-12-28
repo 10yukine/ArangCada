@@ -40,6 +40,7 @@ void main() {
       await tester.binding.setSurfaceSize(Size(width, height));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       var now = DateTime.utc(2026, 12, 28, 12);
+      var clockAvailable = true;
       final state = DemoState(now: () => now)
         ..liveTripId = 'test-trip'
         ..liveDriverName = 'A driver with a very long display name'
@@ -69,7 +70,9 @@ void main() {
           overrides: [
             demoStateProvider.overrideWithValue(state),
             liveRideRepositoryProvider.overrideWithValue(rides),
-            rideNowProvider.overrideWithValue(() => now),
+            rideNowProvider.overrideWithValue(
+              () => clockAvailable ? now : null,
+            ),
             averageRatingProvider.overrideWith(
               (ref, id) => (average: average, total: average == null ? 0 : 9),
             ),
@@ -138,6 +141,20 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       // An old initial snapshot must not briefly claim live tracking.
       receive(now.subtract(const Duration(minutes: 3)));
+      await tester.pump();
+      expectVisible('GPS 3 min ago');
+      // A fresh delivery is not evidence of a fresh position, particularly
+      // after restoring a trip from a cached/old snapshot before clock sync.
+      clockAvailable = false;
+      state.driverChanged();
+      await tester.pump();
+      expectVisible('Last known GPS');
+      expect(find.text('Live GPS'), findsNothing);
+      now = now.add(const Duration(seconds: 20));
+      await tester.pump(const Duration(seconds: 20));
+      expectVisible('Received 20s ago');
+      clockAvailable = true;
+      state.driverChanged();
       await tester.pump();
       expectVisible('GPS 3 min ago');
       final fix = now;

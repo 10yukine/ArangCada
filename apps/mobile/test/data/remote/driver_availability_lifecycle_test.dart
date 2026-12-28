@@ -498,6 +498,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a pending fix is not labelled as a GPS failure', (tester) async {
+    final pending = gps.pending = Completer<LocationFix>();
+    try {
+      await showDashboard(tester);
+      await tester.pump();
+      expect(find.text('No fix yet'), findsOneWidget);
+      expect(find.text('GPS unavailable'), findsNothing);
+      expect(find.text('Waiting for device GPS…'), findsOneWidget);
+      expect(gps.calls, greaterThan(0));
+      pending.complete(gps.fix);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Live GPS'), findsOneWidget);
+    } finally {
+      if (!pending.isCompleted) pending.complete(gps.fix);
+      gps.pending = null;
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets(
     'the location heading and status stack instead of clipping at 200%',
     (tester) async {

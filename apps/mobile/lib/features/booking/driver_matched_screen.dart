@@ -326,15 +326,28 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
     if (_arrived) return (label: 'Arrived', stale: false);
     if (state.forceEtaFallback) return (label: 'Updating', stale: true);
     if (!live) return (label: '$_secondsRemaining sec', stale: false);
-    final age = state.driverLocationDisplayAge(ref.read(rideNowProvider)());
-    if (age == null) return (label: 'Waiting for GPS', stale: true);
+    final serverNow = ref.read(rideNowProvider)();
+    final age = state.driverLocationDisplayAge(serverNow);
+    if (state.liveDriverLocation == null) {
+      return (label: 'Waiting for GPS', stale: true);
+    }
+    // A just-delivered row may contain yesterday's position. Without a
+    // trusted fix time we can say when a distinct snapshot was received,
+    // never that the physical GPS is live.
+    if (age == null ||
+        (serverNow == null && age <= const Duration(seconds: 15))) {
+      return (label: 'Last known GPS', stale: true);
+    }
     if (age <= const Duration(seconds: 15)) {
       return (label: 'Live GPS', stale: false);
     }
-    final label = age.inMinutes == 0
-        ? 'GPS ${age.inSeconds}s ago'
-        : 'GPS ${age.inMinutes} min ago';
-    return (label: label, stale: true);
+    final elapsed = age.inMinutes == 0
+        ? '${age.inSeconds}s ago'
+        : '${age.inMinutes} min ago';
+    return (
+      label: serverNow == null ? 'Received $elapsed' : 'GPS $elapsed',
+      stale: true,
+    );
   }
 
   @override
