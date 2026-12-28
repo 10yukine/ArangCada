@@ -1617,15 +1617,15 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
   double? _bodyHeight;
   bool _measurePending = false;
 
-  // Size the resting pickup sheet to its actual rendered content. Do not
+  // Size each resting trip sheet to its actual rendered content. Do not
   // duplicate text layout or guess heights for optional actions/long names.
   // Measuring after layout never interferes with the user's scroll position.
   void _scheduleMeasure() {
-    if (_measurePending || widget.footer != null) return;
+    if (_measurePending) return;
     _measurePending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurePending = false;
-      if (!mounted || widget.footer != null) return;
+      if (!mounted) return;
       final size = _bodyKey.currentContext?.size;
       if (size == null ||
           (_bodyHeight != null && (_bodyHeight! - size.height).abs() <= .5)) {
@@ -1655,7 +1655,8 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
       double.infinity,
     );
     final maxRest = (1 - visibleStrip / room).clamp(.30, preferred);
-    final height = widget.footer == null ? _bodyHeight : null;
+    // The pinned SOS footer already has its own space outside this sheet.
+    final height = _bodyHeight;
     final contentRest = height == null
         ? maxRest
         : (height + AppSizes.minTapTarget + safe) / room;
@@ -1752,7 +1753,7 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
                   tapRestToMin: true,
                   builder: (context) {
                     final body = Padding(
-                      key: footer == null ? _bodyKey : null,
+                      key: _bodyKey,
                       // Room under the last button, above the phone's gesture bar.
                       padding: EdgeInsets.fromLTRB(
                         20,
@@ -1769,7 +1770,6 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
                         ],
                       ),
                     );
-                    if (footer != null) return body;
                     return NotificationListener<SizeChangedLayoutNotification>(
                       onNotification: (_) {
                         _scheduleMeasure();

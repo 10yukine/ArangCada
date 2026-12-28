@@ -11,6 +11,7 @@ import 'package:arangcada/data/repositories/notifications_repository.dart';
 import 'package:arangcada/features/driver/driver_documents_card.dart';
 import 'package:arangcada/data/repositories/location_repository.dart';
 import 'package:arangcada/core/geo/haversine.dart';
+import 'package:arangcada/core/widgets/arang_ui.dart';
 import 'package:arangcada/core/widgets/map/live_map_view.dart';
 import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
 import 'package:arangcada/config/app_config.dart';
@@ -522,6 +523,46 @@ void main() {
       },
     );
   }
+
+  testWidgets('the active trip rests near its actions without moving SOS', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPadding);
+    final state = await _showOffer(tester, _PendingOffer());
+    state.setDestination(DemoData.places.last);
+    state.liveDriverLocation = DemoData.places.last.coordinate;
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.driverChanged();
+    await tester.pump();
+    await tester.pump();
+
+    final complete = find.widgetWithText(ArangButton, 'Complete Trip');
+    final hold = find.byKey(const Key('sos-hold-target'));
+    final tap = find.byKey(const Key('sos-open-without-hold'));
+    final handle = find.byType(SheetDragHandle);
+    final baseline = tester.getRect(hold);
+    expect(complete.hitTestable(), findsOneWidget);
+    expect(tap.hitTestable(), findsOneWidget);
+    expect(800 - 24 - baseline.bottom, inInclusiveRange(0, 24));
+    expect(
+      baseline.top - tester.getRect(complete).bottom,
+      inInclusiveRange(8, 36),
+      reason: 'Unused space at rest belongs to the map, not above SOS',
+    );
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(handle);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(hold), baseline);
+      expect(tap.hitTestable(), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a live completion countdown disappears at its deadline', (
     tester,
