@@ -640,12 +640,13 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
                 if (state.driverTrip.status != DriverTripStatus.incoming)
                   const AfterTripSos(driver: true, home: true),
                 const DriverDocumentsCard(),
                 _AvailabilityCard(
                   online: state.driverTrip.isOnline,
+                  respondingToOffer:
+                      state.driverTrip.status == DriverTripStatus.incoming,
                   canToggle:
                       !_actionPending &&
                       (state.driverTrip.status == DriverTripStatus.available ||
@@ -790,41 +791,15 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                       ],
                     ),
                   )
-                else
-                  SizedBox(
+                else if (locationError == null)
+                  const SizedBox(
                     height: 180,
-                    // The note below says why GPS failed; "Waiting" here
-                    // would suggest a fix is still on its way.
-                    child: Center(
-                      child: Text(
-                        locationError == null
-                            ? 'Waiting for device GPS…'
-                            : 'No GPS position yet',
-                      ),
-                    ),
+                    child: Center(child: Text('Waiting for device GPS…')),
                   ),
-                // A ListTile here left the message a few letters wide on a
-                // 320 dp phone with large text, breaking words mid-way.
                 if (locationError != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.sm),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Icon(Icons.location_off_outlined),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(child: Text(locationError.message)),
-                          ],
-                        ),
-                        TextButton(
-                          onPressed: _locating ? null : _locateDriver,
-                          child: const Text('Try again'),
-                        ),
-                      ],
-                    ),
+                  _LocationUnavailableCard(
+                    message: locationError.message,
+                    onRetry: _locating ? null : _locateDriver,
                   ),
               ],
             );
@@ -833,6 +808,52 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
       ),
     );
   }
+}
+
+/// Once GPS reports a problem, show the reason and its remedy together
+/// rather than reserving a second, empty map.
+class _LocationUnavailableCard extends StatelessWidget {
+  const _LocationUnavailableCard({
+    required this.message,
+    required this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(AppRadii.lg),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.location_off_outlined,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(child: Text(message)),
+            ],
+          ),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: onRetry,
+            child: const Text('Try again'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _TripCompletedCard extends StatelessWidget {
@@ -1633,11 +1654,13 @@ class _VisibleMapAttribution extends StatelessWidget {
 class _AvailabilityCard extends StatelessWidget {
   const _AvailabilityCard({
     required this.online,
+    required this.respondingToOffer,
     required this.canToggle,
     required this.onToggle,
   });
 
   final bool online;
+  final bool respondingToOffer;
   final bool canToggle;
   final VoidCallback onToggle;
 
@@ -1649,8 +1672,12 @@ class _AvailabilityCard extends StatelessWidget {
         border: Border(bottom: BorderSide(color: colors.outlineVariant)),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20),
+        padding: const EdgeInsets.only(
+          top: AppSpacing.md,
+          bottom: AppSpacing.lg,
+        ),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
               child: Column(
@@ -1662,7 +1689,9 @@ class _AvailabilityCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    online
+                    respondingToOffer
+                        ? 'Respond to this request before changing availability.'
+                        : online
                         ? 'You can receive ride requests.'
                         : 'Go online to receive ride requests.',
                     style: TextStyle(color: colors.onSurfaceVariant),
@@ -1677,7 +1706,11 @@ class _AvailabilityCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Semantics(
-                  label: online ? 'Go offline' : 'Go online',
+                  label: respondingToOffer
+                      ? 'Availability locked during this request'
+                      : online
+                      ? 'Go offline'
+                      : 'Go online',
                   child: Transform.scale(
                     scale: 1.2,
                     child: Switch(

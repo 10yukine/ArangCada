@@ -75,7 +75,9 @@ class DriverDocumentsCard extends ConsumerWidget {
         next.step == PaperworkStep.sentBack ||
         next.step == PaperworkStep.expired;
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      // Only a visible reminder separates itself from the profile. The
+      // availability section owns the space below (also when this is hidden).
+      padding: const EdgeInsets.only(top: AppSpacing.md),
       child: Material(
         color: AppColors.surface,
         shape: RoundedRectangleBorder(

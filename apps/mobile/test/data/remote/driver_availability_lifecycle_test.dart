@@ -483,7 +483,18 @@ void main() {
     final message = find.textContaining('Allow location access');
     expect(message, findsOneWidget);
     expect(tester.getSize(message).width, greaterThan(200));
-    expect(find.text('Try again'), findsOneWidget);
+    final retry = find.widgetWithText(TextButton, 'Try again');
+    expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
+    expect(
+      tester.getRect(message).top -
+          tester.getRect(find.text('Your location')).bottom,
+      lessThan(52),
+      reason: 'Do not reserve an empty map before the reason',
+    );
+    expect(
+      tester.getRect(retry).top - tester.getRect(message).bottom,
+      lessThan(16),
+    );
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -495,7 +506,8 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
       expect(gps.calls, 0);
       expect(find.text('Try again'), findsOneWidget);
-      expect(find.text('No GPS position yet'), findsOneWidget);
+      expect(find.text('No GPS position yet'), findsNothing);
+      expect(find.textContaining('Allow location access'), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(gps.calls, 1);

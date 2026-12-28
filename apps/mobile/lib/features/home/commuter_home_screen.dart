@@ -175,6 +175,12 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
         final user = state.currentUser;
         final firstName = (user?.displayName ?? 'there').split(' ').first;
         final centre = _fix?.coordinate;
+        final hasAssignedDriver = switch (state.activeBooking?.status) {
+          BookingStatus.matched ||
+          BookingStatus.approaching ||
+          BookingStatus.inProgress => true,
+          _ => false,
+        };
         final connected = ref.read(liveRideRepositoryProvider) != null;
         final hasUnreadNotifications = ref
             .read(notificationsRepositoryProvider)
@@ -516,14 +522,16 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                       ),
                     ),
                   ),
-                const SizedBox(height: 8),
-                Text(
-                  'Your driver appears here once assigned.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colors.onSurfaceVariant,
+                if (!hasAssignedDriver) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your driver appears here once assigned.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: colors.onSurfaceVariant,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

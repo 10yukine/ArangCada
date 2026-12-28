@@ -124,6 +124,30 @@ void main() {
     await tester.pump();
     expect(find.text('You have a ride in progress'), findsOneWidget);
     expect(find.text('Resume'), findsOneWidget);
+    // Render the bottom of the ListView, so absence can't be explained by
+    // its lazy builder discarding offscreen children.
+    final helper = find.text('Your driver appears here once assigned.');
+    await tester.scrollUntilVisible(
+      helper,
+      180,
+      scrollable: find
+          .ancestor(of: find.text('Resume'), matching: find.byType(Scrollable))
+          .first,
+    );
+    expect(helper.hitTestable(), findsOneWidget);
+    for (final phase in [
+      BookingStatus.matched,
+      BookingStatus.approaching,
+      BookingStatus.inProgress,
+    ]) {
+      booking.status = phase;
+      state.bookingChanged();
+      await tester.pump();
+      expect(helper, findsNothing, reason: phase.name);
+    }
+    await tester.dragFrom(const Offset(35, 180), const Offset(0, 1600));
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsOneWidget);
 
     booking.status = BookingStatus.completed;
     state.bookingChanged();

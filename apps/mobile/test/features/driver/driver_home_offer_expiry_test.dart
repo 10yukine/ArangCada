@@ -5,7 +5,9 @@ import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
+import 'package:arangcada/data/repositories/driver_documents_repository.dart';
 import 'package:arangcada/data/repositories/notifications_repository.dart';
+import 'package:arangcada/features/driver/driver_documents_card.dart';
 import 'package:arangcada/data/repositories/location_repository.dart';
 import 'package:arangcada/core/geo/haversine.dart';
 import 'package:arangcada/core/widgets/map/live_map_view.dart';
@@ -14,10 +16,16 @@ import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUpAll(() async {
+    await (FontLoader(
+      'Fredoka',
+    )..addFont(rootBundle.load('assets/fonts/Fredoka-Variable.ttf'))).load();
+  });
   testWidgets('live driver dashboard maps the device GPS while offline', (
     tester,
   ) async {
@@ -65,6 +73,100 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('one gap separates documents and availability at ${scale}x', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = DemoState(
+        initialUser: const DemoUser(
+          email: 'driver@arangcada.demo',
+          displayName: 'Test Driver',
+          role: DemoRole.driver,
+        ),
+      );
+      addTearDown(state.dispose);
+      var needsPaperwork = true;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            driverRecordsProvider.overrideWith(
+              (ref) async => needsPaperwork
+                  ? const DriverRecords(status: 'pending_review', documents: [])
+                  : null,
+            ),
+            notificationsRepositoryProvider.overrideWithValue(
+              _NoNotifications(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.current,
+            builder: (c, child) => MediaQuery(
+              data: MediaQuery.of(
+                c,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: const DriverHomeScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final phase in [
+        DriverTripStatus.offline,
+        DriverTripStatus.available,
+        DriverTripStatus.incoming,
+      ]) {
+        state.driverTrip.status = phase;
+        state.driverChanged();
+        await tester.pump();
+        final card = find.descendant(
+          of: find.byType(DriverDocumentsCard),
+          matching: find.byType(InkWell),
+        );
+        final heading = find.text(
+          phase == DriverTripStatus.offline
+              ? 'Ready when you are.'
+              : "You're online",
+        );
+        final gap = tester.getRect(heading).top - tester.getRect(card).bottom;
+        expect(gap, inInclusiveRange(12, 20), reason: phase.name);
+        final toggle = find.byType(Switch);
+        expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
+        expect(
+          tester.widget<Switch>(toggle).onChanged != null,
+          phase != DriverTripStatus.incoming,
+        );
+        if (phase == DriverTripStatus.incoming) {
+          expect(
+            find.text('Respond to this request before changing availability.'),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DriverDocumentsCard)),
+      );
+      needsPaperwork = false;
+      container.invalidate(driverRecordsProvider);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Upload documents'), findsNothing);
+      final card = tester.getRect(find.byType(DriverDocumentsCard));
+      expect(card.height, 0);
+      expect(
+        tester.getRect(find.text("You're online")).top - card.bottom,
+        inInclusiveRange(12, 20),
+      );
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('availability switch works at small width with large text', (
     tester,
