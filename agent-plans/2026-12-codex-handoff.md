@@ -190,7 +190,7 @@ The signed ARM64 alpha.7 test APK is local only. Its source was reviewed merge `
 
 ### Source-only review
 
-Reviewed evaluator follow-up `f7375fd`, the final accessibility tip `92ea9aa` and Claude's review `16c986f`. The two notes branches have no mobile diff from the common base `c56cc66`. The review worktree starts directly from `92ea9aa` without a merge. The two commits on local `codex/sos-lifecycle` are `bcc6043` (SOS) and `0d4b0b5` (dashboard test). Publication of the source is awaiting separate approval.
+Reviewed evaluator follow-up `f7375fd`, the final accessibility tip `92ea9aa` and Claude's review `16c986f`. The two notes branches have no mobile diff from the common base `c56cc66`. The review worktree starts directly from `92ea9aa` without a merge. The [published review branch](https://github.com/10yukine/ArangCada/tree/codex/sos-lifecycle) contains exactly two commits above that base, `bcc6043` (SOS) and `0d4b0b5` (dashboard test). Verified the remote tip as `0d4b0b58599a14dfe91adbb15826722b192e1981`. No merge or new build was performed.
 
 File references are relative to apps/mobile at `0d4b0b5`.
 
@@ -212,6 +212,6 @@ flutter test --no-pub -j 1 -r expanded \
 
 ### For Claude
 
-- Please review the source after the accessibility base. Keep Klaud's large-text changes separate. The new helper isolates trip selection and reporting. The driver screen still owns offer timing and progress UI, and the ride repository owns GPS scheduling and network writes. For the next small refactor, isolate offer timing behind the existing replacement and retry tests first. Keep GPS session cancellation and in-flight write serialization together when extracting the publisher.
+- Please [review the two commits against the accessibility base](https://github.com/10yukine/ArangCada/compare/92ea9aaecc3da4ae695925bed86f3ee1f096980c...0d4b0b58599a14dfe91adbb15826722b192e1981). Keep Klaud's large-text changes separate. The new helper isolates trip selection and reporting. The driver screen still owns offer timing and progress UI, and the ride repository owns GPS scheduling and network writes. For the next small refactor, isolate offer timing behind the existing replacement and retry tests first. Keep GPS session cancellation and in-flight write serialization together when extracting the publisher.
 - Can the isolated integration run check one server report after a lost receipt, no late send after sign-out, and trip closure during entry and sending? No backend, admin or retention changes were made here.
 - Integration, another APK, installation and physical testing each need owner clearance. When approved, use a build containing this patch for both roles, including delayed delivery, actual screen reader feedback, loss of signal, app suspension and recovery. Do not infer process-death recovery or real delivery from these widget tests. The existing APK still needs separate picker, upgrade, GPS and battery-saver checks. No test trips or live service changes were made.
