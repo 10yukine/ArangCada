@@ -1175,28 +1175,53 @@ class SupabaseRideRepository extends ChangeNotifier {
     }
   }
 
+  /// How long an SOS waits for a GPS fix before it is sent without one.
+  @visibleForTesting
+  static Duration sosLocationWait = const Duration(seconds: 4);
+
+  // One key per trip until its report goes through: a retry after a reply
+  // that never arrived returns the same report (create_sos_report looks the
+  // key up) instead of filing a second one.
+  String? _sosKey;
+  String? _sosKeyTrip;
+
   Future<void> createSafetyReport(String reason) async {
     final tripId = _state.liveTripId;
     if (tripId == null) {
       throw StateError('Safety reports require an active trip.');
     }
+    if (_sosKeyTrip != tripId || _sosKey == null) {
+      _sosKey = _uuid.v4();
+      _sosKeyTrip = tripId;
+    }
+    final key = _sosKey!;
     LocationFix? fix;
     try {
-      fix = await _location.currentLocation();
+      // Never ask for permission or wait the full GPS timeout here: a weak
+      // fix used to hold the report back for up to 12 seconds.
+      fix = await _location.automaticFix().timeout(sosLocationWait);
     } on LocationFailure {
       // A safety report must still be delivered if GPS is temporarily denied.
+    } on TimeoutException {
+      // Or slow.
     }
-    await _client.rpc(
-      'create_sos_report',
-      params: {
-        'p_trip_id': tripId,
-        'p_reason': reason,
-        'p_lat': fix?.coordinate.latitude,
-        'p_lng': fix?.coordinate.longitude,
-        'p_accuracy_meters': fix?.accuracyMeters,
-        'p_idempotency_key': _uuid.v4(),
-      },
-    );
+    await _client
+        .rpc(
+          'create_sos_report',
+          params: {
+            'p_trip_id': tripId,
+            'p_reason': reason,
+            'p_lat': fix?.coordinate.latitude,
+            'p_lng': fix?.coordinate.longitude,
+            'p_accuracy_meters': fix?.accuracyMeters,
+            'p_idempotency_key': key,
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    if (_sosKey == key) {
+      _sosKey = null;
+      _sosKeyTrip = null;
+    }
   }
 
   Future<void> createComplaint(

@@ -266,7 +266,11 @@ Future<void> showSafetyReportFlow({
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Safety report could not be sent. Please try again.'),
+          duration: Duration(seconds: 10),
+          content: Text(
+            'Safety report could not be sent. Check your signal and try '
+            'again. If you are in danger now, call 911.',
+          ),
         ),
       );
     }
