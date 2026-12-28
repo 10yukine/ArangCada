@@ -606,12 +606,16 @@ class ArangRouteStop extends StatelessWidget {
     required this.destination,
     required this.label,
     required this.name,
+    this.maxNameLines = 2,
     super.key,
   });
 
   final bool destination;
   final String label;
   final String name;
+
+  /// Null in a scrollable detail view that can show the full address.
+  final int? maxNameLines;
 
   @override
   Widget build(BuildContext context) {
@@ -626,8 +630,8 @@ class ArangRouteStop extends StatelessWidget {
               Text(label, style: AppTypography.caption),
               Text(
                 name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+                maxLines: maxNameLines,
+                overflow: maxNameLines == null ? null : TextOverflow.ellipsis,
                 style: AppTypography.body.copyWith(fontWeight: FontWeight.w600),
               ),
             ],

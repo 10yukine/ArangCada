@@ -497,28 +497,42 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                   ),
                   const SizedBox(height: 8),
                 ],
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AppColors.screenBackground,
-                    border: Border.all(color: AppColors.border),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.dangerDark,
+                if (cancellable || _cancelling)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.screenBackground,
+                      border: Border.all(color: AppColors.border),
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    onPressed: cancellable && !_cancelling ? _cancelRide : null,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.dangerDark,
+                      ),
+                      onPressed: cancellable && !_cancelling
+                          ? _cancelRide
+                          : null,
+                      child: Text(
+                        _cancelling
+                            ? 'Cancelling ride…'
+                            : 'Cancel ride · '
+                                  '0:${_cancelSecondsRemaining.toString().padLeft(2, '0')}',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xxs,
+                    ),
                     child: Text(
-                      _cancelling
-                          ? 'Cancelling ride…'
-                          : cancellable
-                          ? 'Cancel ride · '
-                                '0:${_cancelSecondsRemaining.toString().padLeft(2, '0')}'
+                      _arrived
+                          ? 'Cancellation closed at pickup'
                           : 'Cancellation window has expired',
                       textAlign: TextAlign.center,
+                      style: AppTypography.caption,
                     ),
                   ),
-                ),
               ],
             ),
             sheetBuilder: (context, expanded) => Column(
@@ -573,7 +587,7 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                 ] else ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Pickup · ${booking.pickupName}',
+                    "${_arrived ? 'Pickup' : 'Driver en route'} · ${booking.pickupName}",
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTypography.bodySm,
@@ -595,8 +609,9 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     _arrived
-                        ? 'Your driver is at the pickup point. The trip will '
-                              'start automatically.'
+                        ? live
+                              ? 'Once you are on board, your driver can start the trip.'
+                              : 'Your driver is at the pickup point.'
                         : status.stale
                         ? 'Waiting for a new location from your driver.'
                         : 'Driver is heading to your pickup point.',
@@ -630,12 +645,14 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                     destination: false,
                     label: 'Pickup',
                     name: booking.pickupName,
+                    maxNameLines: null,
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   ArangRouteStop(
                     destination: true,
                     label: 'Destination',
                     name: booking.destinationName,
+                    maxNameLines: null,
                   ),
                 ],
               ],

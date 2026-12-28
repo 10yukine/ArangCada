@@ -48,7 +48,7 @@ void main() {
       state.setActiveBooking(
         DemoBooking.draft(
             pickupName: 'A long pickup address that wraps on small screens',
-            destinationName: 'Destination',
+            destinationName: 'The destination beyond the southern entrance',
             rideType: RideType.special,
             passengerCount: 1,
             userFareClass: UserFareClass.regular,
@@ -63,11 +63,12 @@ void main() {
           ..status = BookingStatus.approaching
           ..driverAcceptedAt = now.subtract(const Duration(minutes: 2)),
       );
+      final rides = _LiveRide();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             demoStateProvider.overrideWithValue(state),
-            liveRideRepositoryProvider.overrideWithValue(_LiveRide()),
+            liveRideRepositoryProvider.overrideWithValue(rides),
             rideNowProvider.overrideWithValue(() => now),
             averageRatingProvider.overrideWith(
               (ref, id) => (average: average, total: average == null ? 0 : 9),
@@ -108,6 +109,10 @@ void main() {
 
       expectVisible(average == null ? 'New' : '4.7');
       expectVisible('Waiting for GPS');
+      expect(
+        find.textContaining('Driver en route').hitTestable(),
+        findsOneWidget,
+      );
       expect(find.text('Live GPS'), findsNothing);
       for (final label in ['Message', 'Call', 'My driver is here']) {
         expect(find.text(label).hitTestable(), findsOneWidget);
@@ -118,6 +123,19 @@ void main() {
         expect(button.contains(text.topLeft), isTrue, reason: label);
         expect(text.bottom, lessThanOrEqualTo(button.bottom), reason: label);
       }
+      // The active cancellation button is taller than the expired notice.
+      // Badge, GPS and the live action must still fit before expiry, too.
+      final acceptedAt = state.activeBooking!.driverAcceptedAt;
+      state.activeBooking!.driverAcceptedAt = now;
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        find.textContaining('Cancel ride ·').hitTestable(),
+        findsOneWidget,
+      );
+      expectVisible(average == null ? 'New' : '4.7');
+      expectVisible('Waiting for GPS');
+      state.activeBooking!.driverAcceptedAt = acceptedAt;
+      await tester.pump(const Duration(seconds: 1));
       // An old initial snapshot must not briefly claim live tracking.
       receive(now.subtract(const Duration(minutes: 3)));
       await tester.pump();
@@ -161,6 +179,43 @@ void main() {
       state.driverChanged();
       await tester.pump();
       expect(find.text('Waiting for GPS'), findsOneWidget);
+
+      // Use a real scroll gesture in the details viewport, not just a finder
+      // against a laid-out but clipped child.
+      final pickup = find.text(state.activeBooking!.pickupName);
+      final destination = find.text(state.activeBooking!.destinationName);
+      final share = find.widgetWithText(TextButton, 'Share trip');
+      final body = find
+          .ancestor(of: destination, matching: find.byType(Scrollable))
+          .first;
+      for (final target in [share, pickup, destination]) {
+        await tester.scrollUntilVisible(target, 64, scrollable: body);
+        await tester.pumpAndSettle();
+        expect(target.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(target).bottom,
+          lessThan(
+            tester.getRect(find.widgetWithText(OutlinedButton, 'Message')).top,
+          ),
+        );
+      }
+      expect(tester.widget<Text>(pickup).maxLines, isNull);
+      expect(tester.widget<Text>(destination).maxLines, isNull);
+      // A reported arrival replaces the en-route GPS label with the phase;
+      // it must never present a missing fix as live.
+      rides.phase = 'arrived';
+      state.bookingChanged();
+      await tester.pump();
+      expect(
+        find.text('Once you are on board, your driver can start the trip.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byType(SheetDragHandle));
+      await tester.pumpAndSettle();
+      expectVisible('Arrived');
+      expect(find.text('Live GPS'), findsNothing);
+      expectVisible(average == null ? 'New' : '4.7');
+      expect(find.text('My driver is here'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }
@@ -211,12 +266,8 @@ void main() {
     await tester.pump();
     expect(find.text('Cancellation window has expired'), findsOneWidget);
     expect(
-      tester
-          .widget<TextButton>(
-            find.widgetWithText(TextButton, 'Cancellation window has expired'),
-          )
-          .onPressed,
-      isNull,
+      find.widgetWithText(TextButton, 'Cancellation window has expired'),
+      findsNothing,
     );
     await tester.pumpWidget(const SizedBox());
   });
@@ -512,6 +563,7 @@ class _DriverCancelledRide extends ChangeNotifier
 }
 
 class _LiveRide extends ChangeNotifier implements SupabaseRideRepository {
+  String? phase;
   int calls = 0;
   late Completer<void> pending;
   @override
@@ -522,7 +574,8 @@ class _LiveRide extends ChangeNotifier implements SupabaseRideRepository {
   }
 
   @override
-  Map<String, dynamic>? get activeTrip => null;
+  Map<String, dynamic>? get activeTrip =>
+      phase == null ? null : {'status': phase};
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
