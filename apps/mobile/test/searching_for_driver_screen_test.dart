@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
 import 'package:arangcada/demo/demo_simulation.dart';
 import 'package:arangcada/domain/fare/fare_calculator.dart';
@@ -120,18 +121,23 @@ void main() {
           ..confirm()
           ..beginSearching();
     state.setActiveBooking(booking);
+    var server = DateTime.utc(2019, 12, 31, 23, 59, 50);
     final rides = _SearchingRide()..status = 'driver_assigned';
     addTearDown(state.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           demoStateProvider.overrideWithValue(state),
+          rideNowProvider.overrideWithValue(() => server),
           liveRideRepositoryProvider.overrideWithValue(rides),
         ],
         child: const MaterialApp(home: SearchingForDriverScreen()),
       ),
     );
     await tester.pump();
+    expect(rides.expireCalls, 0);
+    server = server.add(const Duration(seconds: 15));
+    await tester.pump(const Duration(seconds: 15));
     expect(rides.expireCalls, 1);
     expect(rides.retryCalls, 0);
   });

@@ -7,6 +7,20 @@ void main() {
   const assigned = '2026-12-28T02:00:00Z';
   const acceptBy = '2026-12-28T02:00:30Z';
 
+  test('a late offer only shows its remaining server window', () {
+    final seen = DateTime.utc(2026, 12, 28, 2, 1, 20);
+    expect(
+      offerSecondsLeft(
+        acceptBy: acceptBy,
+        assignedAt: assigned,
+        seenAt: seen,
+        now: seen,
+        serverNow: DateTime.utc(2026, 12, 28, 2, 0, 20),
+      ),
+      10,
+    );
+  });
+
   test('a phone running a minute fast still shows the full window', () {
     final seen = DateTime.utc(2026, 12, 28, 2, 1, 0); // server 02:00:00
     expect(

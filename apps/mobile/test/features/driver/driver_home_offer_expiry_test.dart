@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
 import 'package:arangcada/data/repositories/notifications_repository.dart';
 import 'package:arangcada/data/repositories/location_repository.dart';
@@ -156,6 +159,77 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final action in ['Accept', 'Decline']) {
+    testWidgets('failed $action keeps the live offer ticking', (tester) async {
+      final rides = _PendingOffer();
+      await _showOffer(tester, rides);
+      await tester.tap(find.text(action));
+      await tester.pump();
+      final opposite = action == 'Accept' ? 'Decline' : 'Accept';
+      await tester.tap(find.text(opposite));
+      await tester.pump();
+      expect(rides.actions, [action]);
+      rides.response.completeError(Exception('signal lost'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      expect(rides.expireCalls, 1);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a fast phone can accept an open offer after a pause', (
+    tester,
+  ) async {
+    var server = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
+    final rides = _PendingOffer()
+      ..offer = {
+        'id': 'fast-phone',
+        'status': 'driver_assigned',
+        'accept_by': server.add(const Duration(seconds: 25)).toIso8601String(),
+      };
+    await _showOffer(tester, rides, now: () => server);
+    expect(find.text('25s'), findsOneWidget);
+    server = server.add(const Duration(seconds: 18));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('7s'), findsOneWidget);
+    expect(rides.expireCalls, 0);
+    await tester.tap(find.text('Accept'));
+    await tester.pump();
+    expect(rides.actions, ['Accept']);
+    rides.response.complete();
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a replacement offer gets its own deadline', (tester) async {
+    final rides = _PendingOffer();
+    final state = await _showOffer(tester, rides);
+    expect(find.text('0s'), findsOneWidget);
+    rides.offer = _OpenOffer().activeTrip!;
+    state.driverChanged();
+    await tester.pump();
+    expect(find.text('25s'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(rides.expireCalls, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('clearing a live completion deadline stops its ticker', (
+    tester,
+  ) async {
+    final state = await _showOffer(tester, _PendingOffer());
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.completionAvailableAt = DateTime.now().add(
+      const Duration(seconds: 30),
+    );
+    state.driverChanged();
+    await tester.pump();
+    state.completionAvailableAt = null;
+    state.driverChanged();
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('expired offer retries server expiry after an early rejection', (
     tester,
   ) async {
@@ -231,6 +305,59 @@ void main() {
     expect(cell.bottom, lessThan(accept.top));
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<DemoState> _showOffer(
+  WidgetTester tester,
+  _PendingOffer rides, {
+  DateTime Function()? now,
+}) async {
+  final state = DemoState(
+    initialUser: const DemoUser(
+      email: 'driver@example.test',
+      displayName: 'Test Driver',
+      role: DemoRole.driver,
+    ),
+  );
+  state.driverTrip.status = DriverTripStatus.incoming;
+  addTearDown(state.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        demoStateProvider.overrideWithValue(state),
+        if (now != null) rideNowProvider.overrideWithValue(now),
+        liveRideRepositoryProvider.overrideWithValue(rides),
+        notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.current,
+        home: const DriverHomeScreen(),
+      ),
+    ),
+  );
+  await tester.pump();
+  return state;
+}
+
+class _PendingOffer extends _ExpiringRide {
+  final actions = <String>[];
+  final response = Completer<void>();
+  Map<String, dynamic>? offer;
+
+  @override
+  Map<String, dynamic>? get activeTrip => offer ?? super.activeTrip;
+
+  @override
+  Future<void> acceptRide() {
+    actions.add('Accept');
+    return response.future;
+  }
+
+  @override
+  Future<void> declineRide() {
+    actions.add('Decline');
+    return response.future;
+  }
 }
 
 class _RefusedAvailability extends _ExpiringRide {

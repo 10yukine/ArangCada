@@ -214,7 +214,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         if (user.role == DemoRole.commuter) {
           return launch == '/trips' ? '/trips' : '/home';
         }
-        return launch == '/profile/driver-documents' ? launch : '/driver';
+        return launch == '/profile/driver-documents' &&
+                !tripHoldsUpdate(demoState)
+            ? '/driver/documents'
+            : '/driver';
       }
       final isAuthPath =
           path == '/login' ||
@@ -509,6 +512,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: '/driver',
                 pageBuilder: (context, state) =>
                     _screenPage(state, const DriverHomeScreen()),
+                // A cold reminder needs a dashboard beneath the full-screen
+                // document page, just like a reminder opened while running.
+                routes: [
+                  GoRoute(
+                    path: 'documents',
+                    parentNavigatorKey: rootNavigatorKey,
+                    pageBuilder: (context, state) =>
+                        _screenPage(state, const DriverDocumentsScreen()),
+                  ),
+                ],
               ),
             ],
           ),

@@ -149,7 +149,11 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   static int completionSecondsRemaining(DateTime deadline, {DateTime? now}) {
     final remaining = deadline.difference(now ?? DateTime.now().toUtc());
-    return remaining.inSeconds.clamp(0, completionWindow.inSeconds);
+    // Zero triggers automatic arrival confirmation. A fractional second
+    // still left on the server must not be treated as elapsed.
+    return (remaining.inMicroseconds / Duration.microsecondsPerSecond)
+        .ceil()
+        .clamp(0, completionWindow.inSeconds);
   }
 
   /// How many trips the live list holds. Older ones are read in pages
