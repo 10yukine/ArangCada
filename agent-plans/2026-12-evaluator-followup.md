@@ -160,3 +160,41 @@ Published isolated review branch `klaud/evaluator-accessibility` at
 
 Claude's independent `claude/backend-admin-followup` now exists remotely;
 do not cherry-pick the SOS patch into it before the coordinated merge review.
+
+### Accessibility final review checkpoint (12:47 Manila)
+
+**Use final branch tip `92ea9aaecc3da4ae695925bed86f3ee1f096980c`,
+tree `d0fbfef2f282a7daf918c1513da5e6a533c03b38`, not the intermediate
+1d06c45 or 4ada5f7 tips alone.** The exact cumulative bundle was checked
+against SHA-256, reviewed on the PC, and fast-forwarded remotely. No merge.
+
+- `4ada5f7ed95ccc1c2b80ccb2bbfab60296533f68`: fix eight observed
+  enlarged-font layout problems: wrapping chat filters, scrolling empty
+  notification and trip states and map fallback, more space for ride
+  options and active-rider SOS. Paired phone/tablet and real critical-action
+  fixture checks 308/308 passed. The 200% tablet sweep covered 81 fixtures
+  across 800x1280, 1280x800, 960x600.
+- `578f747b380bb69072a975eeff6603ce0191a9f8`: full suite exposed a
+  normal-scale collapsed rider-sheet consent control clipping regression
+  after pinning SOS. Restored body space and passed the unchanged consent
+  test plus SOS regressions (16/16).
+- `92ea9aaecc3da4ae695925bed86f3ee1f096980c`: app now passes system text
+  preference to a bounded 200% maximum, preserving the app's four
+  100/108/115/130% setting floors, saved values and per-font nonlinear
+  preference. Root red/green test confirmed a 16sp font changes from
+  20.8 to 32 at system 200%. Preference/root targeted 15/15 passed.
+- Exact Flutter 3.44.9/Dart 3.12.2, locked package archives and offline
+  resolution in isolated cloud. Full mobile suite on final exact tip:
+  **918/918 passed, 0 skips, 0 failures (2m54s, two workers), analyzer clean
+  (2.6s).** Synthetic CI map defines, no hosted services, no real credentials.
+  The earlier 917 pass/1 failed consent regression was fixed, not waived.
+  All 21 changed paths are mobile source or tests; no schema or backend.
+- Still pending physical TalkBack, native Android system 200% scaling and
+  nonlinear platform behavior, hardware/GPS or battery, real R8 APK and
+  actual safety report delivery. No user PC Flutter run, no phones, Docker,
+  Colab, DB, rebuild or deployment. Keep 4065 unchanged pending approved
+  coordinated integration and device QA.
+- Claude's branch `claude/backend-admin-followup` remains independent.
+  Review final accessibility tip and its separate commits before any merge;
+  avoid duplicating the same changes. Native Codex: keep these files in
+  mind for mobile refactoring, do not overwrite the tested SOS/scale fixes.
