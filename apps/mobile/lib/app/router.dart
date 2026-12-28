@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,7 @@ import '../core/widgets/adaptive_screen_frame.dart';
 import '../data/mock/demo_state.dart';
 import '../data/providers/repository_providers.dart';
 import '../data/remote/push/push_notification_service.dart';
+import '../data/remote/supabase_ride_repository.dart';
 import '../domain/models/booking.dart';
 import '../domain/models/demo_user.dart';
 import '../domain/state/driver_trip_state_machine.dart';
@@ -124,8 +127,56 @@ bool tripHoldsUpdate(DemoState state) {
       drive == DriverTripStatus.inProgress;
 }
 
+/// How long a cold start waits for the first trips snapshot before a
+/// required update. Offline or slow, the update screen comes up after this.
+const updateTripCheckTimeout = Duration(seconds: 10);
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final demoState = ref.watch(demoStateProvider);
+  // On a cold start the update flag can arrive before the session and the
+  // trips snapshot, so whether a ride is under way is not known yet. Wait on
+  // the splash until it is, or until updateTripCheckTimeout.
+  final rideFeed = ValueNotifier<int>(0);
+  void ridesChanged() => rideFeed.value++;
+  SupabaseRideRepository? watchedRides;
+  Timer? tripCheck;
+  var tripCheckOver = false;
+  ref.onDispose(() {
+    watchedRides?.removeListener(ridesChanged);
+    tripCheck?.cancel();
+    rideFeed.dispose();
+  });
+  // A later wait starts its own timer.
+  void stopTripCheck() {
+    tripCheck?.cancel();
+    tripCheck = null;
+    watchedRides?.removeListener(ridesChanged);
+    watchedRides = null;
+    tripCheckOver = false;
+  }
+
+  bool waitingForTrips() {
+    if (ref.read(sessionRestorationProvider).isLoading) return true;
+    if (demoState.currentUser == null) return false;
+    final rides = ref.read(liveRideRepositoryProvider);
+    if (rides == null || rides.tripsKnown || rides.connectionError != null) {
+      stopTripCheck();
+      return false;
+    }
+    if (!identical(watchedRides, rides)) {
+      watchedRides?.removeListener(ridesChanged);
+      rides.addListener(ridesChanged);
+      watchedRides = rides;
+      tripCheckOver = false;
+      tripCheck?.cancel();
+      tripCheck = Timer(updateTripCheckTimeout, () {
+        tripCheckOver = true;
+        ridesChanged();
+      });
+    }
+    return !tripCheckOver;
+  }
+
   final router = GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: '/splash',
@@ -133,12 +184,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       demoState,
       passwordRecoveryPending,
       updateRequired,
+      rideFeed,
     ]),
     redirect: (context, state) {
       final path = state.uri.path;
       if (updateRequired.value && !tripHoldsUpdate(demoState)) {
+        if (path == '/splash' && waitingForTrips()) return null;
         return path == '/update-required' ? null : '/update-required';
       }
+      stopTripCheck();
       if (path == '/update-required') return '/splash';
       final restoration = ref.read(sessionRestorationProvider);
       if (restoration.isLoading || restoration.hasError) {

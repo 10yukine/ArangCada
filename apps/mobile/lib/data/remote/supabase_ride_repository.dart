@@ -184,8 +184,14 @@ class SupabaseRideRepository extends ChangeNotifier {
     a['requested_at'] as String? ?? '',
   );
 
+  /// Whether the first trips snapshot has arrived, so an active ride (or
+  /// none) is known. The router waits for it before a required update.
+  bool get tripsKnown => _tripsKnown;
+  bool _tripsKnown = false;
+
   void _receiveTrips(List<Map<String, dynamic>> incoming) {
     if (_disposed) return;
+    _tripsKnown = true;
     // Screens read the list newest request first, as before.
     final rows = [...incoming]..sort(_newestRequestFirst);
     _trips = List.unmodifiable(rows);
