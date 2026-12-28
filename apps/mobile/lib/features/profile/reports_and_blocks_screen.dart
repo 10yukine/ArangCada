@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -11,6 +13,7 @@ import '../../core/widgets/report_issue_sheet.dart';
 import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/section_card.dart';
 import '../../data/providers/repository_providers.dart';
+import '../../data/remote/ride_time_client.dart';
 import '../../data/repositories/account_rules_repository.dart';
 import '../../domain/models/demo_user.dart';
 import 'support_topics.dart';
@@ -295,13 +298,27 @@ class _ReportsAndBlocksScreenState
   }
 }
 
-class _ReportCard extends StatelessWidget {
+// The server returns a pause only while it is active. Its snapshot can
+// outlive the deadline if this screen stays open or the phone sleeps.
+// Expire only the notice, without refreshing the report or inferring that
+// the account is eligible to book.
+final _pauseActive = Provider.autoDispose.family<bool, DateTime>((ref, until) {
+  final now = ref.watch(rideNowProvider)() ?? DateTime.now();
+  if (!until.isAfter(now)) return false;
+  final expiry = Timer(until.difference(now), ref.invalidateSelf);
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(expiry.cancel);
+  ref.onDispose(lifecycle.dispose);
+  return true;
+});
+
+class _ReportCard extends ConsumerWidget {
   const _ReportCard({required this.report, required this.onAnswer});
   final ReportAboutMe report;
   final VoidCallback? onAnswer;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final paused = report.pausedUntil;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -317,7 +334,7 @@ class _ReportCard extends StatelessWidget {
               'Trip on ${_ReportsAndBlocksScreenState._day(report.tripAt)}',
               style: AppTypography.bodySm,
             ),
-            if (paused != null)
+            if (paused != null && ref.watch(_pauseActive(paused)))
               Text(
                 'Booking is paused until '
                 '${_ReportsAndBlocksScreenState._day(paused)}, '

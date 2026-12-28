@@ -1,4 +1,5 @@
 import 'package:arangcada/data/mock/demo_state.dart';
+import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:go_router/go_router.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
@@ -63,6 +64,50 @@ class _Rules implements AccountRulesRepository {
 }
 
 void main() {
+  for (final mode in ['already expired', 'open', 'resume']) {
+    testWidgets('a booking pause expires without hiding the report ($mode)', (
+      tester,
+    ) async {
+      final deadline = DateTime(2026, 12, 26, 15, 30);
+      var server = mode == 'already expired'
+          ? deadline
+          : deadline.subtract(const Duration(seconds: 5));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            accountRulesRepositoryProvider.overrideWithValue(_Rules()),
+            rideNowProvider.overrideWithValue(() => server),
+          ],
+          child: const MaterialApp(home: ReportsAndBlocksScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pause = find.textContaining('Booking is paused until');
+      if (mode != 'already expired') {
+        expect(pause, findsOneWidget);
+        server = deadline;
+        if (mode == 'resume') {
+          for (final phase in [
+            AppLifecycleState.inactive,
+            AppLifecycleState.hidden,
+            AppLifecycleState.paused,
+            AppLifecycleState.hidden,
+            AppLifecycleState.inactive,
+            AppLifecycleState.resumed,
+          ]) {
+            tester.binding.handleAppLifecycleStateChanged(phase);
+          }
+        } else {
+          await tester.pump(const Duration(seconds: 5));
+        }
+        await tester.pumpAndSettle();
+      }
+      expect(pause, findsNothing);
+      expect(find.text('Dispute this report').hitTestable(), findsOneWidget);
+      expect(find.text('Unblock').hitTestable(), findsOneWidget);
+    });
+  }
+
   for (final accessible in [false, true]) {
     testWidgets(
       'unblocking updates list, announcing only when needed ($accessible)',
@@ -208,7 +253,10 @@ void main() {
     final rules = _Rules();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [accountRulesRepositoryProvider.overrideWithValue(rules)],
+        overrides: [
+          accountRulesRepositoryProvider.overrideWithValue(rules),
+          rideNowProvider.overrideWithValue(() => DateTime(2026, 12, 26, 13)),
+        ],
         child: const MaterialApp(home: ReportsAndBlocksScreen()),
       ),
     );
