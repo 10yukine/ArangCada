@@ -121,13 +121,15 @@ class DashboardScreen extends ConsumerWidget {
     );
 
     // --------------------------------------------------------------- metrics
+    // Before the first records arrive a 0 would read as "none open".
+    String count(int value) => state.loading ? '–' : '$value';
     Widget metricsBand({required bool compact}) => LayoutBuilder(
       builder: (context, constraints) {
         final columns = constraints.maxWidth < 700 ? 2 : 4;
         final metrics = [
           _Metric(
             label: 'OPEN SAFETY REPORTS',
-            value: '${reports.length}',
+            value: count(reports.length),
             detail: 'View reports',
             icon: const Icon(Icons.shield_outlined),
             compact: compact,
@@ -135,7 +137,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
           _Metric(
             label: 'PENDING REVIEWS',
-            value: '${pending.length}',
+            value: count(pending.length),
             detail: 'Driver applications',
             icon: const Icon(Icons.fact_check_outlined),
             compact: compact,
@@ -143,7 +145,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
           _Metric(
             label: 'ACTIVE RIDES',
-            value: '${rides.length}',
+            value: count(rides.length),
             detail: 'View dispatch',
             icon: const TricycleIcon(),
             compact: compact,
@@ -151,7 +153,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
           _Metric(
             label: 'APPROVED DRIVERS',
-            value: '$approved',
+            value: count(approved),
             detail: '${drivers.length} enrolled',
             icon: const Icon(Icons.verified_outlined),
             compact: compact,
@@ -196,9 +198,13 @@ class DashboardScreen extends ConsumerWidget {
           pending.isEmpty &&
           cancellations.isEmpty &&
           expiring.isEmpty)
-        const EmptyState(
-          message:
-              'You’re all caught up. New reports and applications will appear here.',
+        // "All caught up" is only true once records have arrived.
+        EmptyState(
+          message: state.loading
+              ? 'Loading reports and applications…'
+              : state.connectionError != null
+              ? 'Reports and applications could not be loaded. Retry above.'
+              : 'You’re all caught up. New reports and applications will appear here.',
         ),
       if (reports.isNotEmpty) ...[
         _WorkRow(
@@ -393,10 +399,15 @@ class DashboardScreen extends ConsumerWidget {
                                           const SizedBox(width: 14),
                                           SizedBox(
                                             width: 250,
+                                            // Scrolls rather than overflows
+                                            // when the panel is short or the
+                                            // text is large.
                                             child: rides.isEmpty
-                                                ? const EmptyState(
-                                                    message:
-                                                        'No active trips. New dispatch activity will appear here.',
+                                                ? const SingleChildScrollView(
+                                                    child: EmptyState(
+                                                      message:
+                                                          'No active trips. New dispatch activity will appear here.',
+                                                    ),
                                                   )
                                                 : ListView(children: rideRows),
                                           ),

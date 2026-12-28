@@ -215,8 +215,9 @@ class DriversScreen extends ConsumerWidget {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            Text(
+                                            _CappedCell(
                                               driver.name,
+                                              maxWidth: _nameColumnMax,
                                               style: Theme.of(
                                                 context,
                                               ).textTheme.titleMedium,
@@ -230,7 +231,12 @@ class DriversScreen extends ConsumerWidget {
                                           ],
                                         ),
                                       ),
-                                      DataCell(Text(driver.toda)),
+                                      DataCell(
+                                        _CappedCell(
+                                          driver.toda,
+                                          maxWidth: _todaColumnMax,
+                                        ),
+                                      ),
                                       DataCell(Text(driver.plate)),
                                       DataCell(Text('${driver.documents}/4')),
                                       DataCell(
@@ -1866,5 +1872,33 @@ class _PhoneDriverFiltersState extends State<_PhoneDriverFilters> {
             : const SizedBox(width: double.infinity),
       ),
     ],
+  );
+}
+
+// A long name or TODA (a full association name) widened its column until
+// Status and Manage scrolled out of sight on a 1440 px screen. Cap both and
+// show the whole text on hover; Manage opens the full record.
+const _nameColumnMax = 260.0;
+const _todaColumnMax = 220.0;
+
+class _CappedCell extends StatelessWidget {
+  const _CappedCell(this.text, {required this.maxWidth, this.style});
+  final String text;
+  final double maxWidth;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: Tooltip(
+      message: text,
+      excludeFromSemantics: true,
+      child: Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      ),
+    ),
   );
 }

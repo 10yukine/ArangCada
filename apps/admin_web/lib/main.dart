@@ -1085,6 +1085,23 @@ class AdminShell extends ConsumerWidget {
                                         semanticsLabel: 'Loading records',
                                       ),
                                     )
+                                  // Only the dashboard said a refresh failed.
+                                  // Elsewhere an empty list read as "no
+                                  // safety reports" during an outage.
+                                  : state.connectionError != null &&
+                                        !inSection('/dashboard')
+                                  ? Column(
+                                      children: [
+                                        RecordsUnavailableBanner(
+                                          retrying: state.loading,
+                                          onRetry: () => ref
+                                              .read(adminProvider.notifier)
+                                              .refresh()
+                                              .catchError((_) {}),
+                                        ),
+                                        Expanded(child: child),
+                                      ],
+                                    )
                                   : child,
                             ),
                           ),
@@ -1295,6 +1312,53 @@ class _NavItem extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Shown above every page but the dashboard (which has its own line) while
+/// the last refresh failed, so an empty or old list is never read as current.
+class RecordsUnavailableBanner extends StatelessWidget {
+  const RecordsUnavailableBanner({
+    super.key,
+    required this.retrying,
+    required this.onRetry,
+  });
+
+  final bool retrying;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    container: true,
+    child: Material(
+      color: context.adminColor(AdminColors.dangerTint),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 20,
+              color: context.adminColor(AdminColors.danger),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Records could not be refreshed. This page may be out of date or incomplete.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: context.adminColor(AdminColors.ink),
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: retrying ? null : onRetry,
+              child: const Text('Retry'),
+            ),
+          ],
         ),
       ),
     ),
