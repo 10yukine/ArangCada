@@ -4,6 +4,14 @@
 /assets/fonts/*
   Cache-Control: public, max-age=31536000, immutable
 
+# The tricycle's turn frames and the hero picture were inlined as base64 until
+# Dec 2026. Their folder or file name carries the version (turn/v1, trike-<hash>),
+# so change the name if the art ever changes, and browsers may keep them a year.
+/assets/turn/*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/img/*
+  Cache-Control: public, max-age=31536000, immutable
+
 # Nothing on this site is meant to be embedded. /delete-account in particular
 # holds a form that deletes an account, so another site must not be able to
 # frame it (clickjacking). Both headers say the same thing; older browsers only
