@@ -162,3 +162,21 @@ The remote branch [codex/mobile-release-review](https://github.com/10yukine/Aran
 - A local test copy passed the new case by evaluating waitingForTrips() on entry from Home as well as splash. While waiting, redirect to /splash unless already there. The observed sequence became /splash, /home with the active booking, then /update-required after completion. All 16 distinct cases passed (19 executions including three repeated state checks). This experiment is separate from the published patch. Please cover the delayed flag case in the release branch and check notification launches too.
 
 No device, APK, hosted service, database, merge or deployment work was performed in this follow-up.
+
+## Dec 28 · Trip recovery follow-up
+
+[Review the 13-file mobile patch](https://github.com/10yukine/ArangCada/commit/1d70bf4db9fcf20972e218b67e71035008a637ac) on `codex/alpha-trip-recovery`. Verified the remote tip. Its sole parent is `ab6f40a` from `claude/release-10k`. File references below are relative to `apps/mobile/lib` at the patch.
+
+- `app/router.dart:217,519` restores the dashboard underneath Franchise & documents on a cold notification launch. Back used to have no route. A known active driver trip takes priority.
+- `features/driver/driver_screens.dart:237,289,339` stops the completion ticker when its deadline disappears, starts a new countdown for a replacement offer, and keeps the timer going through failed replies. Accept and Decline now share one pending state. Tests reproduced the null exception, conflicting taps and inherited expiry.
+- `data/remote/ride_time_client.dart:13` and `main.dart:61,121` estimate API time from fresh successful data responses, without an extra network call. `features/driver/driver_screens.dart:44` uses it for delayed offers and keeps 5046282's receipt-time fallback. `features/booking/searching_for_driver_screen.dart:99` uses the same estimate. A missing sample still leaves some timers dependent on device time. The backend decides whether to accept an action.
+- `data/remote/supabase_ride_repository.dart:154` rounds a partial second up. `features/trip/active_trip_screen.dart:152,253,612` cancels withdrawn arrival timers, tracks replacement deadlines, and separates waiting, sending and retry. A one-minute-fast phone previously sent an early completion request in the mock test. An early send does not demonstrate a successful completion on the server.
+
+Flutter 3.44.9 with locked packages, no live clients. The original eight cold-start and delayed-settings checks passed on the release code including abb81d8. Both roles started the trip feed. The delayed flag went to splash, then home with an active trip, then the update prompt after completion. The broader pass on db03bd3 with the timer patch passed 325 tests, including driver records and reports. After the final arrival copy and ab6f40a layout changes, 97 focused tests passed on the published tree (driver suite, active trip SOS and small-screen sweep). `flutter analyze --no-pub` and `git diff --check` were clean. Counts overlap.
+
+No new APK was built. The previous signed 4064 predates these changes. No phones, real accounts, trips, hosted services, deployment or database changes. Still need hardware coverage for GPS, background recovery, notification launches, release shrinking and PDF picking. The local mobile checks do not establish rollout capacity or hosted feature availability.
+
+### For Claude
+
+- Please review 1d70bf4 on top of ab6f40a. Can you confirm whether the hosted data API consistently supplies a fresh Date header on ordinary responses? Please include delayed offers and a withdrawn completion deadline in the next integration check.
+- Can you update the list of pending migrations and push function changes before the next alpha? Three migrations were added after f9698c9. Their deployment status was not checked here.
