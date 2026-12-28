@@ -131,10 +131,7 @@ void main() {
       final acceptedAt = state.activeBooking!.driverAcceptedAt;
       state.activeBooking!.driverAcceptedAt = now;
       await tester.pump(const Duration(seconds: 1));
-      expect(
-        find.textContaining('Cancel ride ·').hitTestable(),
-        findsOneWidget,
-      );
+      expect(find.text('Cancel ride · 1:00').hitTestable(), findsOneWidget);
       expectVisible(average == null ? 'New' : '4.7');
       expectVisible('Waiting for GPS');
       state.activeBooking!.driverAcceptedAt = acceptedAt;

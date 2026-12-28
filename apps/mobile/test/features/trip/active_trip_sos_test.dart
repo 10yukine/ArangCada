@@ -336,11 +336,14 @@ void main() {
     }
 
     receive('2026-10-14T05:33:57Z');
+    // Before clock sync, the only reliable age is time since receipt.
+    DateTime? server;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           demoStateProvider.overrideWithValue(state),
           liveRideRepositoryProvider.overrideWithValue(rides),
+          rideNowProvider.overrideWithValue(() => server),
         ],
         child: const MaterialApp(home: ActiveTripScreen()),
       ),
@@ -350,10 +353,8 @@ void main() {
     await tester.pump(const Duration(seconds: 15));
     expect(find.textContaining("Driver's location last updated"), findsNothing);
     await tester.pump(const Duration(seconds: 5));
-    expect(
-      find.text("Driver's location last updated 20 s ago"),
-      findsOneWidget,
-    );
+    expect(find.text("Driver's location received 20 s ago"), findsOneWidget);
+    server = DateTime.utc(2026, 10, 14, 5, 34, 37);
     await tester.pump(const Duration(seconds: 20));
     expect(
       find.text("Driver's location last updated 40 s ago"),
@@ -372,6 +373,7 @@ void main() {
       find.text("Driver's location last updated 1 min ago"),
       findsOneWidget,
     );
+    server = DateTime.utc(2026, 10, 14, 5, 35, 9);
     receive('2026-10-14T05:35:09Z');
     await tester.pump();
     expect(find.textContaining("Driver's location last updated"), findsNothing);

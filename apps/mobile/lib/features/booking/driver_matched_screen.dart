@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,7 +64,10 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
   /// How long a commuter may cancel without it counting against them.
   static const _cancelWindowSeconds = 60;
 
-  final _mapController = LiveMapViewController();
+  bool _mapFailed = false;
+  late final _mapController = LiveMapViewController(
+    onStyleFailureChanged: (failed) => setState(() => _mapFailed = failed),
+  );
   DemoSimulationRun? _approachRun;
   DemoSimulationRun? _arrivalRun;
   Timer? _liveTransition;
@@ -416,41 +420,59 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
           // At 200% the confirmation and cancellation labels need extra lines.
           final extraHeight = 200 * (textScale - 1.5).clamp(0.0, 0.5);
           final compactActions = textScale > 1.3;
+          final mapTop = MediaQuery.paddingOf(context).top;
+          final hasMap = LiveMapView.hasRenderer && !_mapFailed;
+          final collapsedHeight = min(
+            360 + extraHeight + MediaQuery.paddingOf(context).bottom,
+            MediaQuery.sizeOf(context).height - mapTop - (hasMap ? 128 : 64),
+          );
+          // When the map needs room for its credit, retain the complete
+          // pickup and fare in expanded details instead of clipping a line.
+          final compactPeek =
+              textScale > 1.5 &&
+              collapsedHeight - MediaQuery.paddingOf(context).bottom < 410;
           final cancellable = !_arrived && _cancelSecondsRemaining > 0;
 
           return DragSheetScaffold(
-            sheetKey: _mapController.panelKey,
-            collapsedHeight:
-                360 + extraHeight + MediaQuery.paddingOf(context).bottom,
+            collapsedHeight: collapsedHeight,
             handleSemanticLabel: 'Driver details',
-            background: LiveMapView(
-              controller: _mapController,
-              // Centred on the driver, not the route. Where they are now is the
-              // only thing the commuter can act on while waiting.
-              center: state.liveDriverLocation ?? state.pickup.coordinate,
-              borderRadius: BorderRadius.zero,
-              interactive: true,
-              markers: [
-                // Pickup in the app's blue, like its route dot; the driver
-                // larger and darker so the two never read as one.
-                MapMarker(
-                  coordinate: state.pickup.coordinate,
-                  color: AppColors.primary,
-                  radius: 8,
-                ),
-                if (state.liveDriverLocation != null)
+            // Center the driver on the visible map. A full-screen canvas
+            // puts both the marker and attribution behind the collapsed
+            // sheet. Do not also apply that sheet inset in the native SDK.
+            background: Padding(
+              padding: EdgeInsets.only(bottom: collapsedHeight),
+              child: LiveMapView(
+                fallbackTop: mapTop,
+                controller: _mapController,
+                // Centred on the driver, not the route. Where they are now is the
+                // only thing the commuter can act on while waiting.
+                center: state.liveDriverLocation ?? state.pickup.coordinate,
+                borderRadius: BorderRadius.zero,
+                interactive: true,
+                markers: [
+                  // Pickup in the app's blue, like its route dot; the driver
+                  // larger and darker so the two never read as one.
                   MapMarker(
-                    coordinate: state.liveDriverLocation!,
-                    color: AppColors.primaryText,
-                    radius: 10,
+                    coordinate: state.pickup.coordinate,
+                    color: AppColors.primary,
+                    radius: 8,
                   ),
-              ],
+                  if (state.liveDriverLocation != null)
+                    MapMarker(
+                      coordinate: state.liveDriverLocation!,
+                      color: AppColors.primaryText,
+                      radius: 10,
+                    ),
+                ],
+              ),
             ),
-            aboveSheet: ArangIconButton(
-              icon: Icons.center_focus_strong,
-              tooltip: 'Center map',
-              onPressed: () => _mapController.recenter(),
-            ),
+            handleTrailing: !hasMap
+                ? null
+                : ArangIconButton(
+                    icon: Icons.center_focus_strong,
+                    tooltip: 'Center map',
+                    onPressed: () => _mapController.recenter(),
+                  ),
             footer: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -528,7 +550,7 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                         _cancelling
                             ? 'Cancelling ride…'
                             : 'Cancel ride · '
-                                  '0:${_cancelSecondsRemaining.toString().padLeft(2, '0')}',
+                                  '${_cancelSecondsRemaining ~/ 60}:${(_cancelSecondsRemaining % 60).toString().padLeft(2, '0')}',
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -597,7 +619,7 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                     _arrived ? 'Meet your driver.' : 'Pickup details',
                     style: AppTypography.display,
                   ),
-                ] else ...[
+                ] else if (!compactPeek) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     "${_arrived ? 'Pickup' : 'Driver en route'} · ${booking.pickupName}",
@@ -608,8 +630,9 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                 ],
                 // The total is only known now: it includes the driver's way
                 // to the pickup, which the review screen could only bound.
-                if (booking.pickupChargeCentavos > 0 ||
-                    booking.fareQuote.systemFeeCentavos > 0) ...[
+                if ((expanded || !compactPeek) &&
+                    (booking.pickupChargeCentavos > 0 ||
+                        booking.fareQuote.systemFeeCentavos > 0)) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Fare ${formatCentavos(booking.fareQuote.partyTotalCentavos)} · '

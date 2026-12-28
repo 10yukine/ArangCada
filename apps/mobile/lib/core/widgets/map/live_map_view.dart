@@ -56,6 +56,10 @@ class MapBoundary {
 /// Lets a panel-mounted control restore the current route bounds without
 /// exposing MapLibre or requesting the route again.
 class LiveMapViewController {
+  LiveMapViewController({this.onStyleFailureChanged});
+
+  /// Lets the surrounding sheet hide map-only controls during an outage.
+  final ValueChanged<bool>? onStyleFailureChanged;
   _LiveMapViewState? _state;
   final GlobalKey panelKey = GlobalKey();
 
@@ -142,6 +146,10 @@ bool mapBoundariesEquivalent(List<MapBoundary> a, List<MapBoundary> b) {
 /// for the MapLibre basemap (Google draws its own logo, which map padding keeps
 /// above any bottom sheet), plus [routeAttribution] whenever a route is drawn.
 class LiveMapView extends StatefulWidget {
+  static bool get hasRenderer =>
+      AppConfig.isMapTilerConfigured ||
+      (AppConfig.isGoogleMapsConfigured && useGoogleStack);
+
   const LiveMapView({
     required this.center,
     this.zoom = 14.5,
@@ -150,7 +158,7 @@ class LiveMapView extends StatefulWidget {
     this.boundaries = const [],
     this.routeIsFallback = false,
     this.routeAttribution = '',
-    this.fallbackAboveSheet = false,
+    this.fallbackTop,
     this.useGoogleMap,
     this.showUserLocation = false,
     this.interactive = true,
@@ -176,7 +184,8 @@ class LiveMapView extends StatefulWidget {
 
   /// A bottom sheet covers the map's center. Keep failure and Retry in the
   /// exposed strip without moving the live canvas, its markers or attribution.
-  final bool fallbackAboveSheet;
+  /// Null centers the message for standalone maps.
+  final double? fallbackTop;
 
   /// Pins the renderer to the routing provider selected by a route view.
   /// Other maps continue selecting the current stack when mounted.
@@ -231,8 +240,15 @@ class _LiveMapViewState extends State<LiveMapView> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _loadDots());
       return;
     }
+    if (AppConfig.isMapTilerConfigured) _watchStyleLoad();
+  }
+
+  void _watchStyleLoad() {
+    _styleTimeout?.cancel();
     _styleTimeout = Timer(_styleLoadBudget, () {
-      if (mounted && !_styleReady) setState(() => _styleFailed = true);
+      if (!mounted || _styleReady) return;
+      setState(() => _styleFailed = true);
+      widget.controller?.onStyleFailureChanged?.call(true);
     });
   }
 
@@ -528,14 +544,12 @@ class _LiveMapViewState extends State<LiveMapView> {
   }
 
   void _retry() {
-    _styleTimeout?.cancel();
     setState(() {
       _styleFailed = false;
       _styleReady = false;
     });
-    _styleTimeout = Timer(_styleLoadBudget, () {
-      if (mounted && !_styleReady) setState(() => _styleFailed = true);
-    });
+    _watchStyleLoad();
+    widget.controller?.onStyleFailureChanged?.call(false);
   }
 
   Widget _compass(BuildContext context) {
@@ -716,17 +730,14 @@ class _LiveMapViewState extends State<LiveMapView> {
       );
     } else if (!AppConfig.isMapTilerConfigured) {
       // No key configured at all -- retrying cannot help.
-      content = _MapUnavailable(aboveSheet: widget.fallbackAboveSheet);
+      content = _MapUnavailable(top: widget.fallbackTop);
     } else if (_styleFailed) {
       // Configured but the style never loaded in time (a real bug this
       // was: a transient network drop or a resume-from-sleep hiccup set
       // this once and there was no way back -- the map stayed dead for the
       // rest of the widget's life). Retry rebuilds a fresh MapLibreMap
       // below, which starts a new load attempt from scratch.
-      content = _MapUnavailable(
-        aboveSheet: widget.fallbackAboveSheet,
-        onRetry: _retry,
-      );
+      content = _MapUnavailable(top: widget.fallbackTop, onRetry: _retry);
     } else {
       content = Stack(
         fit: StackFit.expand,
@@ -880,14 +891,14 @@ class MapAttribution extends StatelessWidget {
 }
 
 class _MapUnavailable extends StatelessWidget {
-  const _MapUnavailable({required this.aboveSheet, this.onRetry});
+  const _MapUnavailable({required this.top, this.onRetry});
 
-  final bool aboveSheet;
+  final double? top;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
-    if (aboveSheet) {
+    if (top != null) {
       final iconRetry =
           MediaQuery.sizeOf(context).width <= 390 &&
           MediaQuery.textScalerOf(context).scale(14) > 20;
@@ -896,9 +907,11 @@ class _MapUnavailable extends StatelessWidget {
         child: Align(
           alignment: Alignment.topCenter,
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              top! + AppSpacing.xs,
+              AppSpacing.sm,
+              AppSpacing.xs,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,

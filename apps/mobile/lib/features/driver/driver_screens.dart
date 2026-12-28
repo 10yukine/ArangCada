@@ -1234,7 +1234,7 @@ class _PickupModeCard extends ConsumerWidget {
                   height: double.infinity,
                   borderRadius: BorderRadius.zero,
                   showCaption: false,
-                  fallbackAboveSheet: true,
+                  fallbackTop: 0,
                   interactive: true,
                 ),
         ),
@@ -1358,7 +1358,7 @@ class _DriverTripModeCard extends ConsumerWidget {
                   height: double.infinity,
                   borderRadius: BorderRadius.zero,
                   showCaption: false,
-                  fallbackAboveSheet: true,
+                  fallbackTop: 0,
                   interactive: true,
                   additionalMarkers: [
                     if (state.liveDriverLocation != null)
@@ -1686,9 +1686,7 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
       children: [
         // The map credit sits on the map, just above the sheet, so a tall
         // sheet on a small phone at large text can't scroll it out of view.
-        if (widget.onCenterRoute != null &&
-            (AppConfig.isMapTilerConfigured ||
-                (AppConfig.isGoogleMapsConfigured && useGoogleStack)))
+        if (widget.onCenterRoute != null && LiveMapView.hasRenderer)
           ColoredBox(
             // When expanded the credit can cover the map failure message.
             // Avoid showing either that text or half a Retry underneath it.

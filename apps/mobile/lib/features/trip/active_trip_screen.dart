@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,8 @@ import '../../core/widgets/rated_avatar.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
+import '../../app/mobile_settings.dart';
+import '../../config/app_config.dart';
 import '../../core/format/money_format.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../core/widgets/drag_sheet_scaffold.dart';
@@ -34,7 +37,10 @@ class ActiveTripScreen extends ConsumerStatefulWidget {
 }
 
 class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
-  final _mapController = LiveMapViewController();
+  bool _mapFailed = false;
+  late final _mapController = LiveMapViewController(
+    onStyleFailureChanged: (failed) => setState(() => _mapFailed = failed),
+  );
   DemoSimulationRun? _completionRun;
   bool _completionStarted = false;
   Listenable? _liveState;
@@ -376,18 +382,46 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 ),
               );
             }
-            final silence = state.driverLocationSilence;
+            final serverNow = ref.read(rideNowProvider)();
+            final fixAge = state.driverLocationDisplayAge(serverNow);
+            final silence = fixAge ?? state.driverLocationSilence;
+            String? locationNotice(bool compact) {
+              if (silence == null || silence <= const Duration(seconds: 15)) {
+                return null;
+              }
+              if (state.liveDriverLocation == null) {
+                return compact
+                    ? 'Waiting for GPS'
+                    : "Waiting for the driver's location";
+              }
+              final elapsed = silence.inSeconds < 60
+                  ? '${silence.inSeconds} s'
+                  : '${silence.inMinutes} min';
+              if (serverNow == null || fixAge == null) {
+                return compact
+                    ? 'Received $elapsed ago'
+                    : "Driver's location received $elapsed ago";
+              }
+              return compact
+                  ? 'GPS $elapsed ago'
+                  : "Driver's location last updated $elapsed ago";
+            }
+
+            final mapTop =
+                MediaQuery.paddingOf(context).top + AppSizes.iconButton + 8;
+            final google = AppConfig.isGoogleMapsConfigured && useGoogleStack;
+            final hasMap = LiveMapView.hasRenderer && !_mapFailed;
             // Reserve a dedicated 80px for the pinned safety footer,
             // preserving the collapsed body space for ride controls. Larger
             // system font sizes need extra room without shrinking their text.
-            final extraTextScale =
-                (MediaQuery.textScalerOf(context).scale(16) / 16 - 1.3).clamp(
-                  0.0,
-                  0.7,
-                );
+            final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+            final extraTextScale = (textScale - 1.3).clamp(0.0, 0.7);
             return DragSheetScaffold(
               sheetKey: _mapController.panelKey,
-              collapsedHeight: 410 + 100 * extraTextScale,
+              collapsedHeight: min(
+                410 + 100 * extraTextScale,
+                MediaQuery.sizeOf(context).height - mapTop - 64,
+              ),
               handleSemanticLabel: 'Trip details',
               // Safety must be hit-testable even when preceding trip details
               // overflow the collapsed peek at an enlarged font size.
@@ -396,17 +430,25 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SosHoldButton(onCompleted: _recordSos),
-                  const SizedBox(height: AppSpacing.xs),
-                  Center(
-                    child: Text(
-                      '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 9, color: AppColors.textMuted),
+                  if (hasMap) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Center(
+                      child: Text(
+                        google
+                            ? 'Routing: Google Routes API'
+                            : '© MapTiler © OpenStreetMap contributors · routing: openrouteservice when available',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               background: RoutePreviewMap(
+                fallbackTop: mapTop,
                 controller: _mapController,
                 from: state.pickup.coordinate,
                 to: state.destination!.coordinate,
@@ -423,35 +465,14 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                     ),
                 ],
               ),
-              aboveSheet: ArangIconButton(
-                icon: Icons.center_focus_strong,
-                tooltip: 'Center route',
-                onPressed: () => _mapController.fitRoute(),
-              ),
-              overlay: [
-                if (silence != null && silence > const Duration(seconds: 15))
-                  Positioned(
-                    top:
-                        MediaQuery.paddingOf(context).top +
-                        AppSizes.iconButton +
-                        16,
-                    left: 14,
-                    right: 14,
-                    child: Container(
-                      padding: const EdgeInsets.all(AppSpacing.xs),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface.withValues(alpha: 0.94),
-                        borderRadius: BorderRadius.circular(AppRadii.card),
-                      ),
-                      child: Text(
-                        state.liveDriverLocation == null
-                            ? "Waiting for the driver's location"
-                            : "Driver's location last updated "
-                                  '${silence.inSeconds < 60 ? '${silence.inSeconds} s' : '${silence.inMinutes} min'} ago',
-                        style: AppTypography.caption,
-                      ),
+              handleTrailing: !hasMap
+                  ? null
+                  : ArangIconButton(
+                      icon: Icons.center_focus_strong,
+                      tooltip: 'Center route',
+                      onPressed: () => _mapController.fitRoute(),
                     ),
-                  ),
+              overlay: [
                 Positioned(
                   top: MediaQuery.paddingOf(context).top + 8,
                   left: 14,
@@ -469,6 +490,8 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
               ],
               sheetBuilder: (context, expanded) => _ActiveTripSheetBody(
                 booking: booking,
+                compactPeek: !expanded && textScale > 1.3,
+                locationNotice: locationNotice(!expanded && textScale > 1.3),
                 expanded: expanded,
                 etaFallback: state.forceEtaFallback,
                 driverName: state.liveDriverName ?? 'Your driver',
@@ -552,6 +575,8 @@ class _TripStatusPill extends StatelessWidget {
 class _ActiveTripSheetBody extends StatelessWidget {
   const _ActiveTripSheetBody({
     required this.booking,
+    required this.compactPeek,
+    required this.locationNotice,
     required this.expanded,
     required this.todaName,
     required this.etaFallback,
@@ -572,6 +597,8 @@ class _ActiveTripSheetBody extends StatelessWidget {
   });
 
   final DemoBooking booking;
+  final bool compactPeek;
+  final String? locationNotice;
   final bool expanded;
   final String? todaName;
   final bool etaFallback;
@@ -604,6 +631,10 @@ class _ActiveTripSheetBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (!compactPeek && locationNotice != null) ...[
+          Text(locationNotice!, style: AppTypography.caption),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         // The driver's face sits to the left of the destination and
         // their name, so the person carrying the ride is the first
         // thing read rather than a line of caption text under an
@@ -629,28 +660,27 @@ class _ActiveTripSheetBody extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // No arrival time here until one is actually computed;
-                      // the "In progress" chip on the map carries the status.
-                      Expanded(
-                        child: Text(
-                          'To ${booking.destinationName}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    compactPeek
+                        ? _compactTitle
+                        : 'To ${booking.destinationName}',
+                    maxLines: expanded ? null : 1,
+                    overflow: expanded ? null : TextOverflow.ellipsis,
+                    style: compactPeek
+                        ? AppTypography.label
+                        : Theme.of(context).textTheme.titleLarge,
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    etaFallback
+                    compactPeek
+                        ? locationNotice ?? 'To ${booking.destinationName}'
+                        : etaFallback
                         ? 'Route estimate unavailable'
                         : todaName == null
                         ? driverName
                         : '$driverName · $todaName',
+                    maxLines: compactPeek ? 1 : null,
+                    overflow: compactPeek ? TextOverflow.ellipsis : null,
                     style: AppTypography.caption,
                   ),
                 ],
@@ -658,17 +688,19 @@ class _ActiveTripSheetBody extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          !awaitingConfirmation
-              ? 'On the way'
-              : finishing
-              ? 'Finishing your ride…'
-              : canConfirmArrival
-              ? 'Arrived · tap to finish'
-              : 'At your destination',
-          style: AppTypography.bodySm,
-        ),
+        if (!compactPeek) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            !awaitingConfirmation
+                ? 'On the way'
+                : finishing
+                ? 'Finishing your ride…'
+                : canConfirmArrival
+                ? 'Arrived · tap to finish'
+                : 'At your destination',
+            style: AppTypography.bodySm,
+          ),
+        ],
 
         // Detail only. What the ride costs and how far along it is are worth
         // reading, but neither is urgent.
@@ -692,7 +724,10 @@ class _ActiveTripSheetBody extends StatelessWidget {
           ],
         ],
 
-        if (awaitingConfirmation && !finishing && secondsLeft > 0) ...[
+        if (!compactPeek &&
+            awaitingConfirmation &&
+            !finishing &&
+            secondsLeft > 0) ...[
           const SizedBox(height: 4),
           Center(
             child: Text(
@@ -707,7 +742,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
         // something is going wrong inside a stranger's vehicle -- required
         // noticing the sheet could be dragged, and then dragging it. A safety
         // control behind a gesture is not a safety control.
-        const SizedBox(height: AppSpacing.sm),
+        SizedBox(height: compactPeek ? AppSpacing.xs : AppSpacing.sm),
         if (awaitingConfirmation)
           // Finish takes the slot Chat and Call had. The tricycle has stopped
           // and the rider is looking at the driver, so "message" and "call" have
@@ -715,8 +750,8 @@ class _ActiveTripSheetBody extends StatelessWidget {
           // rather than appending keeps the peek the same height at the exact
           // moment the rider is also paying and climbing out.
           ArangButton(
-            label: "I've arrived — finish ride",
-            icon: Icons.flag_outlined,
+            label: compactPeek ? 'Finish ride' : "I've arrived — finish ride",
+            icon: compactPeek ? null : Icons.flag_outlined,
             onPressed: canConfirmArrival && !finishing
                 ? onConfirmArrival
                 : null,
@@ -727,7 +762,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
               Expanded(
                 child: ArangButton(
                   label: 'Chat',
-                  icon: Icons.chat_outlined,
+                  icon: compactPeek ? null : Icons.chat_outlined,
                   variant: ArangButtonVariant.ghost,
                   onPressed: onMessage,
                 ),
@@ -736,14 +771,16 @@ class _ActiveTripSheetBody extends StatelessWidget {
               Expanded(
                 child: ArangButton(
                   label: 'Call',
-                  icon: Icons.call_outlined,
+                  icon: compactPeek ? null : Icons.call_outlined,
                   variant: ArangButtonVariant.ghost,
                   onPressed: onCall,
                 ),
               ),
             ],
           ),
-        if (!awaitingConfirmation && (onShare != null || onGetOffEarly != null))
+        if (!compactPeek &&
+            !awaitingConfirmation &&
+            (onShare != null || onGetOffEarly != null))
           Wrap(
             spacing: AppSpacing.xs,
             children: [
@@ -767,7 +804,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
                 ),
             ],
           ),
-        if (!awaitingConfirmation && stopRequested)
+        if (!compactPeek && !awaitingConfirmation && stopRequested)
           Text(
             'You asked to get off early. Your driver will end the trip where '
             'it is safe to stop.',
@@ -775,6 +812,16 @@ class _ActiveTripSheetBody extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  String get _compactTitle {
+    if (finishing) return 'Finishing ride…';
+    if (awaitingConfirmation) {
+      return secondsLeft > 0
+          ? 'Finishes in ${_countdown(secondsLeft)}'
+          : 'Arrived';
+    }
+    return stopRequested ? 'Stop requested' : driverName;
   }
 }
 
