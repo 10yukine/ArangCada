@@ -150,6 +150,7 @@ class LiveMapView extends StatefulWidget {
     this.boundaries = const [],
     this.routeIsFallback = false,
     this.routeAttribution = '',
+    this.fallbackAboveSheet = false,
     this.useGoogleMap,
     this.showUserLocation = false,
     this.interactive = true,
@@ -172,6 +173,10 @@ class LiveMapView extends StatefulWidget {
 
   /// Credit for the routing provider that produced [route].
   final String routeAttribution;
+
+  /// A bottom sheet covers the map's center. Keep failure and Retry in the
+  /// exposed strip without moving the live canvas, its markers or attribution.
+  final bool fallbackAboveSheet;
 
   /// Pins the renderer to the routing provider selected by a route view.
   /// Other maps continue selecting the current stack when mounted.
@@ -711,14 +716,17 @@ class _LiveMapViewState extends State<LiveMapView> {
       );
     } else if (!AppConfig.isMapTilerConfigured) {
       // No key configured at all -- retrying cannot help.
-      content = const _MapUnavailable();
+      content = _MapUnavailable(aboveSheet: widget.fallbackAboveSheet);
     } else if (_styleFailed) {
       // Configured but the style never loaded in time (a real bug this
       // was: a transient network drop or a resume-from-sleep hiccup set
       // this once and there was no way back -- the map stayed dead for the
       // rest of the widget's life). Retry rebuilds a fresh MapLibreMap
       // below, which starts a new load attempt from scratch.
-      content = _MapUnavailable(onRetry: _retry);
+      content = _MapUnavailable(
+        aboveSheet: widget.fallbackAboveSheet,
+        onRetry: _retry,
+      );
     } else {
       content = Stack(
         fit: StackFit.expand,
@@ -872,12 +880,80 @@ class MapAttribution extends StatelessWidget {
 }
 
 class _MapUnavailable extends StatelessWidget {
-  const _MapUnavailable({this.onRetry});
+  const _MapUnavailable({required this.aboveSheet, this.onRetry});
 
+  final bool aboveSheet;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
+    if (aboveSheet) {
+      final iconRetry =
+          MediaQuery.sizeOf(context).width <= 390 &&
+          MediaQuery.textScalerOf(context).scale(14) > 20;
+      return ColoredBox(
+        color: AppColors.neutralFill,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Retry is the affordance when a renderer can be restarted.
+                // Don't let a second, decorative icon displace its label.
+                if (onRetry == null) ...[
+                  Icon(
+                    Icons.map_outlined,
+                    size: 20,
+                    color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                ],
+                Flexible(
+                  child: Text(
+                    'Map unavailable',
+                    style: AppTypography.bodySm.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (onRetry != null) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  if (iconRetry)
+                    IconButton(
+                      tooltip: 'Retry map',
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh_rounded),
+                    )
+                  else
+                    Tooltip(
+                      message: 'Retry map',
+                      child: TextButton(
+                        onPressed: onRetry,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                          ),
+                        ),
+                        child: const Text('Retry'),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return ColoredBox(
       color: AppColors.neutralFill,
       child: Center(

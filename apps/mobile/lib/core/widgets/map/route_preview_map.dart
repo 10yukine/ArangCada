@@ -35,6 +35,7 @@ class RoutePreviewMap extends ConsumerStatefulWidget {
     this.height = 190,
     this.borderRadius,
     this.showCaption = true,
+    this.fallbackAboveSheet = false,
     this.interactive = false,
     this.controller,
     this.boundaries = const [],
@@ -51,6 +52,7 @@ class RoutePreviewMap extends ConsumerStatefulWidget {
 
   /// Off when the map fills a screen and the caption lives in a sheet below.
   final bool showCaption;
+  final bool fallbackAboveSheet;
   final bool interactive;
   final LiveMapViewController? controller;
   final List<MapBoundary> boundaries;
@@ -164,6 +166,7 @@ class _RoutePreviewMapState extends ConsumerState<RoutePreviewMap> {
 
     final map = LiveMapView(
       useGoogleMap: _useGoogleMap,
+      fallbackAboveSheet: widget.fallbackAboveSheet,
       controller: widget.controller,
       center: midpoint,
       height: widget.height,

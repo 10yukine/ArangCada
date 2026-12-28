@@ -487,7 +487,7 @@ void main() {
     expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
     expect(
       tester.getRect(message).top -
-          tester.getRect(find.text('Your location')).bottom,
+          tester.getRect(find.text('GPS unavailable')).bottom,
       lessThan(52),
       reason: 'Do not reserve an empty map before the reason',
     );
@@ -497,6 +497,29 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'the location heading and status stack instead of clipping at 200%',
+    (tester) async {
+      gps.allowed = false;
+      await showDashboard(tester, width: 320, textScale: 2);
+      await tester.pump();
+      final title = find.text('Your location');
+      final status = find.text('GPS unavailable');
+      await tester.scrollUntilVisible(
+        title,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.widget<Text>(title).maxLines, isNull);
+      expect(
+        tester.getRect(title).bottom,
+        lessThanOrEqualTo(tester.getRect(status).top),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'denied GPS never prompts on dashboard timers, retry still works',

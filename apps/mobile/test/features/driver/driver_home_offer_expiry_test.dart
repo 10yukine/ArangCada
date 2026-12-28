@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/app/theme/app_theme.dart';
+import 'package:arangcada/app/theme/app_colors.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
@@ -11,11 +12,17 @@ import 'package:arangcada/features/driver/driver_documents_card.dart';
 import 'package:arangcada/data/repositories/location_repository.dart';
 import 'package:arangcada/core/geo/haversine.dart';
 import 'package:arangcada/core/widgets/map/live_map_view.dart';
+import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
+import 'package:arangcada/config/app_config.dart';
+import 'package:arangcada/demo/demo_data.dart';
 import 'package:arangcada/domain/models/app_notification.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
+import 'package:maplibre_gl/maplibre_gl.dart' as ml;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -323,6 +330,199 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final (viewport, scale) in const [
+    (Size(360, 800), 1.0),
+    (Size(360, 800), 2.0),
+    (Size(320, 568), 2.0),
+  ]) {
+    testWidgets(
+      'route status and background warning remain above the driver sheet at ${viewport.width}dp ${scale}x',
+      (tester) async {
+        final originalDark = AppColors.dark;
+        AppColors.dark = scale == 2;
+        addTearDown(() => AppColors.dark = originalDark);
+        // Run with a literal synthetic MAPTILER_KEY to exercise the actual
+        // style-load timeout/Retry, but never construct a native map or
+        // contact a tile provider in a widget test.
+        final waitForStyle =
+            AppConfig.isMapTilerConfigured && !AppConfig.isGoogleMapsConfigured;
+        if (waitForStyle) {
+          final original = ml.MapLibrePlatform.createInstance;
+          ml.MapLibrePlatform.createInstance = () => _SilentStyleMap();
+          addTearDown(() => ml.MapLibrePlatform.createInstance = original);
+        }
+        tester.view.physicalSize = viewport;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final state =
+            DemoState(
+                initialUser: const DemoUser(
+                  email: 'driver@example.test',
+                  displayName: 'Test Driver',
+                  role: DemoRole.driver,
+                ),
+              )
+              ..setDestination(DemoData.places.last)
+              ..liveDriverLocation = DemoData.places.first.coordinate
+              ..driverGpsForegroundOnly = true;
+        state.driverTrip.status = DriverTripStatus.accepted;
+        addTearDown(state.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              demoStateProvider.overrideWithValue(state),
+              liveRideRepositoryProvider.overrideWithValue(_OpenOffer()),
+              notificationsRepositoryProvider.overrideWithValue(
+                _NoNotifications(),
+              ),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.current,
+              builder: (c, child) => MediaQuery(
+                data: MediaQuery.of(c).copyWith(
+                  textScaler: TextScaler.linear(scale),
+                  padding: const EdgeInsets.only(top: 24, bottom: 24),
+                ),
+                child: child!,
+              ),
+              home: const DriverHomeScreen(),
+            ),
+          ),
+        );
+        for (final phase in [
+          DriverTripStatus.accepted,
+          DriverTripStatus.arrivedAtPickup,
+          DriverTripStatus.inProgress,
+        ]) {
+          state.driverTrip.status = phase;
+          state.driverChanged();
+          await tester.pump();
+          if (waitForStyle) await tester.pump(const Duration(seconds: 16));
+          await tester.pump(); // resolve the measured pickup content height
+          if (scale == 1 && phase != DriverTripStatus.inProgress) {
+            final cancel = find.widgetWithText(TextButton, 'Cancel ride');
+            expect(cancel.hitTestable(), findsOneWidget);
+            final bottom = tester.getRect(cancel).bottom;
+            expect(
+              viewport.height - 24 - bottom,
+              inInclusiveRange(0, 30),
+              reason: 'The resting sheet should end after its actual actions',
+            );
+          }
+          final warning = find.text(
+            'Keep ArangCada open. Background GPS is unavailable.',
+          );
+          final handle = find.byType(SheetDragHandle);
+          void check() {
+            if (!AppConfig.isMapTilerConfigured &&
+                !AppConfig.isGoogleMapsConfigured) {
+              final fallback = find.text('Map unavailable');
+              expect(
+                fallback.hitTestable(),
+                findsOneWidget,
+                reason: phase.name,
+              );
+              expect(
+                tester.getRect(fallback).bottom,
+                lessThan(tester.getRect(warning).top),
+              );
+              expect(
+                find.byTooltip('Center route'),
+                findsNothing,
+                reason: 'No renderer exists to recenter in this build',
+              );
+              expect(
+                find.textContaining('MapTiler'),
+                findsNothing,
+                reason: 'Do not credit a basemap that is not configured',
+              );
+              expect(
+                find.text('Retry'),
+                findsNothing,
+                reason: 'An unconfigured provider cannot be retried',
+              );
+            }
+            if (waitForStyle) {
+              final retry = find.byTooltip('Retry map');
+              final credit = find.textContaining('routing: openrouteservice');
+              final mapStatus = find.text('Map unavailable');
+              expect(mapStatus.hitTestable(), findsOneWidget);
+              expect(retry.hitTestable(), findsOneWidget);
+              expect(credit.hitTestable(), findsOneWidget);
+              expect(
+                tester.widget<Text>(credit).data,
+                contains('OpenStreetMap contributors'),
+              );
+              expect(tester.getSize(retry).height, greaterThanOrEqualTo(48));
+              expect(tester.widget<Text>(credit).maxLines, isNull);
+              expect(
+                tester.getRect(credit).bottom,
+                lessThan(tester.getRect(warning).top),
+              );
+              expect(
+                tester.getRect(mapStatus).bottom,
+                lessThan(tester.getRect(credit).top),
+                reason:
+                    '${phase.name}, ${viewport.width}dp: '
+                    'warning ${tester.getRect(warning)}, '
+                    'handle ${tester.getRect(handle)}, '
+                    'initial snap ${tester.widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet)).initialChildSize}',
+              );
+              expect(
+                tester.getRect(retry).bottom,
+                lessThan(tester.getRect(credit).top),
+              );
+              expect(find.byTooltip('Center route'), findsOneWidget);
+            }
+            expect(warning.hitTestable(), findsOneWidget);
+            expect(
+              tester.getRect(warning).bottom,
+              lessThan(tester.getRect(handle).top),
+            );
+            expect(
+              tester.widget<Text>(warning).style!.fontSize,
+              greaterThanOrEqualTo(14),
+            );
+            if (phase == DriverTripStatus.inProgress) {
+              expect(
+                find.byKey(const Key('sos-open-without-hold')).hitTestable(),
+                findsOneWidget,
+              );
+            }
+            expect(tester.takeException(), isNull);
+          }
+
+          check();
+          await tester.tap(handle);
+          await tester.pumpAndSettle();
+          check();
+          // One accessibility increment restores the intermediate snap. A
+          // second tap would deliberately expand to the full-screen position.
+          tester.widget<SheetDragHandle>(handle).onIncrease!();
+          await tester.pumpAndSettle();
+        }
+        if (waitForStyle) {
+          await tester.tap(find.byTooltip('Retry map'));
+          await tester.pump();
+          expect(find.byTooltip('Retry map'), findsNothing);
+          expect(find.byType(CircularProgressIndicator), findsWidgets);
+          await tester.pump(const Duration(seconds: 16));
+          expect(find.byTooltip('Retry map'), findsOneWidget);
+        }
+        state.driverGpsForegroundOnly = false;
+        state.driverChanged();
+        await tester.pump();
+        expect(
+          find.text('Keep ArangCada open. Background GPS is unavailable.'),
+          findsNothing,
+        );
+        expect(find.text('Maps'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('a live completion countdown disappears at its deadline', (
     tester,
   ) async {
@@ -468,6 +668,17 @@ Future<DemoState> _showOffer(
   );
   await tester.pump();
   return state;
+}
+
+class _SilentStyleMap implements ml.MapLibrePlatform {
+  @override
+  Widget buildView(
+    Map<String, dynamic> creationParams,
+    ml.OnPlatformViewCreatedCallback onPlatformViewCreated,
+    Set<Factory<OneSequenceGestureRecognizer>>? gestureRecognizers,
+  ) => const SizedBox.expand();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _PendingOffer extends _ExpiringRide {

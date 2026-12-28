@@ -748,18 +748,16 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                   onTap: () => context.push('/driver/earnings'),
                 ),
                 const SizedBox(height: AppSpacing.md),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                OverflowBar(
+                  alignment: MainAxisAlignment.spaceBetween,
+                  overflowAlignment: OverflowBarAlignment.start,
+                  spacing: AppSpacing.xs,
+                  overflowSpacing: AppSpacing.xxs,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Your location',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                    Text(
+                      'Your location',
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    const SizedBox(width: AppSpacing.xs),
                     ArangBadge(
                       dashboardFix == null ? 'GPS unavailable' : 'Live GPS',
                       tone: dashboardFix == null
@@ -1223,7 +1221,7 @@ class _PickupModeCard extends ConsumerWidget {
       children: [
         Positioned.fill(
           child: state.liveDriverLocation == null
-              ? const Center(child: Text('Waiting for device GPS…'))
+              ? const _DriverMapStatus('Waiting for device GPS…')
               : RoutePreviewMap(
                   controller: mapController,
                   from: state.liveDriverLocation!,
@@ -1232,6 +1230,7 @@ class _PickupModeCard extends ConsumerWidget {
                   height: double.infinity,
                   borderRadius: BorderRadius.zero,
                   showCaption: false,
+                  fallbackAboveSheet: true,
                   interactive: true,
                 ),
         ),
@@ -1239,7 +1238,13 @@ class _PickupModeCard extends ConsumerWidget {
           alignment: Alignment.bottomCenter,
           child: _DriverMapSheet(
             key: mapController.panelKey,
-            onCenterRoute: () => mapController.fitRoute(),
+            stage: arrived
+                ? DriverTripStatus.arrivedAtPickup
+                : DriverTripStatus.accepted,
+            foregroundOnly: state.driverGpsForegroundOnly,
+            onCenterRoute: state.liveDriverLocation == null
+                ? null
+                : () => mapController.fitRoute(),
             header: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1273,11 +1278,6 @@ class _PickupModeCard extends ConsumerWidget {
                 label: arrived ? 'Start Trip' : 'Arrived at Pickup',
                 onPressed: canArrive ? onAction : null,
               ),
-              if (state.driverGpsForegroundOnly)
-                Text(
-                  'Keep ArangCada open. Background GPS is unavailable.',
-                  style: AppTypography.caption,
-                ),
               if (hint != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(hint, style: AppTypography.caption),
@@ -1346,7 +1346,7 @@ class _DriverTripModeCard extends ConsumerWidget {
       children: [
         Positioned.fill(
           child: state.destination == null
-              ? const Center(child: Text('Trip destination unavailable'))
+              ? const _DriverMapStatus('Trip destination unavailable')
               : RoutePreviewMap(
                   controller: mapController,
                   from: state.pickup.coordinate,
@@ -1354,6 +1354,7 @@ class _DriverTripModeCard extends ConsumerWidget {
                   height: double.infinity,
                   borderRadius: BorderRadius.zero,
                   showCaption: false,
+                  fallbackAboveSheet: true,
                   interactive: true,
                   additionalMarkers: [
                     if (state.liveDriverLocation != null)
@@ -1369,7 +1370,11 @@ class _DriverTripModeCard extends ConsumerWidget {
           alignment: Alignment.bottomCenter,
           child: _DriverMapSheet(
             key: mapController.panelKey,
-            onCenterRoute: () => mapController.fitRoute(),
+            stage: DriverTripStatus.inProgress,
+            foregroundOnly: state.driverGpsForegroundOnly,
+            onCenterRoute: state.destination == null
+                ? null
+                : () => mapController.fitRoute(),
             // Keep SOS separate from the scrolling trip actions, including
             // when the driver reduces the panel to see the map.
             footer: SosHoldButton(onCompleted: onSos),
@@ -1455,11 +1460,6 @@ class _DriverTripModeCard extends ConsumerWidget {
                 label: 'Complete Trip',
                 onPressed: canComplete ? onComplete : null,
               ),
-              if (state.driverGpsForegroundOnly)
-                Text(
-                  'Keep ArangCada open. Background GPS is unavailable.',
-                  style: AppTypography.caption,
-                ),
               if (hint != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(hint, style: AppTypography.caption),
@@ -1514,118 +1514,292 @@ class _PassengerRow extends StatelessWidget {
   }
 }
 
-class _DriverMapSheet extends StatelessWidget {
-  const _DriverMapSheet({
-    required this.header,
-    required this.actions,
-    required this.onCenterRoute,
-    this.footer,
-    super.key,
-  });
-
-  /// Always visible, whether the sheet is expanded or collapsed: enough to
-  /// know who the passenger is and what is happening without touching the
-  /// handle.
-  final Widget header;
-
-  /// Actions stay in the same scroll position as the header, so expanding the
-  /// panel reveals them without recreating their state.
-  final List<Widget> actions;
-  final VoidCallback onCenterRoute;
-  final Widget? footer;
+/// For missing coordinates, place the status in the same exposed part of
+/// the map as the renderer's no-provider/error state.
+class _DriverMapStatus extends StatelessWidget {
+  const _DriverMapStatus(this.message);
+  final String message;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      // The map credit sits on the map, just above the sheet, so a tall
-      // sheet on a small phone at large text can't scroll it out of view.
-      Padding(
-        padding: const EdgeInsets.only(
-          left: 12,
-          right: 20,
-          bottom: AppSpacing.xs,
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: AppTypography.bodySm,
+      ),
+    ),
+  );
+}
+
+/// Both a denied platform permission and an expired tracking lease can cause
+/// this state. Do not attribute it to a particular setting without evidence.
+class _ForegroundGpsNotice extends StatelessWidget {
+  const _ForegroundGpsNotice();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    container: true,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.amberFill,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Expanded(
-              child: Align(
-                alignment: Alignment.bottomLeft,
-                child: _VisibleMapAttribution(),
-              ),
+            Icon(
+              Icons.location_off_outlined,
+              color: AppColors.amberText,
+              size: 20,
             ),
             const SizedBox(width: AppSpacing.xs),
-            SizedBox.square(
-              dimension: AppSizes.minTapTarget,
-              child: ArangIconButton(
-                icon: Icons.center_focus_strong,
-                tooltip: 'Center route',
-                onPressed: onCenterRoute,
+            Expanded(
+              child: Text(
+                'Keep ArangCada open. Background GPS is unavailable.',
+                style: AppTypography.bodySm.copyWith(
+                  color: AppColors.amberText,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
         ),
       ),
-      Flexible(
-        fit: FlexFit.loose,
-        child: ResizableSheetPanel(
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(AppRadii.sheet),
+    ),
+  );
+}
+
+class _DriverMapSheet extends StatefulWidget {
+  const _DriverMapSheet({
+    required this.stage,
+    required this.header,
+    required this.actions,
+    required this.onCenterRoute,
+    required this.foregroundOnly,
+    this.footer,
+    super.key,
+  });
+
+  final DriverTripStatus stage;
+
+  /// Identity and current status appear before the trip actions.
+  final Widget header;
+
+  /// Actions stay in the same scroll position as the header, so expanding the
+  /// panel reveals them without recreating their state.
+  final List<Widget> actions;
+  final VoidCallback? onCenterRoute;
+  final bool foregroundOnly;
+  final Widget? footer;
+
+  @override
+  State<_DriverMapSheet> createState() => _DriverMapSheetState();
+}
+
+class _DriverMapSheetState extends State<_DriverMapSheet> {
+  final _bodyKey = GlobalKey();
+  double? _bodyHeight;
+  bool _measurePending = false;
+
+  // Size the resting pickup sheet to its actual rendered content. Do not
+  // duplicate text layout or guess heights for optional actions/long names.
+  // Measuring after layout never interferes with the user's scroll position.
+  void _scheduleMeasure() {
+    if (_measurePending || widget.footer != null) return;
+    _measurePending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measurePending = false;
+      if (!mounted || widget.footer != null) return;
+      final size = _bodyKey.currentContext?.size;
+      if (size == null ||
+          (_bodyHeight != null && (_bodyHeight! - size.height).abs() <= .5)) {
+        return;
+      }
+      setState(() => _bodyHeight = size.height);
+    });
+  }
+
+  // Keep a readable strip of map above the *entire* overlay, including
+  // multi-line attribution, large text, a GPS warning, and the actual SOS
+  // footer. Users may still expand the sheet to intentionally cover the map.
+  double _restingExtent(
+    BuildContext context,
+    double room,
+    double minimum,
+    double safe,
+  ) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final preferred =
+        MediaQuery.sizeOf(context).height < 720 && scaler.scale(1) > 1.15
+        ? .8
+        : .66;
+    if (room <= 0) return preferred.clamp(minimum + .02, .94);
+    final visibleStrip = (2 * scaler.scale(20) + AppSpacing.md).clamp(
+      64.0,
+      double.infinity,
+    );
+    final maxRest = (1 - visibleStrip / room).clamp(.30, preferred);
+    final height = widget.footer == null ? _bodyHeight : null;
+    final contentRest = height == null
+        ? maxRest
+        : (height + AppSizes.minTapTarget + safe) / room;
+    return contentRest.clamp(0.0, maxRest).clamp(minimum + .02, .94);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final footer = widget.footer;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The map credit sits on the map, just above the sheet, so a tall
+        // sheet on a small phone at large text can't scroll it out of view.
+        if (widget.onCenterRoute != null &&
+            (AppConfig.isMapTilerConfigured ||
+                (AppConfig.isGoogleMapsConfigured && useGoogleStack)))
+          Padding(
+            padding: const EdgeInsets.only(
+              left: 12,
+              right: 20,
+              bottom: AppSpacing.xs,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.shadowLight,
-                blurRadius: 10,
-                offset: Offset(0, -4),
-              ),
-            ],
-          ),
-          minimum: .28,
-          // A small phone at large text needs more of the screen to show the
-          // trip buttons without scrolling the last one against the edge.
-          resting:
-              MediaQuery.sizeOf(context).height < 720 &&
-                  MediaQuery.textScalerOf(context).scale(1) > 1.15
-              ? .8
-              : .66,
-          dismissible: false,
-          tapRestToMin: true,
-          footer: footer == null
-              ? null
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    20,
-                    AppSpacing.xs,
-                    20,
-                    AppSpacing.sm,
-                  ),
-                  child: footer,
-                ),
-          builder: (context) => Padding(
-            // Room under the last button, above the phone's gesture bar.
-            padding: EdgeInsets.fromLTRB(
-              20,
-              0,
-              20,
-              AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                header,
-                const SizedBox(height: AppSpacing.md),
-                ...actions,
+                const Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: _VisibleMapAttribution(),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                SizedBox.square(
+                  dimension: AppSizes.minTapTarget,
+                  child: ArangIconButton(
+                    icon: Icons.center_focus_strong,
+                    tooltip: 'Center route',
+                    onPressed: widget.onCenterRoute,
+                  ),
+                ),
               ],
             ),
           ),
+        if (widget.foregroundOnly)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              0,
+              AppSpacing.sm,
+              AppSpacing.xs,
+            ),
+            child: _ForegroundGpsNotice(),
+          ),
+        Flexible(
+          fit: FlexFit.loose,
+          child: LayoutBuilder(
+            builder: (context, bounds) {
+              _scheduleMeasure();
+              final room = bounds.maxHeight;
+              // A fractional minimum alone can be shorter than the 48dp drag
+              // handle once the large-text warning, credit and SOS are laid out.
+              final safe = footer == null
+                  ? MediaQuery.paddingOf(context).bottom
+                  : 0.0;
+              final minimum = room > 0
+                  ? ((AppSizes.minTapTarget + safe + 4) / room).clamp(.28, .82)
+                  : .28;
+              return MediaQuery.removePadding(
+                context: context,
+                removeBottom: footer != null,
+                child: ResizableSheetPanel(
+                  // Pickup, arrival and the active trip have different actions.
+                  // Start each new stage at its own measured resting size;
+                  // do not carry an old user-snapped fraction into it.
+                  key: ValueKey(widget.stage),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(AppRadii.sheet),
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.shadowLight,
+                        blurRadius: 10,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
+                  ),
+                  minimum: minimum,
+                  resting: _restingExtent(context, room, minimum, safe),
+                  dismissible: false,
+                  tapRestToMin: true,
+                  builder: (context) {
+                    final body = Padding(
+                      key: footer == null ? _bodyKey : null,
+                      // Room under the last button, above the phone's gesture bar.
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        0,
+                        20,
+                        AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          widget.header,
+                          const SizedBox(height: AppSpacing.md),
+                          ...widget.actions,
+                        ],
+                      ),
+                    );
+                    if (footer != null) return body;
+                    return NotificationListener<SizeChangedLayoutNotification>(
+                      onNotification: (_) {
+                        _scheduleMeasure();
+                        return false;
+                      },
+                      child: SizeChangedLayoutNotifier(child: body),
+                    );
+                  },
+                ),
+              );
+            },
+          ),
         ),
-      ),
-    ],
-  );
+        // Reserve the real height of SOS before calculating the sheet snaps.
+        // A percentage of screen height cannot guarantee this at 200% text.
+        if (footer != null)
+          ColoredBox(
+            color: AppColors.surface,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  20,
+                  AppSpacing.xs,
+                  20,
+                  AppSpacing.sm,
+                ),
+                child: footer,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 class _VisibleMapAttribution extends StatelessWidget {
@@ -1643,8 +1817,8 @@ class _VisibleMapAttribution extends StatelessWidget {
         child: Text(
           AppConfig.isGoogleMapsConfigured && useGoogleStack
               ? 'Routing: Google Routes API'
-              : '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
-          style: TextStyle(fontSize: 9, color: AppColors.textMuted),
+              : '© MapTiler © OpenStreetMap contributors · routing: openrouteservice when available',
+          style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
         ),
       ),
     );
