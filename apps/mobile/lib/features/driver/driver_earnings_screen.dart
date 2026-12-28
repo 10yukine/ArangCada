@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/theme/app_dimensions.dart';
 import '../../core/format/money_format.dart';
+import '../../core/widgets/empty_state_card.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/remote/supabase_ride_repository.dart';
 
@@ -107,10 +108,13 @@ class _DriverEarningsScreenState extends ConsumerState<DriverEarningsScreen> {
           listenable: Listenable.merge([state, rides]),
           builder: (context, _) {
             if (rides == null) {
-              return const Center(
-                child: Text(
-                  'Connect your driver account to see real earnings.',
-                ),
+              // Same empty state as the other screens, with its padding: the
+              // bare text ran to the screen edges on a small phone.
+              return const EmptyStateCard(
+                fullPage: true,
+                icon: Icons.payments_outlined,
+                title: 'Earnings unavailable',
+                message: 'Connect your driver account to see real earnings.',
               );
             }
             final completed = rides.trips
