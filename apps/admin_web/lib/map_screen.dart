@@ -469,7 +469,10 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
                               const SizedBox(width: 7),
                               Text(
                                 styleReady ? 'Map connected' : 'Loading map…',
-                                style: Theme.of(context).textTheme.labelLarge,
+                                // The pill stays white over the map in both
+                                // themes, so its text stays dark too.
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(color: AdminColors.ink),
                               ),
                             ],
                           ),
