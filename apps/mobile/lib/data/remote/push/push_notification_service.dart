@@ -74,14 +74,15 @@ class PushNotificationService {
   static Future<void> bootstrap() async {
     if (!_supportsPush || _initialized) return;
     try {
-      await Firebase.initializeApp();
+      await _initialize();
     } catch (_) {
-      // No google-services.json, or Firebase project not reachable: push is
-      // simply unavailable this session. Every other feature (Supabase
-      // dispatch, chat, SOS, fare) does not depend on this succeeding.
+      // A broken notification plugin or channel must not block runApp.
       return;
     }
+  }
 
+  static Future<void> _initialize() async {
+    await Firebase.initializeApp();
     FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
@@ -101,7 +102,11 @@ class PushNotificationService {
 
     FirebaseMessaging.onMessage.listen((message) {
       unawaited(_recordNotification(message));
-      unawaited(_showForegroundNotification(message));
+      unawaited(
+        _showForegroundNotification(message).catchError((Object _) {
+          // A blocked channel cannot prevent the in-app inbox from working.
+        }),
+      );
     });
     FirebaseMessaging.onMessageOpenedApp.listen((message) {
       // The OS already showed this one (the app was backgrounded or
@@ -114,7 +119,15 @@ class PushNotificationService {
     final initialMessage = await FirebaseMessaging.instance.getInitialMessage();
     if (initialMessage != null) {
       unawaited(_recordNotification(initialMessage));
-      _navigateForData(initialMessage.data);
+      queueLaunchTap(initialMessage.data);
+    } else {
+      final launch = await _localNotifications
+          .getNotificationAppLaunchDetails();
+      final payload = launch?.notificationResponse?.payload;
+      if (launch?.didNotificationLaunchApp == true && payload != null) {
+        final data = jsonDecode(payload);
+        if (data is Map<String, dynamic>) queueLaunchTap(data);
+      }
     }
 
     _initialized = true;
@@ -126,6 +139,9 @@ class PushNotificationService {
   /// refresh for the lifetime of the app process.
   static Future<void> registerForSession(SupabaseClient client) async {
     if (!_supportsPush || !_initialized) return;
+    final userId = client.auth.currentUser?.id;
+    if (userId == null) return;
+    bool current() => userId == client.auth.currentUser?.id;
     try {
       await FirebaseMessaging.instance.requestPermission(
         alert: true,
@@ -133,15 +149,18 @@ class PushNotificationService {
         sound: true,
       );
       final token = await FirebaseMessaging.instance.getToken();
+      if (!current()) return;
       if (token != null) await _syncToken(client, token);
+      if (!current()) return;
       // Replace, never accumulate: a stale listener from an earlier
       // reauthenticate() in this same session would otherwise keep syncing
       // tokens against whatever SupabaseClient it closed over.
       await _tokenRefreshSub?.cancel();
+      if (!current()) return;
       _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((
         refreshed,
       ) {
-        unawaited(_syncToken(client, refreshed));
+        if (current()) unawaited(_syncToken(client, refreshed));
       });
     } catch (_) {
       // Token registration is a best-effort convenience layer; a failure
@@ -153,25 +172,28 @@ class PushNotificationService {
   /// now-signed-out account's ride-offer pushes.
   static Future<void> unregisterForSession(SupabaseClient client) async {
     final token = _registeredToken;
-    if (!_supportsPush || token == null) return;
+    if (!_supportsPush) return;
+    _registeredToken = null;
+    final subscription = _tokenRefreshSub;
+    _tokenRefreshSub = null;
+    await subscription?.cancel();
+    if (token == null) return;
     try {
       await client.rpc('unregister_push_token', params: {'p_fcm_token': token});
     } catch (_) {
       // Best-effort: an unreachable backend during sign-out must not block it.
-    } finally {
-      _registeredToken = null;
-      await _tokenRefreshSub?.cancel();
-      _tokenRefreshSub = null;
     }
   }
 
   static Future<void> _syncToken(SupabaseClient client, String token) async {
+    final owner = client.auth.currentUser?.id;
+    if (owner == null) return;
     try {
       await client.rpc(
         'register_push_token',
         params: {'p_fcm_token': token, 'p_platform': 'android'},
       );
-      _registeredToken = token;
+      if (client.auth.currentUser?.id == owner) _registeredToken = token;
     } catch (_) {
       // Retried automatically on the next onTokenRefresh/app-open; a single
       // failed sync must not surface to the user.
@@ -211,6 +233,30 @@ class PushNotificationService {
   static Future<void> dismissForTrip(String tripId) =>
       _localNotifications.cancel(id: _notificationId(tripId));
 
+  // Startup precedes both runApp and profile restoration. Keep only a
+  // whitelisted destination, never a route supplied by the message.
+  static String? _launchPath;
+
+  static void queueLaunchTap(Map<String, dynamic> data) {
+    _launchPath = _destination(data);
+  }
+
+  static String? takeLaunchPath() {
+    final path = _launchPath;
+    _launchPath = null;
+    return path;
+  }
+
+  static String _destination(Map<String, dynamic> data) {
+    if (data['target_role'] == 'commuter') return '/trips';
+    if (data['type'] == 'document_expiring') return '/profile/driver-documents';
+    if (data['target_role'] == 'driver') return '/driver';
+    return switch (data['type']) {
+      'ride_offer' || 'ride_cancelled' || 'ride_expired' => '/driver',
+      _ => '/trips',
+    };
+  }
+
   static void _navigateForPayload(String payload) {
     try {
       final data = jsonDecode(payload) as Map<String, dynamic>;
@@ -222,37 +268,17 @@ class PushNotificationService {
 
   static void _navigateForData(Map<String, dynamic> data) {
     final context = rootNavigatorKey.currentContext;
-    if (context == null) return;
-    final targetRole = data['target_role'] as String?;
-    if (targetRole == 'commuter') {
-      GoRouter.of(context).go('/trips');
+    if (context == null) {
+      queueLaunchTap(data);
       return;
     }
-    if (data['type'] == 'document_expiring') {
+    final path = _destination(data);
+    if (path == '/profile/driver-documents') {
       GoRouter.of(context)
-        ..go('/driver') // where Back leads
-        ..push('/profile/driver-documents');
-      return;
-    }
-    if (targetRole == 'driver') {
-      GoRouter.of(context).go('/driver');
-      return;
-    }
-    final type = data['type'] as String?;
-    switch (type) {
-      case 'ride_offer':
-      case 'ride_cancelled':
-      case 'ride_expired':
-        // The driver dashboard already renders the live offer/cancellation
-        // state the moment Supabase Realtime delivers it; the push only
-        // needs to bring the app to that screen.
-        GoRouter.of(context).go('/driver');
-      default:
-        // Commuter-side status changes (driver assigned, arrived, trip
-        // started) already have a one-tap "Resume" to the exact right
-        // screen from Trips, reusing that existing, tested routing instead
-        // of duplicating a per-status deep-link table here.
-        GoRouter.of(context).go('/trips');
+        ..go('/driver')
+        ..push(path);
+    } else {
+      GoRouter.of(context).go(path);
     }
   }
 

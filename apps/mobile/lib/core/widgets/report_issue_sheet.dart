@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import 'arang_dialog.dart';
+import 'resizable_modal_sheet.dart';
 
 /// A non-emergency complaint category, paired with the server-side value
 /// `create_complaint()` expects (`supabase/migrations/20260905020000_complaints.sql`).
@@ -70,13 +72,22 @@ Future<void> _confirmBlock(
   final messenger = ScaffoldMessenger.of(context);
   try {
     await onBlock();
+    if (!messenger.mounted) return;
     messenger.showSnackBar(
       const SnackBar(content: Text('Blocked. Any trip now under way goes on.')),
     );
-  } catch (_) {
+  } catch (error) {
+    if (!messenger.mounted) return;
+    final unavailable =
+        error is PostgrestException &&
+        const {'PGRST202', '42883'}.contains(error.code);
     messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Not blocked. Check your connection and try again.'),
+      SnackBar(
+        content: Text(
+          unavailable
+              ? 'Nobody was blocked. Contact your LGU/TODA office for help while in-app blocking is unavailable.'
+              : 'Block not confirmed. Check Reports and blocks in Profile or contact your LGU/TODA office.',
+        ),
       ),
     );
   }
@@ -112,13 +123,11 @@ Future<void> showReportIssueFlow({
   final other = driver ? 'commuter' : 'driver';
   var block = false;
 
-  final submitted = await showModalBottomSheet<bool>(
+  final submitted = await showResizableSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
+    resting: .84,
     builder: (sheetContext) => StatefulBuilder(
-      builder: (context, setSheetState) => SingleChildScrollView(
+      builder: (context, setSheetState) => Padding(
         padding: EdgeInsets.fromLTRB(
           AppSpacing.lg,
           AppSpacing.xs,

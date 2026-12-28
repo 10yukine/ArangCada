@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../domain/models/demo_user.dart';
 import '../../domain/models/fare_class_claim.dart';
 import '../repositories/auth_repository.dart';
@@ -15,7 +17,8 @@ class MockAuthRepository implements AuthRepository {
 
   final DemoState _state;
 
-  static const accounts = <DemoAccount>[
+  static const accounts = kDebugMode ? _debugAccounts : <DemoAccount>[];
+  static const _debugAccounts = <DemoAccount>[
     DemoAccount(
       user: DemoUser(
         email: 'commuter@arangcada.demo',

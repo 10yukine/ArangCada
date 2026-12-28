@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/widgets/adaptive_screen_frame.dart';
 import '../data/providers/repository_providers.dart';
+import '../data/remote/push/push_notification_service.dart';
 import '../domain/models/demo_user.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/reset_password_screen.dart';
@@ -133,10 +134,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 
       final user = demoState.currentUser;
       if (path == '/splash') {
+        final launch = PushNotificationService.takeLaunchPath();
         if (user == null) return '/login';
         if (user.needsPhoneSetup) return '/complete-mobile-profile';
         if (user.needsPhoneVerification) return '/verify-phone';
-        return user.role == DemoRole.commuter ? '/home' : '/driver';
+        if (user.role == DemoRole.commuter) {
+          return launch == '/trips' ? '/trips' : '/home';
+        }
+        return launch == '/profile/driver-documents' ? launch : '/driver';
       }
       final isAuthPath =
           path == '/login' ||

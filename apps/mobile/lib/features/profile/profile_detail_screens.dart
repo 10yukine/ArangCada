@@ -126,6 +126,10 @@ class AppSettingsScreen extends ConsumerWidget {
         Text('Theme', style: AppTypography.h2),
         const SizedBox(height: AppSpacing.xs),
         SegmentedButton<Appearance>(
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: AppColors.primary,
+            selectedForegroundColor: AppColors.onPrimary,
+          ),
           showSelectedIcon: false,
           expandedInsets: EdgeInsets.zero,
           segments: [
@@ -139,33 +143,7 @@ class AppSettingsScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xl),
         Text('Text size', style: AppTypography.h2),
         const SizedBox(height: AppSpacing.xs),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              RadioGroup<TextSize>(
-                groupValue: ref.watch(textSizeProvider),
-                onChanged: (size) =>
-                    ref.read(textSizeProvider.notifier).choose(size!),
-                child: Column(
-                  children: [
-                    for (final size in TextSize.values)
-                      RadioListTile<TextSize>(
-                        contentPadding: EdgeInsets.zero,
-                        value: size,
-                        title: Text(size.label),
-                      ),
-                  ],
-                ),
-              ),
-              Text(
-                'If your phone already uses larger text, the larger of the two '
-                'is used.',
-                style: AppTypography.caption,
-              ),
-            ],
-          ),
-        ),
+        const SectionCard(child: _TextSizeControl()),
         const SizedBox(height: AppSpacing.xl),
         // Notification *settings* live here. The notification list itself is
         // reached from the dashboard bell, so the profile has no duplicate
@@ -300,6 +278,101 @@ class AppSettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class _TextSizeControl extends ConsumerStatefulWidget {
+  const _TextSizeControl();
+
+  @override
+  ConsumerState<_TextSizeControl> createState() => _TextSizeControlState();
+}
+
+class _TextSizeControlState extends ConsumerState<_TextSizeControl> {
+  final _focus = FocusNode(debugLabel: 'Text size slider');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = ref.watch(textSizeProvider);
+    final choices = TextSize.values;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '${size.label} · ${(size.scale * 100).round()}%',
+          style: AppTypography.displaySm,
+        ),
+        Semantics(
+          label: 'Text size',
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: AppColors.primary,
+              inactiveTrackColor: AppColors.borderStrong,
+              activeTickMarkColor: AppColors.onPrimary,
+              inactiveTickMarkColor: AppColors.textSecondary,
+              tickMarkShape: const RoundSliderTickMarkShape(tickMarkRadius: 3),
+            ),
+            child: Slider(
+              focusNode: _focus,
+              value: size.index.toDouble(),
+              min: 0,
+              max: (choices.length - 1).toDouble(),
+              divisions: choices.length - 1,
+              label: size.label,
+              semanticFormatterCallback: (value) =>
+                  choices[value.round()].label,
+              onChanged: (value) => ref
+                  .read(textSizeProvider.notifier)
+                  .choose(choices[value.round()]),
+            ),
+          ),
+        ),
+        ExcludeSemantics(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              for (final (index, label) in const [
+                'Regular',
+                '+',
+                '++',
+                '+++',
+              ].indexed)
+                Flexible(
+                  child: SizedBox(
+                    width: 64,
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      softWrap: false,
+                      style: AppTypography.label.copyWith(
+                        fontSize: 12,
+                        color: size.index == index
+                            ? AppColors.primary
+                            : AppColors.textSecondary,
+                        fontWeight: size.index == index
+                            ? FontWeight.w700
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'If your phone already uses larger text, the larger of the two is used (up to 130%).',
+          style: AppTypography.caption,
+        ),
       ],
     );
   }

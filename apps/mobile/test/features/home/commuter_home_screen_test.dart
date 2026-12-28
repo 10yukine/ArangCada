@@ -41,9 +41,10 @@ class _LocationSpy implements LocationRepository {
   final bool fail;
   final GeoCoordinate coordinate;
   int requests = 0;
+  bool granted = false;
 
   @override
-  Future<bool> hasPermission() async => false;
+  Future<bool> hasPermission() async => granted;
 
   @override
   Future<LocationFix> currentLocation() async {
@@ -372,10 +373,30 @@ void main() {
     expect(find.text('Calamba Crossing Terminal'), findsNothing);
   });
 
+  testWidgets('a denied GPS request is not repeated by silent home refresh', (
+    tester,
+  ) async {
+    final location = _LocationSpy(fail: true);
+    await render(
+      tester,
+      user: const DemoUser(
+        email: 'user@example.test',
+        displayName: 'Test',
+        role: DemoRole.commuter,
+      ),
+      location: location,
+    );
+    await tester.pump(const Duration(seconds: 30));
+    expect(location.requests, 1);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(location.requests, 2);
+  });
+
   testWidgets('GPS refreshes while the home screen remains open', (
     tester,
   ) async {
-    final location = _LocationSpy();
+    final location = _LocationSpy()..granted = true;
     await render(
       tester,
       user: const DemoUser(

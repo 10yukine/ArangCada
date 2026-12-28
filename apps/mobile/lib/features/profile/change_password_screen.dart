@@ -129,6 +129,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
           padding: const EdgeInsets.all(AppSpacing.lg),
           children: [
             SectionCard(
+              padding: EdgeInsets.zero,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -167,7 +168,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   LabeledTextField(
-                    label: 'Repeat new password',
+                    label: 'Confirm password',
                     hintText: 'Re-enter your new password',
                     controller: _repeat,
                     icon: Icons.lock_outline,

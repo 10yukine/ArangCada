@@ -4,12 +4,52 @@ import 'package:arangcada/app/app.dart';
 import 'package:arangcada/app/router.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/remote/push/push_notification_service.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('cold push waits for restored profile and is consumed once', (
+    tester,
+  ) async {
+    final pending = Completer<void>();
+    final state = DemoState();
+    final container = ProviderContainer(
+      overrides: [
+        demoStateProvider.overrideWithValue(state),
+        sessionRestorationProvider.overrideWith((ref) => pending.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    addTearDown(state.dispose);
+    PushNotificationService.queueLaunchTap({'target_role': 'commuter'});
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const ArangCadaApp(),
+      ),
+    );
+    final router = container.read(appRouterProvider);
+    expect(router.routeInformationProvider.value.uri.path, '/splash');
+    state.setCurrentUser(
+      const DemoUser(
+        email: 'test@example.com',
+        displayName: 'Test',
+        role: DemoRole.commuter,
+        phoneVerified: true,
+      ),
+    );
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/trips');
+    router.go('/splash');
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/home');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final role in DemoRole.values) {
     testWidgets(
       'holds splash while restoring ${role.name}, never flashes login',

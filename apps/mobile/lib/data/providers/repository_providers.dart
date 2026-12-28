@@ -68,8 +68,8 @@ final signInAttemptsProvider = Provider<SignInAttempts>(
   ),
 );
 
-/// The signed-in driver's papers, for the home card. Null for anyone else and
-/// whenever they cannot be read: a card is a reminder, never an error.
+/// Share one request between the driver's dashboard and the records screen.
+/// Only the records screen needs to offer recovery on a failed read.
 final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
   ref,
 ) async {
@@ -78,11 +78,7 @@ final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
     demoStateProvider.select((state) => state.currentUser?.role),
   );
   if (repository == null || role != DemoRole.driver) return null;
-  try {
-    return await repository.load();
-  } catch (_) {
-    return null;
-  }
+  return repository.load();
 }, retry: (_, _) => null);
 
 final savedPlacesRepositoryProvider =
@@ -302,8 +298,8 @@ final locationRepositoryProvider = Provider<LocationRepository>((ref) {
   return const GeolocatorLocationRepository();
 });
 
-/// Under a profile photo: the signed-in person's own average, or that of the
-/// other person on the trip. A failed read shows nothing rather than an error.
+/// Null means the rating is unavailable. A result with a null average means
+/// the account has too few ratings to show an average yet.
 final averageRatingProvider = FutureProvider.autoDispose
     .family<AverageRating?, String?>((ref, tripId) async {
       try {

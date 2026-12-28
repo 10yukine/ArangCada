@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' show ClientException;
 import 'package:image_picker/image_picker.dart';
 
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
+import '../../app/theme/app_typography.dart';
 import '../../core/widgets/empty_state_card.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/repositories/driver_documents_repository.dart';
 import '../../domain/models/demo_user.dart';
@@ -20,14 +25,9 @@ class DriverDocumentsScreen extends ConsumerStatefulWidget {
 }
 
 class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
-  Future<DriverRecords?>? _records;
-
   String? _sending;
 
-  void _reload() => setState(() {
-    _records = ref.read(driverDocumentsRepositoryProvider)?.load();
-    ref.invalidate(driverRecordsProvider);
-  });
+  void _reload() => ref.invalidate(driverRecordsProvider);
 
   void _say(String message) => ScaffoldMessenger.of(
     context,
@@ -38,9 +38,10 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
   Future<void> _sendDocument(String type) async {
     final repository = ref.read(driverDocumentsRepositoryProvider);
     if (repository == null || _sending != null) return;
-    final source = await showModalBottomSheet<ImageSource>(
+    final source = await showResizableSheet<ImageSource>(
       context: context,
-      showDragHandle: true,
+      resting: .36,
+      minimum: .25,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -74,7 +75,12 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     if (DriverDocument.dated.contains(type)) {
       // Shows the card as busy while the photo is read.
       setState(() => _sending = type);
-      final read = await ref.read(expiryReaderProvider)(bytes);
+      DateTime? read;
+      try {
+        read = await ref.read(expiryReaderProvider)(bytes);
+      } catch (_) {
+        // Reading the date is optional. Ask the driver to enter it manually.
+      }
       if (!mounted) return;
       setState(() => _sending = null);
       final now = DateTime.now();
@@ -108,9 +114,44 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       _reload();
     } on DriverDocumentException catch (error) {
       if (mounted) _say(error.message);
+    } catch (_) {
+      if (mounted) {
+        _say('Refresh records to check whether your photo was saved.');
+      }
     } finally {
       if (mounted) setState(() => _sending = null);
     }
+  }
+
+  Future<void> _showDocument(
+    DriverDocumentsRepository repository,
+    DriverDocument document,
+  ) async {
+    final replace = await showResizableSheet<bool>(
+      context: context,
+      resting: .83,
+      minimum: .53,
+      fillBody: true,
+      builder: (_) => _DocumentViewer(
+        repository: repository,
+        document: document,
+        allowReplace: _sending == null,
+      ),
+    );
+    if (!mounted || replace != true) return;
+    // Closing the sheet takes time. Recheck current permissions instead of
+    // trusting the availability of the button when the sheet was opened.
+    final current = ref.read(driverRecordsProvider);
+    if (ref.read(demoStateProvider).currentUser?.role != DemoRole.driver ||
+        !identical(ref.read(driverDocumentsRepositoryProvider), repository) ||
+        current.hasError ||
+        current.isLoading ||
+        current.value?.uploadsAvailable != true ||
+        current.value?.documents.any((d) => d.id == document.id) != true ||
+        _sending != null) {
+      return;
+    }
+    await _sendDocument(document.type);
   }
 
   @override
@@ -125,142 +166,274 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
                 child: Text('These records are available to drivers.'),
               )
             : repository == null
-            ? const Align(
-                alignment: Alignment.topCenter,
-                child: EmptyStateCard(
-                  icon: Icons.description_outlined,
-                  title: 'Records unavailable',
-                  message:
-                      'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
-                ),
+            ? const EmptyStateCard(
+                fullPage: true,
+                icon: Icons.description_outlined,
+                title: 'Records unavailable',
+                message:
+                    'Sign in with your registered driver account to view LGU/TODA records. Demo accounts have no uploaded documents.',
               )
-            : FutureBuilder<DriverRecords?>(
-                future: _records ??= repository.load(),
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (snapshot.hasError) {
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: EmptyStateCard(
-                        icon: Icons.cloud_off,
-                        title: 'Could not load your records',
-                        message: 'Check your connection and try again.',
-                        actionLabel: 'Retry',
-                        onAction: _reload,
-                      ),
-                    );
-                  }
-                  final records = snapshot.data;
-                  if (records == null) {
-                    return Align(
-                      alignment: Alignment.topCenter,
-                      child: EmptyStateCard(
-                        icon: Icons.description_outlined,
-                        title: 'No driver records yet',
-                        message:
-                            'Contact your LGU/TODA office to check your registration.',
-                        actionLabel: 'Refresh',
-                        onAction: _reload,
-                      ),
-                    );
-                  }
-                  return ListView(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    children: [
-                      const Text(
-                        'Send a clear photo of each document. Your LGU/TODA office checks it before it counts. You can also bring your papers there and they will add them for you.',
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      _RecordField(
-                        'Registration status',
-                        _status(records.status),
-                      ),
-                      if (records.rejectionReason != null)
-                        _RecordField('Review note', records.rejectionReason),
-                      _RecordField('TODA', records.toda),
-                      _RecordField('Body number', records.bodyNumber),
-                      _RecordField('Plate number', records.plateNumber),
-                      _RecordField('Licence expiry', records.licenceExpiresOn),
+            : _recordsView(repository),
+      ),
+    );
+  }
+
+  Widget _recordsView(DriverDocumentsRepository repository) {
+    final snapshot = ref.watch(driverRecordsProvider);
+    final transient =
+        snapshot.error is TimeoutException ||
+        snapshot.error is SocketException ||
+        snapshot.error is ClientException;
+    // Only retain prior data for a temporary transport failure during refresh.
+    // A denied or changed session must never fall back to old records.
+    final records = snapshot.hasError && !transient ? null : snapshot.value;
+    if (snapshot.isLoading && records == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (snapshot.hasError && records == null) {
+      return EmptyStateCard(
+        fullPage: true,
+        icon: Icons.cloud_off,
+        title: 'Records temporarily unavailable',
+        message: 'Try again later or contact your LGU/TODA office.',
+        actionLabel: 'Retry',
+        onAction: _reload,
+      );
+    }
+
+    if (records == null) {
+      return EmptyStateCard(
+        fullPage: true,
+        icon: Icons.description_outlined,
+        title: 'No driver records yet',
+        message: 'Contact your LGU/TODA office to check your registration.',
+        actionLabel: 'Refresh',
+        onAction: _reload,
+      );
+    }
+    // Keep the first record of each type, just as the viewer and upload flow do.
+    final byType = <String, DriverDocument>{};
+    for (final document in records.documents) {
+      byType.putIfAbsent(document.type, () => document);
+    }
+    final required = DriverDocument.required;
+    final onFile = required.where(byType.containsKey).length;
+    final optional = DriverDocument.labels.keys.where(
+      (type) => !required.contains(type),
+    );
+    final filedExtras = optional.where(byType.containsKey).toList();
+    final missingExtras = optional
+        .where((type) => !byType.containsKey(type))
+        .toList();
+
+    Widget documentRow(String type) {
+      final document = byType[type];
+      final action = _sending == type
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : document != null
+          ? TextButton(
+              onPressed: () => _showDocument(repository, document),
+              child: const Text('Show'),
+            )
+          : !records.uploadsAvailable || snapshot.hasError
+          ? null
+          : TextButton(
+              onPressed: _sending == null && !snapshot.isLoading
+                  ? () => _sendDocument(type)
+                  : null,
+              child: const Text('Add photo'),
+            );
+      // On compact screens reserve the whole text column for the label and
+      // office note; don't squeeze them between a trailing button and padding.
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final stacked =
+              constraints.maxWidth < 350 ||
+              MediaQuery.textScalerOf(context).scale(16) > 20;
+          final details = document == null
+              ? 'Not uploaded'
+              : [
+                  _status(document.status),
+                  ?_expiry(document),
+                  if (document.rejectionReason?.trim().isNotEmpty == true)
+                    document.rejectionReason!,
+                ].join('\n');
+          return ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+            ),
+            title: Text(DriverDocument.labels[type]!),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(details), if (stacked && action != null) action],
+            ),
+            trailing: stacked || action == null
+                ? (document != null && action == null
+                      ? const Icon(Icons.chevron_right)
+                      : null)
+                : action,
+            onTap: document == null
+                ? null
+                : () => _showDocument(repository, document),
+          );
+        },
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      children: [
+        if (snapshot.isLoading) const LinearProgressIndicator(),
+        if (snapshot.hasError) ...[
+          const Text(
+            'Showing the last records you viewed. Refresh before making changes.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: snapshot.isLoading ? null : _reload,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Retry'),
+            ),
+          ),
+        ],
+        _Panel(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: AppSpacing.sm),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xxs,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text('Registration', style: AppTypography.h2),
+                    ),
+                    _RegistrationBadge(records.status),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                if (records.rejectionReason?.trim().isNotEmpty == true)
+                  _RecordField('Review note', records.rejectionReason),
+                _RecordField('TODA', records.toda),
+                _RecordField('Plate number', records.plateNumber),
+                if (records.licenceExpiresOn != null)
+                  _RecordField('Licence expiry', records.licenceExpiresOn),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  title: const Text('Registration details'),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  children: [
+                    _RecordField('Body number', records.bodyNumber),
+                    if (records.licenceExpiresOn == null)
+                      const _RecordField('Licence expiry', null),
+                    if (byType.containsKey('mtop_franchise'))
                       const _RecordField(
                         'MTOP / franchise number',
                         'See your uploaded franchise permit below.',
                       ),
-                      const Divider(),
-                      Text(
-                        'Documents',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      if (records.documents.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: AppSpacing.md,
-                          ),
-                          child: Text('No documents have been uploaded yet.'),
-                        ),
-                      for (final entry in DriverDocument.labels.entries)
-                        Builder(
-                          builder: (context) {
-                            final matches = records.documents.where(
-                              (d) => d.type == entry.key,
-                            );
-                            final document = matches.isEmpty
-                                ? null
-                                : matches.first;
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(entry.value),
-                              subtitle: Text(
-                                document == null
-                                    ? 'Not uploaded'
-                                    : [
-                                        _status(document.status),
-                                        ?_expiry(document),
-                                        if (document.rejectionReason != null)
-                                          document.rejectionReason!,
-                                      ].join('\n'),
-                              ),
-                              trailing: _sending == entry.key
-                                  ? const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : TextButton(
-                                      onPressed: _sending == null
-                                          ? () => _sendDocument(entry.key)
-                                          : null,
-                                      child: Text(
-                                        document == null
-                                            ? 'Add photo'
-                                            : 'Replace',
-                                      ),
-                                    ),
-                              onTap: document == null
-                                  ? null
-                                  : () => showDialog<void>(
-                                      context: context,
-                                      builder: (_) => _DocumentViewer(
-                                        repository: repository,
-                                        document: document,
-                                      ),
-                                    ),
-                            );
-                          },
-                        ),
-                      const SizedBox(height: AppSpacing.sm),
-                      OutlinedButton.icon(
-                        onPressed: _reload,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Refresh records'),
-                      ),
-                    ],
-                  );
-                },
-              ),
-      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Semantics(
+          header: true,
+          child: Text('Required documents', style: AppTypography.h2),
+        ),
+        Text(
+          '$onFile of ${required.length} on file',
+          style: AppTypography.label.copyWith(color: AppColors.primaryText),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          snapshot.hasError
+              ? 'These document details may be out of date.'
+              : records.uploadsAvailable
+              ? 'Send a photo for LGU/TODA review or bring the document to your office.'
+              : 'Tap a document to view it. Bring new or replacement documents to your LGU/TODA office.',
+          style: AppTypography.bodySm,
+        ),
+        if (records.documents.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: AppSpacing.xs),
+            child: Text('No documents have been uploaded yet.'),
+          ),
+        const SizedBox(height: AppSpacing.xs),
+        _Panel(
+          child: Column(
+            children: [
+              for (final type in required) ...[
+                if (type != required.first) const Divider(height: 1),
+                documentRow(type),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        // An existing optional document may carry a rejection or expiry.
+        // Only hide empty slots; all filed items stay directly accessible.
+        _Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (filedExtras.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    AppSpacing.sm,
+                    0,
+                  ),
+                  child: Semantics(
+                    header: true,
+                    child: Text('Optional documents', style: AppTypography.h2),
+                  ),
+                ),
+                for (final type in filedExtras) documentRow(type),
+              ],
+              if (missingExtras.isNotEmpty)
+                ExpansionTile(
+                  title: Text(
+                    filedExtras.isEmpty
+                        ? 'Optional documents'
+                        : 'Other optional documents',
+                  ),
+                  subtitle: Text(
+                    filedExtras.isEmpty
+                        ? 'None on file'
+                        : '${missingExtras.length} not on file',
+                  ),
+                  tilePadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  children: [
+                    for (final type in missingExtras) documentRow(type),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          onPressed: snapshot.isLoading || _sending != null ? null : _reload,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh records'),
+        ),
+      ],
     );
   }
 }
@@ -298,31 +471,95 @@ String _status(String value) => switch (value) {
   _ => 'Status unavailable',
 };
 
+class _RegistrationBadge extends StatelessWidget {
+  const _RegistrationBadge(this.status);
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (fill, ink) = switch (status) {
+      'approved' => (AppColors.greenFill, AppColors.greenDark),
+      'pending' ||
+      'pending_review' => (AppColors.amberFill, AppColors.amberText),
+      'suspended' || 'rejected' => (AppColors.dangerFill, AppColors.dangerDark),
+      _ => (AppColors.neutralFill, AppColors.textSecondary),
+    };
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xs,
+          vertical: AppSpacing.xxs,
+        ),
+        child: Text(
+          _status(status),
+          semanticsLabel: 'Registration status: ${_status(status)}',
+          style: AppTypography.label.copyWith(color: ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: AppColors.surface,
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: AppColors.border),
+      borderRadius: BorderRadius.circular(AppRadii.card),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
 class _RecordField extends StatelessWidget {
   const _RecordField(this.label, this.value);
   final String label;
   final String? value;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(label),
-    subtitle: Text(
-      value == null || value!.trim().isEmpty ? 'Not recorded' : value!,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: Text(label, style: AppTypography.bodySm)),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            value == null || value!.trim().isEmpty ? 'Not recorded' : value!,
+            textAlign: TextAlign.end,
+            style: AppTypography.bodySm.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     ),
   );
 }
 
-class _DocumentViewer extends StatefulWidget {
-  const _DocumentViewer({required this.repository, required this.document});
+class _DocumentViewer extends ConsumerStatefulWidget {
+  const _DocumentViewer({
+    required this.repository,
+    required this.document,
+    required this.allowReplace,
+  });
   final DriverDocumentsRepository repository;
   final DriverDocument document;
+  final bool allowReplace;
 
   @override
-  State<_DocumentViewer> createState() => _DocumentViewerState();
+  ConsumerState<_DocumentViewer> createState() => _DocumentViewerState();
 }
 
-class _DocumentViewerState extends State<_DocumentViewer> {
+class _DocumentViewerState extends ConsumerState<_DocumentViewer> {
   late Future<Uint8List> _bytes;
   MemoryImage? _image;
 
@@ -351,62 +588,129 @@ class _DocumentViewerState extends State<_DocumentViewer> {
     super.dispose();
   }
 
-  Widget _error() => Align(
-    alignment: Alignment.topCenter,
-    child: EmptyStateCard(
-      icon: Icons.broken_image_outlined,
-      title: 'Could not open this document',
-      message:
-          'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
-      actionLabel: 'Retry',
-      onAction: _retry,
-    ),
+  Widget _error() => EmptyStateCard(
+    fullPage: true,
+    icon: Icons.broken_image_outlined,
+    title: 'Could not open this document',
+    message:
+        'Try again. If it still fails, ask your LGU/TODA office to check the uploaded image.',
+    actionLabel: 'Retry',
+    onAction: _retry,
+  );
+
+  Widget _preview() => FutureBuilder<Uint8List>(
+    future: _bytes,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError || !snapshot.hasData) return _error();
+      if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
+        return const EmptyStateCard(
+          fullPage: true,
+          icon: Icons.picture_as_pdf_outlined,
+          title: 'Saved as a PDF',
+          message:
+              'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+        );
+      }
+      _image ??= MemoryImage(snapshot.data!);
+      return Center(
+        child: InteractiveViewer(
+          maxScale: 5,
+          child: Image(
+            image: _image!,
+            width: double.infinity,
+            height: double.infinity,
+            fit: BoxFit.contain,
+            semanticLabel: widget.document.label,
+            errorBuilder: (_, _, _) => _error(),
+          ),
+        ),
+      );
+    },
   );
 
   @override
-  Widget build(BuildContext context) => Dialog.fullscreen(
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(widget.document.label),
-        leading: IconButton(
-          tooltip: 'Close document',
-          icon: const Icon(Icons.close),
-          onPressed: () => Navigator.pop(context),
+  Widget build(BuildContext context) {
+    final snapshot = ref.watch(driverRecordsProvider);
+    final transient =
+        snapshot.error is TimeoutException ||
+        snapshot.error is SocketException ||
+        snapshot.error is ClientException;
+    final current = snapshot.value;
+    final ownsRecord =
+        ref.watch(demoStateProvider).currentUser?.role == DemoRole.driver &&
+        identical(
+          ref.watch(driverDocumentsRepositoryProvider),
+          widget.repository,
+        ) &&
+        (!snapshot.hasError || transient) &&
+        current?.documents.any((d) => d.id == widget.document.id) == true;
+    final canReplace =
+        widget.allowReplace &&
+        ownsRecord &&
+        !snapshot.hasError &&
+        !snapshot.isLoading &&
+        current?.uploadsAvailable == true;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          0,
+          AppSpacing.md,
+          AppSpacing.md,
         ),
-      ),
-      body: SafeArea(
-        child: FutureBuilder<Uint8List>(
-          future: _bytes,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError || !snapshot.hasData) return _error();
-            if (String.fromCharCodes(snapshot.data!.take(4)) == '%PDF') {
-              return const Align(
-                alignment: Alignment.topCenter,
-                child: EmptyStateCard(
-                  icon: Icons.picture_as_pdf_outlined,
-                  title: 'Saved as a PDF',
-                  message:
-                      'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.document.label,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
                 ),
-              );
-            }
-            _image ??= MemoryImage(snapshot.data!);
-            return Center(
-              child: InteractiveViewer(
-                maxScale: 5,
-                child: Image(
-                  image: _image!,
-                  semanticLabel: widget.document.label,
-                  errorBuilder: (_, _, _) => _error(),
+                IconButton(
+                  tooltip: 'Close document',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+            if (ownsRecord) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  child: ColoredBox(
+                    color: AppColors.inputFill,
+                    child: _preview(),
+                  ),
                 ),
               ),
-            );
-          },
+              if (canReplace) ...[
+                const SizedBox(height: AppSpacing.sm),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(context, true),
+                  icon: const Icon(Icons.upload_file_outlined),
+                  label: const Text('Replace'),
+                ),
+              ],
+            ] else
+              const Expanded(
+                child: EmptyStateCard(
+                  fullPage: true,
+                  icon: Icons.description_outlined,
+                  title: 'Document unavailable',
+                  message: 'Close this sheet and refresh your records.',
+                ),
+              ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }

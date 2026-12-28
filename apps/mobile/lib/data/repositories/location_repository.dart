@@ -45,3 +45,22 @@ abstract class LocationRepository {
 
   Future<bool> hasPermission();
 }
+
+extension AutomaticLocation on LocationRepository {
+  /// Polling must not open an Android permission dialog. Only explicit
+  /// actions such as Try again or Go online should request access.
+  Future<LocationFix> automaticFix() async {
+    try {
+      if (await hasPermission()) return currentLocation();
+    } catch (_) {
+      throw const LocationFailure(
+        LocationFailureReason.unavailable,
+        'Could not check location access. Try again.',
+      );
+    }
+    throw const LocationFailure(
+      LocationFailureReason.permissionDenied,
+      'Allow location access to use GPS. Tap Try again or check Settings.',
+    );
+  }
+}

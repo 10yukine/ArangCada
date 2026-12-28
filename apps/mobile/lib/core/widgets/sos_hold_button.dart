@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 import 'arang_dialog.dart';
+import 'resizable_modal_sheet.dart';
 
 class SosHoldButton extends StatefulWidget {
   const SosHoldButton({required this.onCompleted, super.key});
@@ -165,11 +166,9 @@ Future<void> showSafetyReportFlow({
           'Other emergency',
         ];
   String? selectedReason;
-  final submitted = await showModalBottomSheet<bool>(
+  final submitted = await showResizableSheet<bool>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
+    resting: .84,
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheetState) => Padding(
         padding: EdgeInsets.fromLTRB(

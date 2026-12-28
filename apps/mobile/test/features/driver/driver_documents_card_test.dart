@@ -77,6 +77,23 @@ void main() {
         ),
       );
 
+  testWidgets('older servers direct missing paperwork to the office', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      const DriverRecords(
+        status: 'pending_review',
+        documents: [],
+        uploadsAvailable: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Upload documents'), findsNothing);
+    expect(find.text('See documents'), findsOneWidget);
+    expect(find.textContaining('LGU/TODA office'), findsOneWidget);
+  });
+
   testWidgets('a new driver is asked to upload', (tester) async {
     await show(tester, _records([]));
     await tester.pumpAndSettle();

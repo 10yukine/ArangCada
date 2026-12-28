@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:arangcada/app/theme/app_theme.dart';
+import 'package:arangcada/app/theme/app_colors.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/driver_documents_repository.dart';
@@ -29,12 +31,17 @@ const _records = DriverRecords(
 class _Repository implements DriverDocumentsRepository {
   DriverRecords? records = _records;
   bool fail = false;
+  bool timedOut = false;
+  int loads = 0;
   bool imageFail = false;
   int imageRequests = 0;
+  Completer<Uint8List>? imagePending;
   Completer<DriverRecords?>? pending;
 
   @override
   Future<DriverRecords?> load() async {
+    loads++;
+    if (timedOut) throw TimeoutException('transport');
     if (fail) throw StateError('private transport detail');
     return pending == null ? records : pending!.future;
   }
@@ -57,6 +64,7 @@ class _Repository implements DriverDocumentsRepository {
     expect(id, 'doc-a');
     imageRequests++;
     if (imageFail) throw StateError('private signed URL');
+    if (imagePending != null) return imagePending!.future;
     return base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
     );
@@ -91,7 +99,210 @@ void main() {
       ),
       expiryReaderProvider.overrideWithValue((photo) async => onPhoto),
     ],
-    child: const MaterialApp(home: DriverDocumentsScreen()),
+    child: MaterialApp(
+      theme: AppTheme.current,
+      home: const DriverDocumentsScreen(),
+    ),
+  );
+
+  testWidgets(
+    'registration summary and required papers stay visible while optional additions fold away',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'pending_review',
+        toda: 'Test TODA',
+        plateNumber: 'ABC123',
+        bodyNumber: 'Body 14',
+        licenceExpiresOn: '2027-09-01',
+        rejectionReason: 'Bring the original permit',
+        documents: [_document],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Pending review'), findsOneWidget);
+      expect(find.text('Bring the original permit'), findsOneWidget);
+      expect(find.text('2027-09-01'), findsOneWidget);
+      expect(find.text('Body 14'), findsNothing);
+      await tester.tap(find.text('Registration details'));
+      await tester.pumpAndSettle();
+      expect(find.text('Body 14'), findsOneWidget);
+      await tester.tap(find.text('Registration details'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('1 of 4 on file'), 150);
+      expect(find.text('Required documents'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Optional documents'), 180);
+      expect(find.text('Vehicle photo (optional)'), findsNothing);
+      await tester.tap(find.text('Optional documents'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Vehicle photo (optional)'),
+        180,
+      );
+      expect(find.text('Vehicle photo (optional)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'small screen and large text keep long notes and submitted optional records available',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      const note =
+          'The seal on the clearance is not readable. Bring a copy showing the full seal.';
+      repository.records = const DriverRecords(
+        status: 'approved',
+        toda: 'Northern district tricycle operators and drivers association',
+        documents: [
+          DriverDocument(
+            id: 'extra',
+            type: 'barangay_clearance',
+            status: 'rejected',
+            rejectionReason: note,
+          ),
+        ],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.textContaining(note), 100);
+      expect(find.text('Barangay clearance (optional)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.textContaining(note));
+      expect(find.text('Optional documents'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'empty checklists do not count optional records or imply approval',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'unverified',
+        documents: [],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Not verified'), findsOneWidget);
+      expect(find.text('0 of 4 on file'), findsOneWidget);
+      expect(find.text('No documents have been uploaded yet.'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('MTOP / franchise permit'),
+        180,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'MTOP / franchise permit'),
+          matching: find.text('Add photo'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Take a photo'), findsOneWidget);
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Show opens modal with photo and Replace; outside tap and downward drag dismiss',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Show'), 180);
+      expect(find.text('Replace'), findsNothing);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('Replace'), findsOneWidget);
+      await tester.tapAt(const Offset(40, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      final header = find.text('Driver\u2019s licence').last;
+      await tester.fling(header, const Offset(0, 400), 1500);
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(repository.imageRequests, 2);
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
+  testWidgets('sheet keeps loading and PDF fallback honest', (tester) async {
+    repository.imagePending = Completer();
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Show'), 180);
+    await tester.tap(find.text('Show'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    repository.imagePending!.complete(
+      Uint8List.fromList(utf8.encode('%PDF-synthetic')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved as a PDF'), findsOneWidget);
+    expect(find.text('Replace'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close document'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets(
+    'narrow dark theme sheet has no overflow and denial removes actions',
+    (tester) async {
+      AppColors.dark = true;
+      addTearDown(() => AppColors.dark = false);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Show'), 150);
+      await tester.ensureVisible(find.text('Show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.text('Replace'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final sheet = tester.element(find.byType(InteractiveViewer));
+      final container = ProviderScope.containerOf(sheet, listen: false);
+      repository.fail = true;
+      container.invalidate(driverRecordsProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Replace'), findsNothing);
+      expect(find.byType(InteractiveViewer), findsNothing);
+      expect(find.text('Document unavailable'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close document'));
+      await tester.pumpAndSettle();
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'legacy records remain viewable without offering unusable uploads',
+    (tester) async {
+      repository.records = const DriverRecords(
+        status: 'approved',
+        uploadsAvailable: false,
+        documents: [_document],
+      );
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Tap a document to view it'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Driver’s licence'), 200);
+      expect(find.text('Replace'), findsNothing);
+      expect(find.text('Add photo'), findsNothing);
+      await tester.tap(find.text('Driver’s licence'));
+      await tester.pumpAndSettle();
+      expect(repository.imageRequests, 1);
+      expect(find.text('Replace'), findsNothing);
+      expect(repository.submitted, isEmpty);
+    },
   );
 
   testWidgets('shows loading, actual status, missing values and review notes', (
@@ -124,6 +335,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    if (find.text('Replace').evaluate().isNotEmpty) {
+      await tester.tap(find.text('Replace'));
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Take a photo'));
     await tester.pumpAndSettle();
   }
@@ -175,13 +390,59 @@ void main() {
     repository.fail = true;
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
-    expect(find.text('Could not load your records'), findsOneWidget);
+    expect(find.text('Records temporarily unavailable'), findsOneWidget);
     expect(find.textContaining('private transport'), findsNothing);
+    final retry = tester.getRect(find.widgetWithText(FilledButton, 'Retry'));
+    expect(retry.left, greaterThanOrEqualTo(24));
+    expect(retry.center.dx, tester.getCenter(find.byType(Scaffold)).dx);
     repository.fail = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('Test TODA'), findsOneWidget);
   });
+
+  testWidgets(
+    'refresh keeps the previous records read-only on timeout and clears them on denial',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      Future<void> refresh() async {
+        await tester.scrollUntilVisible(find.text('Refresh records'), 250);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Refresh records'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Refresh records'));
+        await tester.pumpAndSettle();
+      }
+
+      repository.timedOut = true;
+      await refresh();
+      expect(repository.loads, 2);
+      expect(find.text('Add photo'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Show'), -200);
+      await tester.ensureVisible(find.text('Show'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.text('Replace'), findsNothing);
+      await tester.tap(find.byTooltip('Close document'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Retry'), -250);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsOneWidget);
+      repository.timedOut = false;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Show'), 200);
+      repository.fail = true;
+      await refresh();
+      expect(find.text('Test TODA'), findsNothing);
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
 
   testWidgets('missing records and demo mode have honest empty states', (
     tester,

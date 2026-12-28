@@ -9,6 +9,7 @@ import '../../core/format/relative_time.dart';
 import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/dashboard_back_button.dart';
 import '../../core/widgets/report_issue_sheet.dart';
+import '../../core/widgets/resizable_modal_sheet.dart';
 import '../../core/widgets/slidable.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../domain/models/chat.dart';
@@ -77,7 +78,10 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
               ),
               Expanded(
                 child: threads.isEmpty
-                    ? _EmptyChats(filtered: _filter == _ChatFilter.unread)
+                    ? _EmptyChats(
+                        filtered: _filter == _ChatFilter.unread,
+                        isDriver: viewerIsDriver,
+                      )
                     : ListView.builder(
                         padding: EdgeInsets.zero,
                         itemCount: threads.length,
@@ -105,8 +109,9 @@ class _ThreadRow extends ConsumerWidget {
   /// options card, with a separate Cancel card beneath it.
   void _showOptions(BuildContext context, WidgetRef ref, ChatThread thread) {
     final repository = ref.read(chatRepositoryProvider);
-    showModalBottomSheet<void>(
+    showResizableSheet<void>(
       context: context,
+      resting: .49,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -334,14 +339,16 @@ class _ThreadRow extends ConsumerWidget {
 }
 
 class _EmptyChats extends StatelessWidget {
-  const _EmptyChats({required this.filtered});
+  const _EmptyChats({required this.filtered, required this.isDriver});
+
+  final bool isDriver;
 
   final bool filtered;
 
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -360,6 +367,8 @@ class _EmptyChats extends StatelessWidget {
             Text(
               filtered
                   ? 'You are all caught up.'
+                  : isDriver
+                  ? 'Your chats with passengers will appear here.'
                   : 'Chats open when a driver is assigned to your ride.',
               textAlign: TextAlign.center,
               style: AppTypography.caption,

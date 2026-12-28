@@ -198,7 +198,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             children: [
                               LabeledTextField(
                                 label: '',
-                                hintText: 'Mobile number or email address',
+                                hintText: 'Phone or email',
                                 controller: _identifierController,
                                 icon: Icons.person_outline,
                                 keyboardType: TextInputType.emailAddress,

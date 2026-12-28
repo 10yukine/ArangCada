@@ -5,39 +5,94 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/providers/repository_providers.dart';
 
-/// A profile photo with its owner's average rating under it: the signed-in
-/// person's own, or the other person's on [tripId].
+/// The badge overlaps the lower edge of the photo. Use [RatedAvatar.own]
+/// for the signed-in account and [tripId] for a trip participant.
 class RatedAvatar extends ConsumerWidget {
-  const RatedAvatar({required this.avatar, this.tripId, super.key});
+  const RatedAvatar({required this.avatar, this.tripId, super.key})
+    : _own = false;
+  const RatedAvatar.own({required this.avatar, super.key})
+    : tripId = null,
+      _own = true;
+
+  final bool _own;
 
   final Widget avatar;
   final String? tripId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final rating = ref.watch(averageRatingProvider(tripId)).value;
-    if (rating == null) return avatar;
-    final average = rating.average;
-    // The server holds an average back until there are three ratings, since one
-    // or two would give away who gave them.
-    final text = average == null ? 'New' : average.toStringAsFixed(1);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
+    // A null trip ID means "me" on the server. Never put my average
+    // beneath a passenger or driver while their trip ID is unavailable.
+    final result = _own || tripId != null
+        ? ref.watch(averageRatingProvider(tripId))
+        : null;
+    final rating = result?.value;
+    final average = rating?.average;
+    final text = rating == null ? '—' : average?.toStringAsFixed(1) ?? 'New';
+    final subject = _own ? 'Your rating' : 'Rating';
+    final label = result?.isLoading == true
+        ? 'Loading rating'
+        : rating == null
+        ? '$subject is unavailable'
+        : average == null
+        ? 'The average appears after three ratings, updated daily.'
+        : '$subject is $text out of 5 from ${rating.total} ratings';
+
+    // Reserve only the part of the badge below the photo. Both children
+    // participate in layout so large text stays inside the tap target.
+    return Stack(
+      alignment: Alignment.bottomCenter,
       children: [
-        avatar,
-        const SizedBox(height: 2),
-        Semantics(
-          label: average == null
-              ? 'No average rating yet'
-              : 'Rated $text out of 5 by ${rating.total} people',
-          excludeSemantics: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (average != null)
-                Icon(Icons.star_rounded, size: 14, color: AppColors.primary),
-              Text(text, style: AppTypography.caption),
-            ],
+        Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.textScalerOf(context).scale(9),
+          ),
+          child: avatar,
+        ),
+        Tooltip(
+          message: label,
+          child: ExcludeSemantics(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+                boxShadow: const [
+                  BoxShadow(
+                    color: AppColors.shadowLight,
+                    blurRadius: 3,
+                    offset: Offset(0, 1),
+                  ),
+                ],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      average == null
+                          ? Icons.star_outline_rounded
+                          : Icons.star_rounded,
+                      size: 13,
+                      color: average == null
+                          ? AppColors.textSecondary
+                          : const Color(0xFFE89A00),
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      text,
+                      style: AppTypography.caption.copyWith(
+                        fontSize: 11,
+                        height: 1.2,
+                        color: AppColors.ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ],

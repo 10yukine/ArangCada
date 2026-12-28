@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:arangcada/data/remote/supabase_driver_documents_repository.dart';
+import 'package:arangcada/data/repositories/driver_documents_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,11 +14,15 @@ void main() {
   late List<http.Request> requests;
   var path = 'driver-a/license.jpg';
   var suspended = false;
+  String? columnError;
+  String? submissionError;
   var missingProfile = false;
   var downloadStatus = 200;
 
   setUp(() async {
     requests = [];
+    columnError = null;
+    submissionError = null;
     path = 'driver-a/license.jpg';
     suspended = false;
     missingProfile = false;
@@ -41,6 +47,26 @@ void main() {
             'created_at': '2026-09-01T00:00:00Z',
           },
         };
+      } else if (request.method == 'POST' &&
+          uri.path.contains('/object/driver-documents/')) {
+        body = {'Key': uri.path.split('/object/').last};
+      } else if (uri.path.endsWith('/rpc/submit_driver_document')) {
+        if (submissionError != null) {
+          return http.Response(
+            jsonEncode({
+              'code': submissionError,
+              'message': 'private server detail',
+            }),
+            403,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        body = {
+          'driver_id': 'driver-a',
+          'document_type': 'drivers_license',
+          'status': 'pending',
+        };
       } else if (uri.path.endsWith('/driver_profiles')) {
         body = missingProfile
             ? null
@@ -54,6 +80,18 @@ void main() {
       } else if (uri.path.endsWith('/profiles')) {
         body = {'status': suspended ? 'suspended' : 'active'};
       } else if (uri.path.endsWith('/driver_documents')) {
+        if (columnError != null &&
+            uri.queryParameters['select']!.contains('expires_on')) {
+          return http.Response(
+            jsonEncode({
+              'code': columnError,
+              'message': 'column driver_documents.expires_on does not exist',
+            }),
+            400,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         body = uri.queryParameters['select'] == 'storage_path'
             ? {'storage_path': path}
             : [
@@ -117,6 +155,84 @@ void main() {
         isNot(contains('storage_path')),
       );
     }
+  });
+
+  test(
+    'older server still shows own records without upload controls',
+    () async {
+      columnError = '42703';
+      final records = (await repository.load())!;
+      expect(records.uploadsAvailable, isFalse);
+      expect(records.plateNumber, 'ABC123');
+      expect(records.documents.single.expiresOn, DateTime(2027, 9, 1));
+      final queries = requests.where(
+        (r) => r.url.path.endsWith('/driver_documents'),
+      );
+      expect(queries, hasLength(2));
+      expect(
+        queries.last.url.queryParameters['select'],
+        isNot(contains('expires_on')),
+      );
+      for (final query in queries) {
+        expect(query.url.queryParameters['driver_id'], 'eq.driver-a');
+        expect(query.method, 'GET');
+      }
+    },
+  );
+
+  test(
+    'uploads a driver photo then links the same path and expiry for review',
+    () async {
+      await repository.submit(
+        type: 'drivers_license',
+        bytes: Uint8List.fromList([0xff, 0xd8, ...List.filled(20, 0)]),
+        expiresOn: DateTime(2028, 3, 1),
+      );
+      expect(requests, hasLength(2));
+      final storagePath = requests.first.url.path
+          .split('/object/driver-documents/')
+          .last;
+      expect(storagePath, startsWith('driver-a/drivers_license-'));
+      expect(storagePath, endsWith('.jpg'));
+      expect(requests.last.url.path, '/rest/v1/rpc/submit_driver_document');
+      expect(jsonDecode(requests.last.body), {
+        'p_document_type': 'drivers_license',
+        'p_storage_path': storagePath,
+        'p_expires_on': '2028-03-01',
+      });
+    },
+  );
+
+  test(
+    'failed submissions give office guidance without exposing server details',
+    () async {
+      for (final code in ['PGRST202', '42501']) {
+        submissionError = code;
+        await expectLater(
+          repository.submit(
+            type: 'vehicle_photo',
+            bytes: Uint8List.fromList([0xff, 0xd8, ...List.filled(20, 0)]),
+          ),
+          throwsA(
+            isA<DriverDocumentException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('LGU/TODA'),
+                isNot(contains('private')),
+                isNot(contains('connection')),
+              ),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
+  test('permission errors never trigger a legacy records query', () async {
+    columnError = '42501';
+    await expectLater(repository.load(), throwsA(isA<PostgrestException>()));
+    expect(requests, hasLength(3));
   });
 
   test('account suspension overrides registration approval state', () async {

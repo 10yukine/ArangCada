@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/providers/repository_providers.dart';
+import 'resizable_modal_sheet.dart';
 
 Uri? tripPhoneUri(String? phone) {
   if (phone == null || !RegExp(r'^\+639[0-9]{9}$').hasMatch(phone)) return null;
@@ -10,10 +11,9 @@ Uri? tripPhoneUri(String? phone) {
 }
 
 void showTripCallSheet(BuildContext context, {String? tripId}) {
-  showModalBottomSheet<void>(
+  showResizableSheet<void>(
     context: context,
-    showDragHandle: true,
-    useSafeArea: true,
+    resting: .49,
     builder: (_) => _TripCallSheet(tripId: tripId),
   );
 }
@@ -73,7 +73,7 @@ class _TripCallSheetState extends ConsumerState<_TripCallSheet> {
   Widget build(BuildContext context) {
     final connected = ref.watch(liveRideRepositoryProvider) != null;
     return SafeArea(
-      child: SingleChildScrollView(
+      child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
