@@ -64,6 +64,15 @@ void main() {
     expect(state.liveDriverLocationReceivedAt, receivedAt);
     expect(state.liveDriverLocationAge, const Duration(seconds: 40));
 
+    // A delayed snapshot must neither move the marker back nor reset its age.
+    state.recordLiveDriverLocation(
+      const GeoCoordinate(latitude: 14.5, longitude: 121.3),
+      driverId: 'driver-1',
+      updatedAt: '2026-10-14T13:33:55+08:00',
+    );
+    expect(state.liveDriverLocation, coordinate);
+    expect(state.liveDriverLocationAge, const Duration(seconds: 40));
+
     // A new timestamp is fresh even if the driver's coordinates are unchanged.
     receive('2026-10-14T05:35:09Z');
     expect(state.liveDriverLocationAge, Duration.zero);

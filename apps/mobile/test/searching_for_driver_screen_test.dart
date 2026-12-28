@@ -12,8 +12,69 @@ import 'package:arangcada/features/booking/searching_for_driver_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 void main() {
+  for (final (status, path) in [
+    (BookingStatus.approaching, '/booking/driver-matched'),
+    (BookingStatus.inProgress, '/trip/active'),
+  ]) {
+    testWidgets('search skips missed steps after reconnect to $status', (
+      tester,
+    ) async {
+      final state = DemoState();
+      final booking = DemoBooking.draft(
+        pickupName: 'Pickup',
+        destinationName: 'Destination',
+        rideType: RideType.special,
+        passengerCount: 1,
+        userFareClass: UserFareClass.regular,
+        paymentMethod: PaymentMethod.cash,
+        fareQuote: const FareCalculator().quote(
+          distanceMeters: 2400,
+          rideType: RideType.special,
+          passengerCount: 1,
+          discountClass: DiscountClass.full,
+        ),
+      )..status = BookingStatus.searching;
+      state.setActiveBooking(booking);
+      // Exercise both a snapshot before the listener and one while open.
+      if (status == BookingStatus.inProgress) booking.status = status;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const SearchingForDriverScreen(),
+          ),
+          GoRoute(path: path, builder: (_, _) => const Text('Recovered')),
+        ],
+      );
+      addTearDown(state.dispose);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(_SearchingRide()),
+            chatRepositoryProvider.overrideWith(
+              (ref) => ref.watch(localChatRepositoryProvider),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pump();
+      if (status == BookingStatus.approaching) {
+        booking.status = status;
+        state.bookingChanged();
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Recovered'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('live search retries dispatch as drivers come online', (
     tester,
   ) async {

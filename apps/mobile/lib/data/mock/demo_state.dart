@@ -68,6 +68,14 @@ class DemoState extends ChangeNotifier {
     required String driverId,
     required String? updatedAt,
   }) {
+    if (_liveLocationDriverId == driverId &&
+        _liveDriverLocationUpdatedAt != null) {
+      final previous = DateTime.tryParse(_liveDriverLocationUpdatedAt!);
+      final incoming = DateTime.tryParse(updatedAt ?? '');
+      if (previous != null && incoming != null && !incoming.isAfter(previous)) {
+        return;
+      }
+    }
     liveDriverLocation = coordinate;
     if (_liveLocationDriverId != driverId ||
         _liveDriverLocationUpdatedAt != updatedAt ||

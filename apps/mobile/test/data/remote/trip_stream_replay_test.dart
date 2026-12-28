@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:arangcada/data/mock/demo_state.dart';
@@ -45,10 +46,12 @@ void main() {
   late DemoState state;
   late SupabaseRideRepository rides;
   var failSnapshot = false;
+  Completer<Map<String, dynamic>>? dispatchReply;
   var tripReads = 0;
   var availabilityReads = 0;
 
   setUp(() async {
+    dispatchReply = null;
     tripReads = 0;
     availabilityReads = 0;
     client = SupabaseClient(
@@ -60,6 +63,9 @@ void main() {
       ),
       httpClient: MockClient((request) async {
         Object? data = [];
+        if (request.url.path.endsWith('/rpc/retry_dispatch')) {
+          data = await dispatchReply!.future;
+        }
         if (request.url.path.endsWith('/trips')) {
           tripReads++;
           if (failSnapshot) {
@@ -168,6 +174,56 @@ void main() {
     // independently of the continuing realtime error.
     expect(availabilityReads, 2);
     expect(state.liveDriverLocation?.latitude, 14.21);
+  });
+
+  Map<String, dynamic> version(String status, int minute) => {
+    ..._trip(status),
+    'updated_at': '2026-12-27T00:0$minute:00Z',
+  };
+
+  test('out-of-order snapshots cannot rewind or reopen a trip', () {
+    rides.receiveTripsForTest([version('in_progress', 3)]);
+    rides.receiveTripsForTest([version('accepted', 1)]);
+    expect(state.activeBooking?.status, BookingStatus.inProgress);
+    expect(rides.trips.single['status'], 'in_progress');
+    expect(rides.activeTrip?['status'], 'in_progress');
+    rides.receiveTripsForTest([version('completed', 4)]);
+    rides.receiveTripsForTest([version('in_progress', 3)]);
+    expect(state.activeBooking?.status, BookingStatus.completed);
+    expect(rides.trips.single['status'], 'completed');
+    expect(rides.activeTrip?['status'], 'completed');
+  });
+
+  test('a late search reply cannot replace the restored ride', () async {
+    rides.receiveTripsForTest([version('searching_driver', 1)]);
+    final response = dispatchReply = Completer<Map<String, dynamic>>();
+    final request = rides.retryDispatch();
+    rides.receiveTripsForTest([version('in_progress', 3)]);
+    response.complete(version('driver_assigned', 2));
+    await request;
+    expect(state.activeBooking?.status, BookingStatus.inProgress);
+    expect(rides.trips.single['status'], 'in_progress');
+  });
+
+  test('a different ride gets its own details after a reconnect', () {
+    rides.receiveTripsForTest([version('completed', 1)]);
+    final previous = state.activeBooking;
+    rides.receiveTripsForTest([
+      {
+        ..._trip('in_progress', id: 'trip-2'),
+        'pickup_label': 'Next pickup',
+        'destination_label': 'Next destination',
+        'passenger_count': 2,
+      },
+      version('completed', 1),
+    ]);
+    expect(state.liveTripId, 'trip-2');
+    expect(state.activeBooking, isNot(same(previous)));
+    expect(state.activeBooking?.destinationName, 'Next destination');
+    expect(state.activeBooking?.pickupName, 'Next pickup');
+    expect(state.activeBooking?.passengerCount, 2);
+    expect(state.activeBooking?.receiptReference, isNull);
+    expect(previous?.status, BookingStatus.completed);
   });
 
   test('a closed trip re-sent after a reconnect is not applied again', () {

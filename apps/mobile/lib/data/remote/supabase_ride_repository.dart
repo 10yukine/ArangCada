@@ -200,11 +200,32 @@ class SupabaseRideRepository extends ChangeNotifier {
   DateTime? offerSeenAt(String tripId) => _offerSeenAt[tripId];
   final _offerSeenAt = <String, DateTime>{};
 
+  // RPC replies and reconnect snapshots can arrive after a newer realtime
+  // update. Compare only server versions of the same trip, never phone time.
+  static bool _olderTrip(
+    Map<String, dynamic> row,
+    Map<String, dynamic>? known,
+  ) {
+    if (known == null || identical(row, known)) return false;
+    final previous = DateTime.tryParse(known['updated_at'] as String? ?? '');
+    if (previous == null) return false;
+    final next = DateTime.tryParse(row['updated_at'] as String? ?? '');
+    return next != null && next.isBefore(previous);
+  }
+
   void _receiveTrips(List<Map<String, dynamic>> incoming) {
     if (_disposed) return;
     _tripsKnown = true;
     final now = DateTime.now();
-    for (final row in incoming) {
+    final previous = {
+      for (final trip in _trips) trip['id']: trip,
+      if (_activeTrip case final active?) active['id']: active,
+    };
+    final rows = <Map<String, dynamic>>[];
+    for (final update in incoming) {
+      final known = previous[update['id']];
+      final row = _olderTrip(update, known) ? known! : update;
+      rows.add(row);
       final id = row['id'] as String?;
       if (id == null) continue;
       if (row['status'] == 'driver_assigned') {
@@ -214,7 +235,7 @@ class SupabaseRideRepository extends ChangeNotifier {
       }
     }
     // Screens read the list newest request first, as before.
-    final rows = [...incoming]..sort(_newestRequestFirst);
+    rows.sort(_newestRequestFirst);
     _trips = List.unmodifiable(rows);
     Map<String, dynamic>? selected;
     for (final trip in rows) {
@@ -252,10 +273,17 @@ class SupabaseRideRepository extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _applyTrip(Map<String, dynamic> trip) {
-    if (_disposed) return;
+  bool _applyTrip(Map<String, dynamic> trip) {
+    if (!_sessionActive()) return false;
     final tripId = trip['id'] as String;
     final existingIndex = _trips.indexWhere((row) => row['id'] == tripId);
+    final known = _activeTrip?['id'] == tripId
+        ? _activeTrip
+        : existingIndex < 0
+        ? null
+        : _trips[existingIndex];
+    if (_olderTrip(trip, known)) return false;
+    final sameTrip = _state.liveTripId == tripId;
     if (existingIndex < 0) {
       _trips = [Map.unmodifiable(trip), ..._trips];
     } else {
@@ -326,7 +354,15 @@ class SupabaseRideRepository extends ChangeNotifier {
       // cancelled, and dispatch skips a driver it has not heard from.
       if (next == DriverTripStatus.available) _ensureLocationUpdates();
     } else {
-      final booking = _state.activeBooking ?? _restoreBooking(trip);
+      final current = _state.activeBooking;
+      // A new request owns its draft. A ride recovered from another
+      // session needs its own route, passenger count and receipt.
+      final requestedHere =
+          current?.status == BookingStatus.draft &&
+          _bookingKeys.containsKey(current);
+      final booking = current != null && (sameTrip || requestedHere)
+          ? current
+          : _restoreBooking(trip);
       // The server prices the trip (it knows the rider's approved fare class);
       // the phone's own estimate must not outlive the request.
       booking.fareQuote = _serverFare(trip, booking.fareQuote);
@@ -353,6 +389,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     }
     _state.bookingChanged();
     notifyListeners();
+    return true;
   }
 
   /// Best-effort only -- an avatar is cosmetic, never load-bearing, so any
@@ -590,7 +627,7 @@ class SupabaseRideRepository extends ChangeNotifier {
       'retry_dispatch',
       params: {'p_trip_id': trip['id']},
     );
-    _applyTrip(_row(result));
+    if (_state.liveTripId == trip['id']) _applyTrip(_row(result));
   }
 
   Future<void> setDriverOnline(bool online) async {
@@ -658,7 +695,7 @@ class SupabaseRideRepository extends ChangeNotifier {
       'cancel_ride_as_driver',
       params: {'p_trip_id': tripId, 'p_reason': reason},
     );
-    _applyTrip(_row(result));
+    if (_state.liveTripId != tripId || !_applyTrip(_row(result))) return;
     try {
       await finishDriverTrip();
     } on Exception {
@@ -939,8 +976,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     }
     if (!current()) return;
     final result = await _client.rpc(name, params: {'p_trip_id': tripId});
-    if (!current()) return;
-    _applyTrip(_row(result));
+    if (!current() || !_applyTrip(_row(result))) return;
     if (name == 'accept_ride' || name == 'start_trip') _startLocationUpdates();
     if (name == 'complete_trip' || name == 'cancel_ride') {
       _stopLocationUpdates();

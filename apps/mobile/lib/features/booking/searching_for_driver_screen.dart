@@ -110,7 +110,12 @@ class _SearchingForDriverScreenState
   void _handleLiveTripChange() {
     if (!mounted || _navigated) return;
     final booking = ref.read(demoStateProvider).activeBooking;
-    if (booking?.status == BookingStatus.matched) _onMatched();
+    // A reconnect can skip the accepted event entirely.
+    if (booking?.status == BookingStatus.matched ||
+        booking?.status == BookingStatus.approaching ||
+        booking?.status == BookingStatus.inProgress) {
+      _onMatched();
+    }
   }
 
   void _onMatched() {
@@ -129,7 +134,11 @@ class _SearchingForDriverScreenState
     if (callback != null) {
       callback();
     } else {
-      context.go('/booking/driver-matched');
+      context.go(
+        state.activeBooking?.status == BookingStatus.inProgress
+            ? '/trip/active'
+            : '/booking/driver-matched',
+      );
     }
   }
 
