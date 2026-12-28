@@ -285,6 +285,13 @@ void main() {
           screen is ProfileScreen) {
         expect(find.text('4.8'), findsOneWidget, reason: name);
       }
+      if (name == 'driver home inProgress') {
+        // Three labelled trip buttons in one row cut to "C..." here, so
+        // Maps moves to a row of its own on a small phone at large text.
+        final chat = tester.getRect(find.text('Chat'));
+        final maps = tester.getRect(find.text('Maps'));
+        expect(maps.top, greaterThan(chat.bottom));
+      }
       await tester.pumpWidget(const SizedBox());
     });
   }

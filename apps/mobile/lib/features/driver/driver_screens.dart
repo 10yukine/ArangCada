@@ -63,6 +63,10 @@ int offerSecondsLeft({
   );
 }
 
+/// Width one trip action button needs for its icon and label at 1x text.
+@visibleForTesting
+const tripActionMinWidth = 104.0;
+
 class DriverHomeScreen extends ConsumerStatefulWidget {
   const DriverHomeScreen({super.key});
 
@@ -1281,40 +1285,61 @@ class _DriverTripModeCard extends ConsumerWidget {
               ],
             ),
             actions: [
-              Row(
-                children: [
-                  Expanded(
-                    child: ArangButton(
-                      label: 'Chat',
-                      icon: Icons.chat_outlined,
-                      variant: ArangButtonVariant.ghost,
-                      onPressed: () => context.push('/chat/thread-active'),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: ArangButton(
-                      label: 'Call',
-                      icon: Icons.call_outlined,
-                      variant: ArangButtonVariant.ghost,
-                      onPressed: () => showTripCallSheet(context),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: ArangButton(
-                      label: 'Maps',
-                      icon: Icons.navigation_outlined,
-                      variant: ArangButtonVariant.ghost,
-                      onPressed: state.destination == null
-                          ? null
-                          : () => openExternalNavigation(
-                              state.destination!.coordinate,
-                              label: state.destination!.name,
-                            ),
-                    ),
-                  ),
-                ],
+              // Three labelled buttons in a row cut to "C..." on a small
+              // phone at large text, so Maps moves to its own row there.
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final chat = ArangButton(
+                    label: 'Chat',
+                    icon: Icons.chat_outlined,
+                    variant: ArangButtonVariant.ghost,
+                    onPressed: () => context.push('/chat/thread-active'),
+                  );
+                  final call = ArangButton(
+                    label: 'Call',
+                    icon: Icons.call_outlined,
+                    variant: ArangButtonVariant.ghost,
+                    onPressed: () => showTripCallSheet(context),
+                  );
+                  final maps = ArangButton(
+                    label: 'Maps',
+                    icon: Icons.navigation_outlined,
+                    variant: ArangButtonVariant.ghost,
+                    onPressed: state.destination == null
+                        ? null
+                        : () => openExternalNavigation(
+                            state.destination!.coordinate,
+                            label: state.destination!.name,
+                          ),
+                  );
+                  final scale = MediaQuery.textScalerOf(context).scale(1);
+                  final roomy =
+                      constraints.maxWidth / 3 >= tripActionMinWidth * scale;
+                  if (roomy) {
+                    return Row(
+                      children: [
+                        Expanded(child: chat),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(child: call),
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(child: maps),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(child: chat),
+                          const SizedBox(width: AppSpacing.xs),
+                          Expanded(child: call),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      SizedBox(width: double.infinity, child: maps),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: AppSpacing.xs),
               SosHoldButton(
