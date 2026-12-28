@@ -46,10 +46,19 @@ abstract class LocationRepository {
   Future<bool> hasPermission();
 }
 
+/// A platform adapter that can read GPS without even attempting to request
+/// a runtime permission. Separate from the legacy explicit-action interface.
+abstract interface class NonPromptingLocation {
+  Future<LocationFix> readWithoutPrompt();
+}
+
 extension AutomaticLocation on LocationRepository {
   /// Polling must not open an Android permission dialog. Only explicit
   /// actions such as Try again or Go online should request access.
   Future<LocationFix> automaticFix() async {
+    if (this case final NonPromptingLocation source) {
+      return source.readWithoutPrompt();
+    }
     try {
       if (await hasPermission()) return currentLocation();
     } catch (_) {

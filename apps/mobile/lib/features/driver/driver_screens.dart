@@ -1048,8 +1048,9 @@ class _IncomingRequestCard extends ConsumerWidget {
               defaultTargetPlatform == TargetPlatform.android) ...[
             const SizedBox(height: AppSpacing.sm),
             Text(
-              'Accepting shares your location with the passenger until this ride ends, '
-              'even if you lock the screen or swipe ArangCada away.',
+              'Accepting shares your location with the passenger until this ride ends. '
+              'With the trip GPS notification on, sharing can continue after '
+              'you lock the screen or swipe the app away.',
               style: AppTypography.caption,
             ),
           ],

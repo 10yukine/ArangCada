@@ -11,6 +11,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
+    private val activityToken = Any()
     private var tripHost: TripLocationHost? = null
 
     // Reopening after a swipe attaches to the original signed-in isolate.
@@ -20,24 +21,24 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         tripHost = (TripLocationHost.retained?.takeIf { it.engine === flutterEngine }
-            ?: TripLocationHost(applicationContext, flutterEngine)).also { it.attached = true }
+            ?: TripLocationHost(applicationContext, flutterEngine)).also { it.attach(activityToken) }
     }
 
     override fun shouldDestroyEngineWithHost(): Boolean =
-        tripHost == null || tripHost !== TripLocationHost.retained
+        tripHost?.shouldDestroyWith(activityToken) ?: true
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        tripHost?.attached = false
+        tripHost?.detach(activityToken)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onStart() {
         super.onStart()
-        tripHost?.visible = true
+        tripHost?.show(activityToken, true)
     }
 
     override fun onStop() {
-        tripHost?.visible = false
+        tripHost?.show(activityToken, false)
         super.onStop()
     }
 

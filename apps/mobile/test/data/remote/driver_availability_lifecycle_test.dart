@@ -122,6 +122,8 @@ void main() {
               'longitude': 121.1660,
             };
           }
+        } else if (path.endsWith('/rpc/accept_ride')) {
+          data = {'id': 'ride', 'driver_id': 'driver', 'status': 'accepted'};
         } else if (path.endsWith('/rpc/publish_driver_location')) {
           tripLocations.add(jsonDecode(request.body) as Map<String, dynamic>);
           await holdHeartbeat?.future;
@@ -167,13 +169,17 @@ void main() {
 
   const channel = MethodChannel('ph.calamba.arangcada/trip_location');
   final commands = <MethodCall>[];
-  Future<AndroidTripTracking> withService({bool allowed = true}) async {
+  Future<AndroidTripTracking> withService({
+    bool allowed = true,
+    bool Function()? checkLease,
+  }) async {
     rides.dispose();
     commands.clear();
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       commands.add(call);
+      if (call.method == 'check') return checkLease?.call() ?? true;
       return call.method != 'start' || allowed;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -240,8 +246,17 @@ void main() {
       await settle();
       expect(commands, isEmpty);
       expect(tripLocations, isEmpty);
+      final proof = holdHeartbeat = Completer<void>();
       tracking.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await settle();
+      expect(
+        commands,
+        isEmpty,
+        reason: 'the sleeping snapshot is not a fresh grant',
+      );
+      proof.complete();
+      await settle();
+      await rides.publishLocationNow();
       expect(commands.map((c) => c.method), ['start', 'renew']);
       tracking.didChangeAppLifecycleState(AppLifecycleState.detached);
       receive('cancelled_by_rider');
@@ -277,9 +292,11 @@ void main() {
       receive('in_progress');
       await settle();
       tracking.didChangeAppLifecycleState(AppLifecycleState.detached);
+      final renewals = commands.where((c) => c.method == 'renew').length;
       locationError = '57014';
       await rides.publishLocationNow();
-      expect(commands.last.method, 'renew');
+      expect(commands.where((c) => c.method == 'renew'), hasLength(renewals));
+      expect(commands.any((c) => c.method == 'stop'), isFalse);
       locationError = '22023';
       await rides.publishLocationNow();
       expect(commands.last.method, 'stop');
@@ -305,11 +322,80 @@ void main() {
     },
   );
 
+  test(
+    'a GPS read from the previous passenger cannot publish on the next ride',
+    () async {
+      await withService();
+      receive('in_progress', trip: 'old');
+      await settle();
+      final oldFix = gps.fix;
+      final held = gps.pending = Completer<LocationFix>();
+      final prior = rides.publishLocationNow();
+      await settle();
+      gps.pending = null;
+      gps.fix = LocationFix(
+        coordinate: const GeoCoordinate(latitude: 14.41, longitude: 121.02),
+        accuracyMeters: 9,
+        timestamp: DateTime.now(),
+      );
+      receive('in_progress', trip: 'next');
+      await settle();
+      held.complete(oldFix);
+      await prior;
+      await rides.publishLocationNow();
+      final next = tripLocations.where((write) => write['p_trip_id'] == 'next');
+      expect(next, isNotEmpty);
+      expect(
+        next.every((write) => write['p_lat'] == gps.fix.coordinate.latitude),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'a refused authentication token ends the background lease immediately',
+    () async {
+      final tracking = await withService();
+      receive('in_progress');
+      await settle();
+      tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+      locationError = 'PGRST303';
+      await rides.publishLocationNow();
+      expect(commands.last.method, 'stop');
+      expect(tracking.canSample, isFalse);
+    },
+  );
+
+  for (final allowedChecks in [0, 1]) {
+    test(
+      'expired native lease blocks hidden work after $allowedChecks checks',
+      () async {
+        var checks = 0;
+        final tracking = await withService(
+          checkLease: () => checks++ < allowedChecks,
+        );
+        receive('in_progress');
+        await settle();
+        tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+        final reads = gps.calls;
+        final writes = tripLocations.length;
+        await rides.publishLocationNow();
+        expect(checks, allowedChecks + 1);
+        expect(gps.calls, reads + allowedChecks);
+        expect(tripLocations, hasLength(writes));
+        expect(tracking.canSample, isFalse);
+        expect(commands.last.method, 'stop');
+      },
+    );
+  }
+
   test('a different driver cannot own a background location service', () async {
     await withService();
     receive('in_progress', driver: 'other');
     await settle();
     expect(commands, isEmpty);
+    expect(tripLocations, isEmpty);
+    expect(gps.calls, 0);
   });
 
   Future<void> showDashboard(
@@ -343,6 +429,34 @@ void main() {
     );
     await tester.pump();
   }
+
+  testWidgets(
+    'the driver sees consent before Accept and a fallback if Android refuses',
+    (tester) async {
+      final tracking = await tester.runAsync(() => withService(allowed: false));
+      receive('driver_assigned');
+      await showDashboard(tester);
+      final consent = find.textContaining('With the trip GPS notification on');
+      expect(consent, findsOneWidget);
+      expect(commands.where((call) => call.method == 'start'), isEmpty);
+      await tester.ensureVisible(find.widgetWithText(FilledButton, 'Accept'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(commands.where((call) => call.method == 'start'), hasLength(1));
+      expect(state.driverTrip.status, DriverTripStatus.accepted);
+      expect(
+        find.text('Keep ArangCada open. Background GPS is unavailable.'),
+        findsOneWidget,
+      );
+      tracking!.didChangeAppLifecycleState(AppLifecycleState.paused);
+      final prior = tripLocations.length;
+      await rides.publishLocationNow();
+      expect(tripLocations.length, prior);
+      await tester.pumpWidget(const SizedBox());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   // A render at 320 dp and 1.3x text left the GPS message a few letters wide
   // beside its Try again button, breaking words mid-way.
@@ -454,7 +568,7 @@ void main() {
     await settle();
     expect(heartbeats, hasLength(1));
     rides.receiveTripsForTest([
-      {'id': 'restored', 'status': 'in_progress'},
+      {'id': 'restored', 'driver_id': 'driver', 'status': 'in_progress'},
     ]);
     hold.complete();
     await pending;
@@ -472,7 +586,7 @@ void main() {
     await settle();
     expect(heartbeats, hasLength(1));
     rides.receiveTripsForTest([
-      {'id': 'restored', 'status': 'in_progress'},
+      {'id': 'restored', 'driver_id': 'driver', 'status': 'in_progress'},
     ]);
     hold.complete();
     await pending;

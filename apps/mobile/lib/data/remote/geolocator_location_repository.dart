@@ -14,7 +14,8 @@ import '../repositories/location_repository.dart';
 /// `permission_handler` is deliberately NOT used: geolocator performs its own
 /// permission requests, and permission_handler v14 fails to compile against
 /// the installed Android SDK.
-class GeolocatorLocationRepository implements LocationRepository {
+class GeolocatorLocationRepository
+    implements LocationRepository, NonPromptingLocation {
   const GeolocatorLocationRepository();
 
   static const Duration _timeout = Duration(seconds: 12);
@@ -27,15 +28,31 @@ class GeolocatorLocationRepository implements LocationRepository {
   }
 
   @override
-  Future<LocationFix> currentLocation() async {
+  Future<LocationFix> currentLocation() => _current(requestIfDenied: true);
+
+  @override
+  Future<LocationFix> readWithoutPrompt() => _current(requestIfDenied: false);
+
+  Future<LocationFix> _current({required bool requestIfDenied}) async {
     // Every plugin call is inside the try. isLocationServiceEnabled,
     // checkPermission and requestPermission can all throw a PlatformException,
     // and callers only catch LocationFailure -- an escape here becomes an
     // uncaught async error at startup.
     try {
-      return await _resolve();
+      return await _resolve(requestIfDenied: requestIfDenied);
     } on LocationFailure {
       rethrow;
+    } on PermissionDeniedException {
+      // Permission can disappear while the plugin is obtaining a fix.
+      throw const LocationFailure(
+        LocationFailureReason.permissionDenied,
+        'Location permission was declined.',
+      );
+    } on LocationServiceDisabledException {
+      throw const LocationFailure(
+        LocationFailureReason.serviceDisabled,
+        'Location services are turned off on this device.',
+      );
     } on TimeoutException {
       throw const LocationFailure(
         LocationFailureReason.timeout,
@@ -49,7 +66,7 @@ class GeolocatorLocationRepository implements LocationRepository {
     }
   }
 
-  Future<LocationFix> _resolve() async {
+  Future<LocationFix> _resolve({required bool requestIfDenied}) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       throw const LocationFailure(
         LocationFailureReason.serviceDisabled,
@@ -58,7 +75,7 @@ class GeolocatorLocationRepository implements LocationRepository {
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (requestIfDenied && permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
 
