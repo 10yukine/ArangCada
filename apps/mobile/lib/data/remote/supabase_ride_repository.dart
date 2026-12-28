@@ -223,7 +223,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     final now = DateTime.now();
     final previous = {
       for (final trip in _trips) trip['id']: trip,
-      if (_activeTrip case final active?) active['id']: active,
+      _activeTrip?['id']: ?_activeTrip,
     };
     final rows = <Map<String, dynamic>>[];
     for (final update in incoming) {
