@@ -189,9 +189,24 @@ class SupabaseRideRepository extends ChangeNotifier {
   bool get tripsKnown => _tripsKnown;
   bool _tripsKnown = false;
 
+  /// When this phone first saw each offer, by its own clock, so the
+  /// countdown does not depend on the phone's clock agreeing with the server.
+  DateTime? offerSeenAt(String tripId) => _offerSeenAt[tripId];
+  final _offerSeenAt = <String, DateTime>{};
+
   void _receiveTrips(List<Map<String, dynamic>> incoming) {
     if (_disposed) return;
     _tripsKnown = true;
+    final now = DateTime.now();
+    for (final row in incoming) {
+      final id = row['id'] as String?;
+      if (id == null) continue;
+      if (row['status'] == 'driver_assigned') {
+        _offerSeenAt.putIfAbsent(id, () => now);
+      } else {
+        _offerSeenAt.remove(id);
+      }
+    }
     // Screens read the list newest request first, as before.
     final rows = [...incoming]..sort(_newestRequestFirst);
     _trips = List.unmodifiable(rows);

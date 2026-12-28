@@ -284,6 +284,9 @@ class _ExpiringRide implements SupabaseRideRepository {
   Future<void> expireRide() async => expireCalls++;
 
   @override
+  DateTime? offerSeenAt(String tripId) => null;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

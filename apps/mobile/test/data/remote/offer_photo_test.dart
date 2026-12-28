@@ -124,8 +124,15 @@ void main() {
     expect(avatarCalls, ['offer-1']);
     expect(state.liveCounterpartAvatarUrl, contains('rider.png'));
 
+    final seen = rides.offerSeenAt('offer-1');
+    expect(seen, isNotNull);
+    // A replayed snapshot keeps the first arrival time for the countdown.
+    rides.receiveTripsForTest([_trip('driver_assigned')]);
+    expect(rides.offerSeenAt('offer-1'), seen);
+
     rides.receiveTripsForTest([_trip('accepted')]);
     await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(rides.offerSeenAt('offer-1'), isNull);
     expect(avatarCalls, ['offer-1']);
     expect(state.liveCounterpartAvatarUrl, contains('rider.png'));
   });

@@ -36,6 +36,33 @@ final driverScreenAwakeProvider = Provider<Future<void> Function(bool)>(
       (enabled) => WakelockPlus.toggle(enable: enabled),
 );
 
+/// Seconds the driver has left to answer an offer. The server sets
+/// accept_by to updated_at + 30 s when it assigns the driver. Counting that
+/// window from when this phone first saw the offer does not depend on the
+/// phone's clock, which used to show 0 s at once on a phone running fast
+/// and too long on one running slow. Without those times, the phone's clock
+/// against accept_by is the fallback.
+@visibleForTesting
+int offerSecondsLeft({
+  required String? acceptBy,
+  required String? assignedAt,
+  required DateTime? seenAt,
+  required DateTime now,
+}) {
+  const window = 30;
+  final deadline = acceptBy == null ? null : DateTime.tryParse(acceptBy);
+  if (deadline == null) return window;
+  final assigned = assignedAt == null ? null : DateTime.tryParse(assignedAt);
+  if (assigned != null && seenAt != null) {
+    final granted = deadline.difference(assigned).inSeconds.clamp(0, window);
+    return (granted - now.difference(seenAt).inSeconds).clamp(0, window);
+  }
+  return (deadline.difference(now.toUtc()).inMilliseconds / 1000).ceil().clamp(
+    0,
+    window,
+  );
+}
+
 class DriverHomeScreen extends ConsumerStatefulWidget {
   const DriverHomeScreen({super.key});
 
@@ -253,15 +280,14 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
   void _startCountdown() {
     _countdownTimer?.cancel();
     final liveRides = ref.read(liveRideRepositoryProvider);
-    final deadline = liveRides?.activeTrip?['accept_by'] as String?;
-    _secondsRemaining = deadline == null
-        ? 30
-        : (DateTime.parse(
-                    deadline,
-                  ).difference(DateTime.now().toUtc()).inMilliseconds /
-                  1000)
-              .ceil()
-              .clamp(0, 30);
+    final trip = liveRides?.activeTrip;
+    final tripId = trip?['id'] as String?;
+    _secondsRemaining = offerSecondsLeft(
+      acceptBy: trip?['accept_by'] as String?,
+      assignedAt: trip?['updated_at'] as String?,
+      seenAt: tripId == null ? null : liveRides?.offerSeenAt(tripId),
+      now: DateTime.now(),
+    );
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_secondsRemaining > 0) {
