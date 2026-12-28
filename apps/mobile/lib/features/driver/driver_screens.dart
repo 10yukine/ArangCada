@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/widgets/rated_avatar.dart';
 import '../../core/widgets/resizable_modal_sheet.dart';
@@ -1042,6 +1043,16 @@ class _IncomingRequestCard extends ConsumerWidget {
                 : 'Destination · ${_distanceLabel(tripMeters)} trip',
             name: destination?.name ?? 'Destination',
           ),
+          if (liveRides != null &&
+              !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Accepting shares your location with the passenger until this ride ends, '
+              'even if you lock the screen or swipe ArangCada away.',
+              style: AppTypography.caption,
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
           Row(
             children: [
@@ -1232,6 +1243,11 @@ class _PickupModeCard extends ConsumerWidget {
                 label: arrived ? 'Start Trip' : 'Arrived at Pickup',
                 onPressed: canArrive ? onAction : null,
               ),
+              if (state.driverGpsForegroundOnly)
+                Text(
+                  'Keep ArangCada open. Background GPS is unavailable.',
+                  style: AppTypography.caption,
+                ),
               if (hint != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(hint, style: AppTypography.caption),
@@ -1403,6 +1419,11 @@ class _DriverTripModeCard extends ConsumerWidget {
                 label: 'Complete Trip',
                 onPressed: canComplete ? onComplete : null,
               ),
+              if (state.driverGpsForegroundOnly)
+                Text(
+                  'Keep ArangCada open. Background GPS is unavailable.',
+                  style: AppTypography.caption,
+                ),
               if (hint != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(hint, style: AppTypography.caption),

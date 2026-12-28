@@ -18,6 +18,7 @@ import '../mock/demo_state.dart';
 import '../repositories/fare_repository.dart';
 import '../repositories/geocoding_repository.dart';
 import '../repositories/location_repository.dart';
+import 'android_trip_tracking.dart';
 
 /// Mirrors server-authoritative ride rows into the existing mobile screens.
 ///
@@ -31,10 +32,23 @@ class SupabaseRideRepository extends ChangeNotifier {
     this._fares, {
     this._geocoding,
     this._rideNow,
-  }) : _gpsOwner = _client.auth.currentUser?.id {
+    AndroidTripTracking? tracking,
+  }) : _tracking = tracking,
+       _gpsOwner = _client.auth.currentUser?.id {
     _subscribeToTrips();
     if (_isDriver) {
       _state.addListener(_syncDriverPublisher);
+      _tracking?.addListener(_trackingChanged);
+      if (_tracking != null) {
+        _authChanges = _client.auth.onAuthStateChange.listen(
+          (_) {
+            if (!_ownsDriverSession) _syncDriverPublisher();
+          },
+          onError: (Object _) {
+            if (!_ownsDriverSession) _syncDriverPublisher();
+          },
+        );
+      }
       _subscribeToAvailability(_userId);
     }
   }
@@ -60,6 +74,8 @@ class SupabaseRideRepository extends ChangeNotifier {
       'You are offline. Switch Online to receive requests.';
   static const _uuid = Uuid();
 
+  final AndroidTripTracking? _tracking;
+  StreamSubscription<AuthState>? _authChanges;
   final SupabaseClient _client;
   final DemoState _state;
   final LocationRepository _location;
@@ -1016,11 +1032,38 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   bool get _canPublish =>
       _ownsDriverSession &&
+      (_tracking?.canSample ?? true) &&
       _state.driverTrip.isOnline &&
       _state.driverTrip.status != DriverTripStatus.completed;
 
+  // Only an accepted pickup or active ride can outlive the activity.
+  // A reconnect must also belong to this signed-in driver.
+  String? get _trackingTrip {
+    if (!_ownsDriverSession ||
+        _state.liveTripId == null ||
+        _activeTrip?['id'] != _state.liveTripId ||
+        _activeTrip?['driver_id'] != _gpsOwner ||
+        !sharesLiveDetails(_activeTrip?['status'] as String?))
+      return null;
+    return switch (_state.driverTrip.status) {
+      DriverTripStatus.accepted ||
+      DriverTripStatus.arrivedAtPickup ||
+      DriverTripStatus.inProgress => _state.liveTripId,
+      _ => null,
+    };
+  }
+
+  void _trackingChanged() {
+    if (!_disposed) _state.driverChanged();
+  }
+
   // A restored active trip may arrive before its availability row.
   void _syncDriverPublisher() {
+    final tracking = _tracking;
+    if (tracking != null) {
+      tracking.sync(_trackingTrip);
+      _state.driverGpsForegroundOnly = tracking.foregroundOnly;
+    }
     if (_canPublish) {
       _ensureLocationUpdates();
     } else if (_locationTicker != null) {
@@ -1103,6 +1146,12 @@ class SupabaseRideRepository extends ChangeNotifier {
     if (!_isCurrentLocationSession(session)) return;
     _publishedGps = (fix: null, error: failure);
     _state.clearLiveDriverLocation();
+    final trip = _trackingTrip;
+    if (trip != null &&
+        (failure.reason == LocationFailureReason.permissionDenied ||
+            failure.reason == LocationFailureReason.permissionDeniedForever)) {
+      _tracking?.rejected(trip);
+    }
     _state.driverChanged();
   }
 
@@ -1195,6 +1244,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     LocationFix? initialFix,
   ) async {
     var idle = false;
+    String? publishedTrip;
     try {
       final fix = await _sampleLocation(session, initialFix);
       if (!_isCurrentLocationSession(session) || fix == null || fix.isCoarse) {
@@ -1212,6 +1262,7 @@ class SupabaseRideRepository extends ChangeNotifier {
           },
         );
       } else {
+        publishedTrip = tripId;
         await _client.rpc(
           'publish_driver_location',
           params: {
@@ -1223,6 +1274,7 @@ class SupabaseRideRepository extends ChangeNotifier {
         );
       }
       if (_isCurrentLocationSession(session)) {
+        if (publishedTrip != null) _tracking?.accepted(publishedTrip);
         final wasStale = _heartbeatStale;
         _heartbeatAccepted();
         if (wasStale) {
@@ -1231,6 +1283,11 @@ class SupabaseRideRepository extends ChangeNotifier {
         }
       }
     } on PostgrestException catch (error) {
+      if (publishedTrip != null &&
+          _isCurrentLocationSession(session) &&
+          const {'42501', '22023', 'P0002'}.contains(error.code)) {
+        _tracking?.rejected(publishedTrip);
+      }
       // 42501 on the idle heartbeat means the server will not have this driver
       // online at all (suspended, approval withdrawn). Anything
       // else, such as the 22023 a heartbeat gets while an offer is being
@@ -1417,6 +1474,9 @@ class SupabaseRideRepository extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _state.removeListener(_syncDriverPublisher);
+    unawaited(_authChanges?.cancel());
+    _tracking?.removeListener(_trackingChanged);
+    _tracking?.dispose();
     _stopLocationUpdates();
     unawaited(_tripSubscription.cancel());
     unawaited(_locationSubscription?.cancel());

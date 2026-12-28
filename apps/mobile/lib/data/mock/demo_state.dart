@@ -113,6 +113,7 @@ class DemoState extends ChangeNotifier {
   /// "My driver is here" at pickup, "Get off early" during the trip.
   bool riderConfirmedPickup = false;
   bool riderRequestedStop = false;
+  bool driverGpsForegroundOnly = false;
   final DriverTripStateMachine driverTrip = DriverTripStateMachine();
 
   /// Sample content is OFF by default. Pre-populated chats read as things
@@ -279,6 +280,7 @@ class DemoState extends ChangeNotifier {
     riderConfirmedPickup = false;
     riderRequestedStop = false;
     sampleContentEnabled = false;
+    driverGpsForegroundOnly = false;
     driverTrip.reset();
     notifyListeners();
   }

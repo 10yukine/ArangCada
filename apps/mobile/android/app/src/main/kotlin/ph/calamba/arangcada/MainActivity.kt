@@ -1,5 +1,6 @@
 package ph.calamba.arangcada
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Build
@@ -7,8 +8,39 @@ import android.os.Bundle
 import android.view.View
 import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
 
 class MainActivity : FlutterActivity() {
+    private var tripHost: TripLocationHost? = null
+
+    // Reopening after a swipe attaches to the original signed-in isolate.
+    override fun provideFlutterEngine(context: Context): FlutterEngine? =
+        TripLocationHost.retained?.engine
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        tripHost = (TripLocationHost.retained?.takeIf { it.engine === flutterEngine }
+            ?: TripLocationHost(applicationContext, flutterEngine)).also { it.attached = true }
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean =
+        tripHost == null || tripHost !== TripLocationHost.retained
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        tripHost?.attached = false
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        tripHost?.visible = true
+    }
+
+    override fun onStop() {
+        tripHost?.visible = false
+        super.onStop()
+    }
+
     private fun applyEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT

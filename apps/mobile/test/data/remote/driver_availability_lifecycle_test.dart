@@ -7,7 +7,9 @@ import 'package:arangcada/data/providers/repository_providers.dart';
 import 'package:arangcada/data/repositories/notifications_repository.dart';
 import 'package:arangcada/domain/models/app_notification.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
+import 'package:arangcada/data/remote/android_trip_tracking.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/mock/mock_fare_repository.dart';
@@ -66,6 +68,7 @@ void main() {
   // SQLSTATE the server answers set_driver_availability with, from the n-th
   // call on; null accepts every call.
   String? refuseWith;
+  String? locationError;
   var refuseFrom = 0;
 
   setUp(() async {
@@ -73,6 +76,7 @@ void main() {
     holdHeartbeat = null;
     tripLocations = [];
     refuseWith = null;
+    locationError = null;
     refuseFrom = 0;
     client = SupabaseClient(
       'https://example.test',
@@ -121,6 +125,10 @@ void main() {
         } else if (path.endsWith('/rpc/publish_driver_location')) {
           tripLocations.add(jsonDecode(request.body) as Map<String, dynamic>);
           await holdHeartbeat?.future;
+          if (locationError != null) {
+            status = 400;
+            data = {'code': locationError, 'message': 'unavailable'};
+          }
         }
         return http.Response(
           jsonEncode(data),
@@ -155,6 +163,153 @@ void main() {
     rides.dispose();
     state.dispose();
     await client.dispose();
+  });
+
+  const channel = MethodChannel('ph.calamba.arangcada/trip_location');
+  final commands = <MethodCall>[];
+  Future<AndroidTripTracking> withService({bool allowed = true}) async {
+    rides.dispose();
+    commands.clear();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      commands.add(call);
+      return call.method != 'start' || allowed;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final tracking = AndroidTripTracking()
+      ..didChangeAppLifecycleState(AppLifecycleState.resumed);
+    rides = SupabaseRideRepository(
+      client,
+      state,
+      gps,
+      const MockFareRepository(),
+      tracking: tracking,
+    );
+    await settle();
+    return tracking;
+  }
+
+  void receive(
+    String status, {
+    String driver = 'driver',
+    String trip = 'ride',
+  }) {
+    rides.receiveTripsForTest([
+      {'id': trip, 'driver_id': driver, 'status': status},
+    ]);
+  }
+
+  test(
+    'locked and swiped trip uses one publisher through pickup and arrival',
+    () async {
+      final tracking = await withService();
+      receive('driver_assigned');
+      await settle();
+      expect(commands, isEmpty);
+      receive('accepted');
+      await settle();
+      expect(commands.first.method, 'start');
+      tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+      receive('arrived');
+      await rides.publishLocationNow();
+      receive('in_progress');
+      tracking.didChangeAppLifecycleState(AppLifecycleState.detached);
+      final writes = tripLocations.length;
+      await rides.publishLocationNow();
+      expect(tripLocations.length, writes + 1);
+      expect(commands.last.method, 'renew');
+      expect(commands.where((c) => c.method == 'start'), hasLength(1));
+      expect(commands.every((c) => c.arguments is int), isTrue);
+      receive('completed');
+      await settle();
+      expect(commands.last.method, 'stop');
+      expect(commands.last.arguments, commands.first.arguments);
+      final after = gps.calls;
+      await rides.publishLocationNow();
+      expect(gps.calls, after);
+    },
+  );
+
+  test(
+    'restored active trip waits until visible and cancelled ride stops',
+    () async {
+      final tracking = await withService();
+      tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+      receive('in_progress');
+      await settle();
+      expect(commands, isEmpty);
+      expect(tripLocations, isEmpty);
+      tracking.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await settle();
+      expect(commands.map((c) => c.method), ['start', 'renew']);
+      tracking.didChangeAppLifecycleState(AppLifecycleState.detached);
+      receive('cancelled_by_rider');
+      await settle();
+      expect(commands.last.method, 'stop');
+      expect(heartbeats, isEmpty);
+    },
+  );
+
+  test(
+    'service refusal preserves foreground GPS and suppresses hidden fixes',
+    () async {
+      final tracking = await withService(allowed: false);
+      receive('in_progress');
+      await settle();
+      expect(state.driverGpsForegroundOnly, isTrue);
+      expect(tripLocations, isNotEmpty);
+      tracking.didChangeAppLifecycleState(AppLifecycleState.paused);
+      final before = gps.calls;
+      await rides.publishLocationNow();
+      expect(gps.calls, before);
+      tracking.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await settle();
+      expect(gps.calls, greaterThan(before));
+      expect(commands.where((c) => c.method == 'start'), hasLength(2));
+    },
+  );
+
+  test(
+    'trip rejection stops background GPS but a temporary server error does not',
+    () async {
+      final tracking = await withService();
+      receive('in_progress');
+      await settle();
+      tracking.didChangeAppLifecycleState(AppLifecycleState.detached);
+      locationError = '57014';
+      await rides.publishLocationNow();
+      expect(commands.last.method, 'renew');
+      locationError = '22023';
+      await rides.publishLocationNow();
+      expect(commands.last.method, 'stop');
+      final reads = gps.calls;
+      await rides.publishLocationNow();
+      expect(gps.calls, reads);
+    },
+  );
+
+  test(
+    'late upload after account change cannot renew the GPS service',
+    () async {
+      await withService();
+      receive('in_progress');
+      await settle();
+      final pending = holdHeartbeat = Completer<void>();
+      final upload = rides.publishLocationNow();
+      await settle();
+      state.reset();
+      pending.complete();
+      await upload;
+      expect(commands.map((c) => c.method), ['start', 'renew', 'stop']);
+    },
+  );
+
+  test('a different driver cannot own a background location service', () async {
+    await withService();
+    receive('in_progress', driver: 'other');
+    await settle();
+    expect(commands, isEmpty);
   });
 
   Future<void> showDashboard(

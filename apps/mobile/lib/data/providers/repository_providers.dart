@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive/hive.dart';
 import 'package:http/http.dart' as http;
@@ -8,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../app/mobile_settings.dart';
 import '../../config/app_config.dart';
 import '../mock/demo_state.dart';
+import '../remote/android_trip_tracking.dart';
 import '../remote/geolocator_location_repository.dart';
 import '../remote/location_iq_geocoding_repository.dart';
 import '../remote/maptiler_geocoding_repository.dart';
@@ -218,13 +220,20 @@ final notificationsRepositoryProvider = Provider<NotificationsRepository>((
 final liveRideRepositoryProvider = Provider<SupabaseRideRepository?>((ref) {
   final client = _accountClient(_watchAccount(ref));
   if (client == null) return null;
+  final state = ref.read(demoStateProvider);
   final repository = SupabaseRideRepository(
     client,
-    ref.read(demoStateProvider),
+    state,
     ref.read(locationRepositoryProvider),
     ref.read(fareRepositoryProvider),
     geocoding: ref.read(geocodingRepositoryProvider),
     rideNow: ref.read(rideNowProvider),
+    tracking:
+        !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            state.currentUser?.role == DemoRole.driver
+        ? AndroidTripTracking()
+        : null,
   );
   ref.onDispose(repository.dispose);
   return repository;
