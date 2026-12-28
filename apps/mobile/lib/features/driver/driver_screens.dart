@@ -1544,7 +1544,10 @@ class _DriverMapStatus extends StatelessWidget {
 /// Both a denied platform permission and an expired tracking lease can cause
 /// this state. Do not attribute it to a particular setting without evidence.
 class _ForegroundGpsNotice extends StatelessWidget {
-  const _ForegroundGpsNotice();
+  const _ForegroundGpsNotice({required this.compact});
+
+  static const message = 'Keep ArangCada open. Background GPS is unavailable.';
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -1556,23 +1559,28 @@ class _ForegroundGpsNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.md),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.sm,
-          vertical: AppSpacing.xs,
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
+          vertical: compact ? AppSpacing.xxs : AppSpacing.xs,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.location_off_outlined,
-              color: AppColors.amberText,
-              size: 20,
-            ),
-            const SizedBox(width: AppSpacing.xs),
+            if (!compact) ...[
+              Icon(
+                Icons.location_off_outlined,
+                color: AppColors.amberText,
+                size: 20,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+            ],
             Expanded(
               child: Text(
-                'Keep ArangCada open. Background GPS is unavailable.',
+                compact ? 'No background GPS. Keep this app open.' : message,
+                semanticsLabel: message,
+                textAlign: compact ? TextAlign.center : TextAlign.start,
                 style: AppTypography.bodySm.copyWith(
+                  height: compact ? 1.15 : null,
                   color: AppColors.amberText,
                   fontWeight: FontWeight.w600,
                 ),
@@ -1650,10 +1658,11 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
         ? .8
         : .66;
     if (room <= 0) return preferred.clamp(minimum + .02, .94);
-    final visibleStrip = (2 * scaler.scale(20) + AppSpacing.md).clamp(
-      64.0,
-      double.infinity,
-    );
+    // The retry icon and a single line of map status share a 48dp row.
+    // Missing route inputs can wrap onto two lines instead.
+    final visibleStrip = widget.onCenterRoute != null
+        ? (scaler.scale(20) + AppSpacing.xl).clamp(68.0, double.infinity)
+        : (2 * scaler.scale(20) + AppSpacing.md).clamp(64.0, double.infinity);
     final maxRest = (1 - visibleStrip / room).clamp(.30, preferred);
     // The pinned SOS footer already has its own space outside this sheet.
     final height = _bodyHeight;
@@ -1666,6 +1675,11 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
   @override
   Widget build(BuildContext context) {
     final footer = widget.footer;
+    // The driver tab bar takes another 62 dp above the gesture inset.
+    // Preserve the emergency actions, readable warning and map retry area.
+    final compact =
+        MediaQuery.sizeOf(context).height < 680 &&
+        MediaQuery.textScalerOf(context).scale(14) > 20;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1675,42 +1689,46 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
         if (widget.onCenterRoute != null &&
             (AppConfig.isMapTilerConfigured ||
                 (AppConfig.isGoogleMapsConfigured && useGoogleStack)))
-          Padding(
-            padding: const EdgeInsets.only(
-              left: 12,
-              right: 20,
-              bottom: AppSpacing.xs,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                const Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomLeft,
-                    child: _VisibleMapAttribution(),
+          ColoredBox(
+            // When expanded the credit can cover the map failure message.
+            // Avoid showing either that text or half a Retry underneath it.
+            color: AppColors.surface,
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: compact ? 4 : 12,
+                right: compact ? 4 : 20,
+                bottom: compact ? AppSpacing.xxs : AppSpacing.xs,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: _VisibleMapAttribution(compact: compact),
+                    ),
                   ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                SizedBox.square(
-                  dimension: AppSizes.minTapTarget,
-                  child: ArangIconButton(
-                    icon: Icons.center_focus_strong,
-                    tooltip: 'Center route',
-                    onPressed: widget.onCenterRoute,
+                  const SizedBox(width: AppSpacing.xs),
+                  SizedBox.square(
+                    dimension: AppSizes.minTapTarget,
+                    child: ArangIconButton(
+                      icon: Icons.center_focus_strong,
+                      tooltip: 'Center route',
+                      onPressed: widget.onCenterRoute,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         if (widget.foregroundOnly)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.sm,
-              0,
-              AppSpacing.sm,
-              AppSpacing.xs,
+          Padding(
+            padding: EdgeInsets.only(
+              left: compact ? AppSpacing.xxs : AppSpacing.sm,
+              right: compact ? AppSpacing.xxs : AppSpacing.sm,
+              bottom: compact ? AppSpacing.xxs : AppSpacing.xs,
             ),
-            child: _ForegroundGpsNotice(),
+            child: _ForegroundGpsNotice(compact: compact),
           ),
         Flexible(
           fit: FlexFit.loose,
@@ -1807,22 +1825,23 @@ class _DriverMapSheetState extends State<_DriverMapSheet> {
 }
 
 class _VisibleMapAttribution extends StatelessWidget {
-  const _VisibleMapAttribution();
+  const _VisibleMapAttribution({required this.compact});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.surface.withValues(alpha: .85),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          AppConfig.isGoogleMapsConfigured && useGoogleStack
-              ? 'Routing: Google Routes API'
-              : '© MapTiler © OpenStreetMap contributors · routing: openrouteservice when available',
-          style: TextStyle(fontSize: 10, color: AppColors.textSecondary),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Text(
+        AppConfig.isGoogleMapsConfigured && useGoogleStack
+            ? 'Routing: Google Routes API'
+            : '© MapTiler © OpenStreetMap contributors · routing: openrouteservice when available',
+        style: TextStyle(
+          // Match the map's own credit on compact screens.
+          fontSize: compact ? 9 : 10,
+          height: compact ? 1.15 : null,
+          color: AppColors.textSecondary,
         ),
       ),
     );

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:arangcada/app/shells/commuter_shell.dart';
+import 'package:arangcada/core/widgets/app_tab_bar.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/app/theme/app_colors.dart';
@@ -21,6 +23,7 @@ import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
 import 'package:flutter/foundation.dart' show Factory;
 import 'package:flutter/gestures.dart' show OneSequenceGestureRecognizer;
 import 'package:maplibre_gl/maplibre_gl.dart' as ml;
@@ -331,13 +334,15 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final (viewport, scale) in const [
-    (Size(360, 800), 1.0),
-    (Size(360, 800), 2.0),
-    (Size(320, 568), 2.0),
+  for (final (viewport, scale, withTabs, bottom) in const [
+    (Size(360, 800), 1.0, false, 24.0),
+    (Size(360, 800), 2.0, false, 24.0),
+    (Size(320, 568), 2.0, false, 24.0),
+    (Size(320, 568), 2.0, true, 24.0),
+    (Size(320, 568), 2.0, true, 48.0),
   ]) {
     testWidgets(
-      'route status and background warning remain above the driver sheet at ${viewport.width}dp ${scale}x',
+      'route status and background warning remain above the driver sheet at ${viewport.width}dp ${scale}x tabs=$withTabs inset=$bottom',
       (tester) async {
         final originalDark = AppColors.dark;
         AppColors.dark = scale == 2;
@@ -374,6 +379,7 @@ void main() {
             overrides: [
               demoStateProvider.overrideWithValue(state),
               liveRideRepositoryProvider.overrideWithValue(_OpenOffer()),
+              driverScreenAwakeProvider.overrideWithValue((_) async {}),
               notificationsRepositoryProvider.overrideWithValue(
                 _NoNotifications(),
               ),
@@ -383,13 +389,35 @@ void main() {
               builder: (c, child) => MediaQuery(
                 data: MediaQuery.of(c).copyWith(
                   textScaler: TextScaler.linear(scale),
-                  padding: const EdgeInsets.only(top: 24, bottom: 24),
+                  padding: EdgeInsets.only(top: 24, bottom: bottom),
                 ),
                 child: child!,
               ),
-              home: const DriverHomeScreen(),
+              home: withTabs
+                  ? AdaptiveTabShell(
+                      selectedIndex: 0,
+                      onSelected: (_) {},
+                      destinations: [
+                        for (final label in [
+                          'Home',
+                          'Chat',
+                          'Trips',
+                          'Profile',
+                        ])
+                          AppTabDestination(
+                            label: label,
+                            icon: Icons.home_outlined,
+                            selectedIcon: Icons.home,
+                          ),
+                      ],
+                      body: const DriverHomeScreen(),
+                    )
+                  : const DriverHomeScreen(),
             ),
           ),
+        );
+        final warning = find.textContaining(
+          RegExp('background GPS', caseSensitive: false),
         );
         for (final phase in [
           DriverTripStatus.accepted,
@@ -411,9 +439,6 @@ void main() {
               reason: 'The resting sheet should end after its actual actions',
             );
           }
-          final warning = find.text(
-            'Keep ArangCada open. Background GPS is unavailable.',
-          );
           final handle = find.byType(SheetDragHandle);
           void check() {
             if (!AppConfig.isMapTilerConfigured &&
@@ -478,6 +503,10 @@ void main() {
             }
             expect(warning.hitTestable(), findsOneWidget);
             expect(
+              tester.widget<Text>(warning).semanticsLabel,
+              'Keep ArangCada open. Background GPS is unavailable.',
+            );
+            expect(
               tester.getRect(warning).bottom,
               lessThan(tester.getRect(handle).top),
             );
@@ -486,10 +515,30 @@ void main() {
               greaterThanOrEqualTo(14),
             );
             if (phase == DriverTripStatus.inProgress) {
+              final alternate = find.byKey(const Key('sos-open-without-hold'));
+              expect(alternate.hitTestable(), findsOneWidget);
               expect(
-                find.byKey(const Key('sos-open-without-hold')).hitTestable(),
+                find.byKey(const Key('sos-hold-target')).hitTestable(),
                 findsOneWidget,
               );
+              for (final action in [
+                find.bySemanticsLabel('SOS, hold for 3 seconds'),
+                alternate,
+              ]) {
+                expect(
+                  tester
+                      .getSemantics(action)
+                      .getSemanticsData()
+                      .hasAction(SemanticsAction.tap),
+                  isTrue,
+                );
+              }
+              if (withTabs) {
+                expect(
+                  tester.getRect(alternate).bottom,
+                  lessThan(tester.getRect(find.byType(AppTabBar)).top),
+                );
+              }
             }
             expect(tester.takeException(), isNull);
           }
@@ -511,13 +560,40 @@ void main() {
           await tester.pump(const Duration(seconds: 16));
           expect(find.byTooltip('Retry map'), findsOneWidget);
         }
+        if (withTabs) {
+          final handle = find.byType(SheetDragHandle);
+          final tap = find.byKey(const Key('sos-open-without-hold'));
+          final pinned = tester.getRect(tap);
+          await tester.drag(handle, const Offset(0, -280));
+          await tester.pumpAndSettle();
+          final complete = find.widgetWithText(ArangButton, 'Complete Trip');
+          final body = find.ancestor(
+            of: complete,
+            matching: find.byType(Scrollable),
+          );
+          await tester.scrollUntilVisible(
+            complete,
+            52,
+            scrollable: body,
+            maxScrolls: 40,
+          );
+          await tester.pumpAndSettle();
+          expect(complete.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(complete).top,
+            greaterThanOrEqualTo(tester.getRect(handle).bottom),
+          );
+          expect(
+            tester.getRect(complete).bottom,
+            lessThanOrEqualTo(tester.getRect(body).bottom + 0.01),
+          );
+          expect(tester.getRect(tap), pinned);
+          expect(tap.hitTestable(), findsOneWidget);
+        }
         state.driverGpsForegroundOnly = false;
         state.driverChanged();
         await tester.pump();
-        expect(
-          find.text('Keep ArangCada open. Background GPS is unavailable.'),
-          findsNothing,
-        );
+        expect(warning, findsNothing);
         expect(find.text('Maps'), findsOneWidget);
         await tester.pumpWidget(const SizedBox());
       },
