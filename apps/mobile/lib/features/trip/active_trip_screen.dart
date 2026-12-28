@@ -347,9 +347,16 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 state.liveDriverLocation != null &&
                 locationAge != null &&
                 locationAge > const Duration(seconds: 15);
+            // Reserve room for the pinned safety controls at larger
+            // system font sizes, without shrinking their text.
+            final extraTextScale =
+                (MediaQuery.textScalerOf(context).scale(16) / 16 - 1.3).clamp(
+                  0.0,
+                  0.7,
+                );
             return DragSheetScaffold(
               sheetKey: _mapController.panelKey,
-              collapsedHeight: 330,
+              collapsedHeight: 330 + 180 * extraTextScale,
               handleSemanticLabel: 'Trip details',
               // Safety must be hit-testable even when preceding trip details
               // overflow the collapsed peek at an enlarged font size.

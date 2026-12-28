@@ -60,14 +60,15 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                     bottom: BorderSide(color: AppColors.dividerLight),
                   ),
                 ),
-                child: Row(
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
                   children: [
                     ArangChip(
                       label: 'All',
                       selected: _filter == _ChatFilter.all,
                       onTap: () => setState(() => _filter = _ChatFilter.all),
                     ),
-                    const SizedBox(width: AppSpacing.xs),
                     ArangChip(
                       label: 'Unread',
                       selected: _filter == _ChatFilter.unread,

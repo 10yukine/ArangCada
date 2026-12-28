@@ -117,13 +117,21 @@ class _RideOptionsScreenState extends ConsumerState<RideOptionsScreen> {
           discountClass: discountClass,
         );
         final active = special;
+        // Reserve additional height for wrapping passenger/fare text at
+        // larger system fonts. The existing sheet still clamps to its
+        // available body, not the full physical display.
+        final extraTextScale =
+            (MediaQuery.textScalerOf(context).scale(16) / 16 - 1.3).clamp(
+              0.0,
+              .7,
+            );
 
         return Scaffold(
           body: DragSheetScaffold(
             sheetKey: _mapController.panelKey,
             // Passenger controls and the fare stay pinned in the footer.
             // Expanding reveals the detailed fare breakdown.
-            collapsedHeight: 420,
+            collapsedHeight: 420 + 140 * extraTextScale,
             handleSemanticLabel: 'Show fare breakdown',
             background: RoutePreviewMap(
               controller: _mapController,

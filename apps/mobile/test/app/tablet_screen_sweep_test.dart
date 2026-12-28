@@ -228,66 +228,70 @@ void main() {
     ),
   ];
 
-  for (final MapEntry(key: viewportName, value: size)
-      in tabletViewports.entries) {
-    for (final MapEntry(key: name, value: (role, booking, screen, inShell))
-        in screens.entries) {
-      testWidgets('$name fits $viewportName at 1.3x text', (tester) async {
-        tester.view.physicalSize = size;
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-        final state = _state(role, booking: booking);
-        addTearDown(state.dispose);
+  for (final scale in [1.3, 2.0]) {
+    for (final MapEntry(key: viewportName, value: size)
+        in tabletViewports.entries) {
+      for (final MapEntry(key: name, value: (role, booking, screen, inShell))
+          in screens.entries) {
+        testWidgets('$name fits $viewportName at ${scale}x text', (
+          tester,
+        ) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final state = _state(role, booking: booking);
+          addTearDown(state.dispose);
 
-        final framed = AdaptiveScreenFrame(child: screen);
-        final root = inShell
-            ? AdaptiveTabShell(
-                selectedIndex: 0,
-                onSelected: (_) {},
-                destinations: tabDestinations,
-                body: framed,
-              )
-            : framed;
+          final framed = AdaptiveScreenFrame(child: screen);
+          final root = inShell
+              ? AdaptiveTabShell(
+                  selectedIndex: 0,
+                  onSelected: (_) {},
+                  destinations: tabDestinations,
+                  body: framed,
+                )
+              : framed;
 
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              demoStateProvider.overrideWithValue(state),
-              locationRepositoryProvider.overrideWithValue(_Loc()),
-              notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
-            ],
-            child: MaterialApp(
-              theme: AppTheme.current,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(1.3)),
-                child: child!,
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                demoStateProvider.overrideWithValue(state),
+                locationRepositoryProvider.overrideWithValue(_Loc()),
+                notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
+              ],
+              child: MaterialApp(
+                theme: AppTheme.current,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: root,
               ),
-              home: root,
             ),
-          ),
-        );
-        await tester.pump(
-          name == 'app settings'
-              ? const Duration(seconds: 11)
-              : const Duration(milliseconds: 600),
-        );
-        expect(
-          tester.takeException(),
-          isNull,
-          reason: '$name on $viewportName',
-        );
-        if (inShell) {
-          expect(
-            find.byType(NavigationRail),
-            findsOneWidget,
-            reason: '$name on $viewportName should show NavigationRail',
           );
-        }
-        await tester.pumpWidget(const SizedBox());
-      });
+          await tester.pump(
+            name == 'app settings'
+                ? const Duration(seconds: 11)
+                : const Duration(milliseconds: 600),
+          );
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '$name on $viewportName',
+          );
+          if (inShell) {
+            expect(
+              find.byType(NavigationRail),
+              findsOneWidget,
+              reason: '$name on $viewportName should show NavigationRail',
+            );
+          }
+          await tester.pumpWidget(const SizedBox());
+        });
+      }
     }
   }
 }

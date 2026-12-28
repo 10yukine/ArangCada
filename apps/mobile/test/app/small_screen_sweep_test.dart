@@ -116,7 +116,7 @@ DemoState _state(DemoRole role, {DemoBooking? booking}) {
 }
 
 /// Every screen at the smallest supported phone (320 x 640) with the
-/// app's 1.3x text ceiling. A RenderFlex overflow or any other build error
+/// existing 1.3x text setting and the 2.0x system-font target. A RenderFlex overflow or any other build error
 /// fails the screen by name.
 void main() {
   final screens = <String, (DemoRole, DemoBooking?, Widget)>{
@@ -221,78 +221,96 @@ void main() {
     'delete account': (DemoRole.commuter, null, const DeleteAccountScreen()),
   };
 
-  for (final MapEntry(key: name, value: (role, booking, screen))
-      in screens.entries) {
-    testWidgets('$name fits 320x640 at 1.3x text', (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      if (screen is AppSettingsScreen) {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          const MethodChannel('dexterous.com/flutter/local_notifications'),
-          (call) async => true,
-        );
-      }
-      final state = _state(role, booking: booking);
-      if (name.startsWith('driver home ')) {
-        state.driverTrip.status = DriverTripStatus.values.byName(
-          name.split(' ').last,
-        );
-        state.liveTripId = 'sample-trip';
-      }
-      if (screen is ChatThreadScreen) state.setSampleContent(true);
-      if (screen is DriverRatingScreen) {
-        state.driverTrip.status = DriverTripStatus.completed;
-      }
-      if (screen is DriverMatchedScreen || screen is ActiveTripScreen) {
-        state.liveTripId = 'sample-trip';
-      }
-      addTearDown(state.dispose);
+  for (final scale in [1.3, 2.0]) {
+    for (final MapEntry(key: name, value: (role, booking, screen))
+        in screens.entries) {
+      testWidgets('$name fits 320x640 at ${scale}x text', (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        if (screen is AppSettingsScreen) {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('dexterous.com/flutter/local_notifications'),
+            (call) async => true,
+          );
+        }
+        final state = _state(role, booking: booking);
+        if (name.startsWith('driver home ')) {
+          state.driverTrip.status = DriverTripStatus.values.byName(
+            name.split(' ').last,
+          );
+          state.liveTripId = 'sample-trip';
+        }
+        if (screen is ChatThreadScreen) state.setSampleContent(true);
+        if (screen is DriverRatingScreen) {
+          state.driverTrip.status = DriverTripStatus.completed;
+        }
+        if (screen is DriverMatchedScreen || screen is ActiveTripScreen) {
+          state.liveTripId = 'sample-trip';
+        }
+        addTearDown(state.dispose);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            demoStateProvider.overrideWithValue(state),
-            driverScreenAwakeProvider.overrideWithValue((_) async {}),
-            averageRatingProvider.overrideWith(
-              (ref, id) => (average: 4.75, total: 12),
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              demoStateProvider.overrideWithValue(state),
+              driverScreenAwakeProvider.overrideWithValue((_) async {}),
+              averageRatingProvider.overrideWith(
+                (ref, id) => (average: 4.75, total: 12),
+              ),
+              locationRepositoryProvider.overrideWithValue(_Loc()),
+              notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
+            ],
+            child: MaterialApp(
+              theme: AppTheme.current,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: screen,
             ),
-            locationRepositoryProvider.overrideWithValue(_Loc()),
-            notificationsRepositoryProvider.overrideWithValue(_NoNotes()),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.current,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.3)),
-              child: child!,
-            ),
-            home: screen,
           ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 600));
-      if (screen is ChatListScreen && role == DemoRole.driver) {
-        expect(find.textContaining('chats with passengers'), findsOneWidget);
-      }
-      if (screen is ActiveTripScreen || screen is DriverMatchedScreen) {
-        expect(find.text('4.8'), findsOneWidget, reason: name);
-      }
-      if (name == 'driver home' ||
-          screen is CommuterHomeScreen ||
-          screen is ProfileScreen) {
-        expect(find.text('4.8'), findsOneWidget, reason: name);
-      }
-      if (name == 'driver home inProgress') {
-        // Three labelled trip buttons in one row cut to "C..." here, so
-        // Maps moves to a row of its own on a small phone at large text.
-        final chat = tester.getRect(find.text('Chat'));
-        final maps = tester.getRect(find.text('Maps'));
-        expect(maps.top, greaterThan(chat.bottom));
-      }
-      await tester.pumpWidget(const SizedBox());
-    });
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+        if (screen is ChatListScreen && role == DemoRole.driver) {
+          expect(find.textContaining('chats with passengers'), findsOneWidget);
+        }
+        if (screen is ActiveTripScreen || screen is DriverMatchedScreen) {
+          expect(find.text('4.8'), findsOneWidget, reason: name);
+        }
+        if (name == 'driver home' ||
+            screen is CommuterHomeScreen ||
+            screen is ProfileScreen) {
+          expect(find.text('4.8'), findsOneWidget, reason: name);
+        }
+        if (name == 'driver home inProgress') {
+          // Three labelled trip buttons in one row cut to "C..." here, so
+          // Maps moves to a row of its own on a small phone at large text.
+          final chat = tester.getRect(find.text('Chat'));
+          final maps = tester.getRect(find.text('Maps'));
+          expect(maps.top, greaterThan(chat.bottom));
+        }
+        if (screen is ChatListScreen) {
+          expect(find.text('All').hitTestable(), findsOneWidget);
+          expect(find.text('Unread').hitTestable(), findsOneWidget);
+        }
+        if (screen is NotificationsScreen || screen is TripsScreen) {
+          final action = find.text(
+            screen is NotificationsScreen
+                ? 'Back to Home'
+                : role == DemoRole.driver
+                ? 'Go Online'
+                : 'Book a Ride',
+          );
+          await tester.ensureVisible(action);
+          await tester.pumpAndSettle();
+          expect(action.hitTestable(), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   }
 }

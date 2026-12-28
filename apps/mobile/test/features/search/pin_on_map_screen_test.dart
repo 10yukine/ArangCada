@@ -1,3 +1,4 @@
+import 'package:arangcada/config/app_config.dart';
 import 'package:arangcada/core/geo/haversine.dart';
 import 'package:arangcada/core/widgets/map/live_map_view.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
@@ -75,6 +76,67 @@ void main() {
     expect(picked?.coordinate, coordinate);
     expect(state.pickup, DemoData.calambaCrossing);
     expect(state.destination, isNull);
+  });
+
+  testWidgets('map fallback and pin confirmation fit at 200% text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final state = DemoState();
+    final geocoder = _Geocoder();
+    addTearDown(state.dispose);
+    DemoPlace? picked;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          geocodingRepositoryProvider.overrideWithValue(geocoder),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async {
+                  picked = await Navigator.of(context).push<DemoPlace>(
+                    MaterialPageRoute(builder: (_) => const PinOnMapScreen()),
+                  );
+                },
+                child: const Text('Open map'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open map'));
+    await tester.pumpAndSettle();
+    // The no-key run exercises the fallback. CI's dummy map defines
+    // instead exercise the configured-map widget without a real API.
+    if (!AppConfig.isGoogleMapsConfigured && !AppConfig.isMapTilerConfigured) {
+      expect(find.text('Map unavailable'), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+
+    // Native map callback remains mocked; no real location/API call.
+    const coordinate = GeoCoordinate(latitude: 14.21, longitude: 121.16);
+    tester.widget<LiveMapView>(find.byType(LiveMapView)).onMapTap!(coordinate);
+    await tester.pumpAndSettle();
+    final confirm = find.text('Use this location');
+    expect(confirm.hitTestable(), findsOneWidget);
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(picked?.coordinate, coordinate);
+    expect(geocoder.reversed, [coordinate]);
+    expect(tester.takeException(), isNull);
   });
 
   // A search result left where it is stays that result, Google identity

@@ -108,7 +108,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       appBar: AppBar(title: const Text('Notifications')),
       body: SafeArea(
         child: items.isEmpty
-            ? Padding(
+            ? SingleChildScrollView(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 child: EmptyStateCard(
                   icon: Icons.notifications_none,

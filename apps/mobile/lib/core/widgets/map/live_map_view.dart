@@ -881,7 +881,10 @@ class _MapUnavailable extends StatelessWidget {
     return ColoredBox(
       color: AppColors.neutralFill,
       child: Center(
-        child: Padding(
+        child: SingleChildScrollView(
+          // The containing map may have little vertical space when the
+          // surrounding controls use enlarged system fonts. Keep status and
+          // Retry readable and scrollable rather than clipping them.
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(
             mainAxisSize: MainAxisSize.min,

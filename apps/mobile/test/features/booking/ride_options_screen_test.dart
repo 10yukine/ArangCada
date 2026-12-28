@@ -69,9 +69,10 @@ void main() {
   for (final layout in [
     (const Size(360, 800), 1.0),
     (const Size(320, 568), 1.5),
+    (const Size(320, 568), 2.0),
   ]) {
     testWidgets(
-      'passenger controls stay above the footer at ${layout.$1.width}',
+      'passenger controls stay above the footer at ${layout.$1.width} / ${layout.$2}x',
       (tester) async {
         tester.view.physicalSize = layout.$1;
         tester.view.devicePixelRatio = 1;

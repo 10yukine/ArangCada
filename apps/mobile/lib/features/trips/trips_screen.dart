@@ -123,7 +123,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
                         status != 'no_driver_available';
                   }).toList();
               if (trips.isEmpty) {
-                return Padding(
+                return SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: EmptyStateCard(
                     icon: Icons.route_outlined,
@@ -276,7 +276,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
               if (!hasRide ||
                   (status == DriverTripStatus.completed &&
                       state.activeBooking == null)) {
-                return Padding(
+                return SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   child: EmptyStateCard(
                     icon: Icons.route_outlined,
@@ -333,7 +333,7 @@ class _TripsScreenState extends ConsumerState<TripsScreen> {
             }
             final booking = state.activeBooking;
             if (booking == null || booking.status == BookingStatus.cancelled) {
-              return Padding(
+              return SingleChildScrollView(
                 padding: EdgeInsets.all(AppSpacing.md),
                 child: EmptyStateCard(
                   icon: Icons.route_outlined,
