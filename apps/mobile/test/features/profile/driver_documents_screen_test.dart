@@ -75,8 +75,12 @@ void main() {
   late _Repository repository;
   late DemoState state;
   DateTime? onPhoto;
+  var readerCalls = 0;
+  Uint8List? pickedPdf;
   setUp(() {
     onPhoto = null;
+    readerCalls = 0;
+    pickedPdf = Uint8List.fromList('%PDF-1.7 test scan'.codeUnits);
     repository = _Repository();
     state = DemoState(
       initialUser: const DemoUser(
@@ -97,7 +101,11 @@ void main() {
       documentPhotoProvider.overrideWithValue(
         (source) async => Uint8List.fromList(const [0xFF, 0xD8]),
       ),
-      expiryReaderProvider.overrideWithValue((photo) async => onPhoto),
+      documentPdfProvider.overrideWithValue(() async => pickedPdf),
+      expiryReaderProvider.overrideWithValue((photo) async {
+        readerCalls++;
+        return onPhoto;
+      }),
     ],
     child: MaterialApp(
       theme: AppTheme.current,
@@ -194,7 +202,7 @@ void main() {
       await tester.tap(
         find.descendant(
           of: find.widgetWithText(ListTile, 'MTOP / franchise permit'),
-          matching: find.text('Add photo'),
+          matching: find.text('Add photo or PDF'),
         ),
       );
       await tester.pumpAndSettle();
@@ -296,7 +304,7 @@ void main() {
       expect(find.textContaining('Tap a document to view it'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('Driver’s licence'), 200);
       expect(find.text('Replace'), findsNothing);
-      expect(find.text('Add photo'), findsNothing);
+      expect(find.text('Add photo or PDF'), findsNothing);
       await tester.tap(find.text('Driver’s licence'));
       await tester.pumpAndSettle();
       expect(repository.imageRequests, 1);
@@ -324,7 +332,11 @@ void main() {
     expect(find.text('Not uploaded'), findsWidgets);
   });
 
-  Future<void> choosePhoto(WidgetTester tester, String label) async {
+  Future<void> choosePhoto(
+    WidgetTester tester,
+    String label, {
+    String option = 'Take a photo',
+  }) async {
     await tester.pumpWidget(harness());
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text(label), 250);
@@ -339,9 +351,41 @@ void main() {
       await tester.tap(find.text('Replace'));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.text('Take a photo'));
+    await tester.tap(find.text(option));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a PDF of a permit is sent without a date', (tester) async {
+    await choosePhoto(
+      tester,
+      'MTOP / franchise permit',
+      option: 'Choose a PDF file',
+    );
+    expect(repository.submitted.single.$1, 'mtop_franchise');
+    expect(repository.submitted.single.$2, isNull);
+    expect(readerCalls, 0);
+    expect(find.textContaining('will review it'), findsOneWidget);
+  });
+
+  testWidgets('a PDF licence asks for the date and never reads the file', (
+    tester,
+  ) async {
+    onPhoto = DateTime(DateTime.now().year + 1, 1, 1);
+    await choosePhoto(tester, 'Driver’s licence', option: 'Choose a PDF file');
+    expect(readerCalls, 0);
+    expect(find.textContaining('printed on the document'), findsOneWidget);
+    expect(repository.submitted, isEmpty);
+  });
+
+  testWidgets('backing out of the file picker sends nothing', (tester) async {
+    pickedPdf = null;
+    await choosePhoto(
+      tester,
+      'MTOP / franchise permit',
+      option: 'Choose a PDF file',
+    );
+    expect(repository.submitted, isEmpty);
+  });
 
   testWidgets('a licence photo is sent with the date printed on it', (
     tester,
@@ -418,7 +462,7 @@ void main() {
       repository.timedOut = true;
       await refresh();
       expect(repository.loads, 2);
-      expect(find.text('Add photo'), findsNothing);
+      expect(find.text('Add photo or PDF'), findsNothing);
       await tester.scrollUntilVisible(find.text('Show'), -200);
       await tester.ensureVisible(find.text('Show'));
       await tester.pumpAndSettle();

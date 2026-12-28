@@ -203,6 +203,54 @@ void main() {
     },
   );
 
+  test('uploads a PDF scan as application/pdf with a .pdf name', () async {
+    await repository.submit(
+      type: 'or_cr',
+      bytes: Uint8List.fromList([
+        ...'%PDF-1.7'.codeUnits,
+        ...List.filled(20, 0),
+      ]),
+      expiresOn: DateTime(2028, 3, 1),
+    );
+    expect(requests, hasLength(2));
+    final upload = requests.first;
+    final storagePath = upload.url.path.split('/object/driver-documents/').last;
+    // The storage rule only takes jpg, png, webp or pdf names.
+    expect(storagePath, matches(RegExp(r'^driver-a/or_cr-\d{10,16}\.pdf$')));
+    // The SDK sends a multipart form; the file part carries the type.
+    expect(
+      latin1.decode(upload.bodyBytes).toLowerCase(),
+      contains('content-type: application/pdf'),
+    );
+  });
+
+  test('a file that is neither a photo nor a PDF is never uploaded', () async {
+    await expectLater(
+      repository.submit(
+        type: 'mtop_franchise',
+        bytes: Uint8List.fromList('PK zip archive data!'.codeUnits),
+      ),
+      throwsA(isA<DriverDocumentException>()),
+    );
+    expect(requests, isEmpty);
+  });
+
+  test('an oversized PDF fails before any upload', () async {
+    final big = Uint8List(SupabaseDriverDocumentsRepository.maxBytes + 1)
+      ..setAll(0, '%PDF-1.7'.codeUnits);
+    await expectLater(
+      repository.submit(type: 'mtop_franchise', bytes: big),
+      throwsA(
+        isA<DriverDocumentException>().having(
+          (error) => error.message,
+          'message',
+          contains('10 MB'),
+        ),
+      ),
+    );
+    expect(requests, isEmpty);
+  });
+
   test(
     'failed submissions give office guidance without exposing server details',
     () async {

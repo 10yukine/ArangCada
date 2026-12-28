@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' show ClientException;
@@ -33,15 +34,15 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     context,
   ).showSnackBar(SnackBar(content: Text(message)));
 
-  /// Photo first, then the date on it, then send. Backing out of either step
-  /// sends nothing.
+  /// Photo or PDF first, then the date on it, then send. Backing out of
+  /// either step sends nothing.
   Future<void> _sendDocument(String type) async {
     final repository = ref.read(driverDocumentsRepositoryProvider);
     if (repository == null || _sending != null) return;
-    final source = await showResizableSheet<ImageSource>(
+    final source = await showResizableSheet<_DocumentSource>(
       context: context,
-      resting: .36,
-      minimum: .25,
+      resting: .45,
+      minimum: .3,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -50,12 +51,18 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
               leading: const Icon(Icons.photo_camera_outlined),
               title: const Text('Take a photo'),
               subtitle: const Text('Lay it flat and keep all four corners in.'),
-              onTap: () => Navigator.pop(sheet, ImageSource.camera),
+              onTap: () => Navigator.pop(sheet, _DocumentSource.camera),
             ),
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
               title: const Text('Choose from gallery'),
-              onTap: () => Navigator.pop(sheet, ImageSource.gallery),
+              onTap: () => Navigator.pop(sheet, _DocumentSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined),
+              title: const Text('Choose a PDF file'),
+              subtitle: const Text('A scan from your phone, up to 10 MB.'),
+              onTap: () => Navigator.pop(sheet, _DocumentSource.pdf),
             ),
             const SizedBox(height: AppSpacing.xs),
           ],
@@ -63,11 +70,24 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       ),
     );
     if (source == null || !mounted) return;
+    final isPdf = source == _DocumentSource.pdf;
     Uint8List? bytes;
     try {
-      bytes = await ref.read(documentPhotoProvider)(source);
+      bytes = isPdf
+          ? await ref.read(documentPdfProvider)()
+          : await ref.read(documentPhotoProvider)(
+              source == _DocumentSource.camera
+                  ? ImageSource.camera
+                  : ImageSource.gallery,
+            );
     } catch (_) {
-      if (mounted) _say('Could not open the camera or gallery.');
+      if (mounted) {
+        _say(
+          isPdf
+              ? 'Could not open your files.'
+              : 'Could not open the camera or gallery.',
+        );
+      }
       return;
     }
     if (bytes == null || !mounted) return;
@@ -77,7 +97,8 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       setState(() => _sending = type);
       DateTime? read;
       try {
-        read = await ref.read(expiryReaderProvider)(bytes);
+        // The text reader works on photos only. A PDF's date is typed in.
+        if (!isPdf) read = await ref.read(expiryReaderProvider)(bytes);
       } catch (_) {
         // Reading the date is optional. Ask the driver to enter it manually.
       }
@@ -93,7 +114,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
         helpText: usable
             ? 'Read from your photo. Check it against the document.'
             : read != null && read.isBefore(today)
-            ? 'The date on this photo has passed. Is it the renewed one?'
+            ? 'The date on this document has passed. Is it the renewed one?'
             : 'Expiry date printed on the document',
         // No date of ours to press OK on by mistake.
         initialDate: usable ? read : null,
@@ -116,7 +137,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       if (mounted) _say(error.message);
     } catch (_) {
       if (mounted) {
-        _say('Refresh records to check whether your photo was saved.');
+        _say('Refresh records to check whether your file was saved.');
       }
     } finally {
       if (mounted) setState(() => _sending = null);
@@ -244,7 +265,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
               onPressed: _sending == null && !snapshot.isLoading
                   ? () => _sendDocument(type)
                   : null,
-              child: const Text('Add photo'),
+              child: const Text('Add photo or PDF'),
             );
       // On compact screens reserve the whole text column for the label and
       // office note; don't squeeze them between a trailing button and padding.
@@ -361,7 +382,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
           snapshot.hasError
               ? 'These document details may be out of date.'
               : records.uploadsAvailable
-              ? 'Send a photo for LGU/TODA review or bring the document to your office.'
+              ? 'Send a photo or PDF for LGU/TODA review, or bring the document to your office.'
               : 'Tap a document to view it. Bring new or replacement documents to your LGU/TODA office.',
           style: AppTypography.bodySm,
         ),
@@ -437,6 +458,26 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
     );
   }
 }
+
+enum _DocumentSource { camera, gallery, pdf }
+
+/// Asks the phone for one PDF file. Null when the driver backs out.
+/// Replaced in tests.
+final documentPdfProvider = Provider<Future<Uint8List?> Function()>(
+  (ref) => () async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'PDF',
+          extensions: ['pdf'],
+          mimeTypes: ['application/pdf'],
+          uniformTypeIdentifiers: ['com.adobe.pdf'],
+        ),
+      ],
+    );
+    return file?.readAsBytes();
+  },
+);
 
 /// Asks the phone for one photo. Replaced in tests.
 final documentPhotoProvider =
@@ -611,7 +652,7 @@ class _DocumentViewerState extends ConsumerState<_DocumentViewer> {
           icon: Icons.picture_as_pdf_outlined,
           title: 'Saved as a PDF',
           message:
-              'Your LGU/TODA office scanned this document as a PDF file. It is on record, but the app can only show photos.',
+              'This document is on record as a PDF file. The app can only preview photos.',
         );
       }
       _image ??= MemoryImage(snapshot.data!);

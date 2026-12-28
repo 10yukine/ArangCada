@@ -123,13 +123,27 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
     return response.bodyBytes;
   }
 
-  static String? _photoExtension(Uint8List b) {
+  /// Photos and PDF scans, told apart by their first bytes.
+  static String? _fileExtension(Uint8List b) {
     if (b.length < 12) return null;
     if (b[0] == 0xFF && b[1] == 0xD8) return 'jpg';
     if (b[0] == 0x89 && b[1] == 0x50) return 'png';
     if (b[0] == 0x52 && b[8] == 0x57 && b[9] == 0x45) return 'webp';
+    if (b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46) {
+      return 'pdf';
+    }
     return null;
   }
+
+  static const _contentTypes = {
+    'jpg': 'image/jpeg',
+    'png': 'image/png',
+    'webp': 'image/webp',
+    'pdf': 'application/pdf',
+  };
+
+  /// The bucket's own limit (20261002093000_upload_limits.sql).
+  static const maxBytes = 10 * 1024 * 1024;
 
   @override
   Future<void> submit({
@@ -140,10 +154,18 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
     final id = _userId();
     // By content: a phone can hand over a name with no extension, and Storage
     // refuses a file it cannot tell is a photo.
-    final extension = _photoExtension(bytes);
+    final extension = _fileExtension(bytes);
     if (extension == null) {
       throw const DriverDocumentException(
-        'That file is not a photo this app can send. Take a new picture.',
+        'That file is not a photo or PDF this app can send. Take a new picture or choose a PDF.',
+      );
+    }
+    // Checked here so a large scan fails at once, not after a long upload.
+    if (bytes.length > maxBytes) {
+      throw DriverDocumentException(
+        extension == 'pdf'
+            ? 'That PDF is over 10 MB. Scan it again at a lower quality.'
+            : 'That photo is over 10 MB. Take a new picture.',
       );
     }
     final path =
@@ -151,7 +173,11 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
     try {
       await _client.storage
           .from('driver-documents')
-          .uploadBinary(path, bytes)
+          .uploadBinary(
+            path,
+            bytes,
+            fileOptions: FileOptions(contentType: _contentTypes[extension]),
+          )
           .timeout(const Duration(minutes: 2));
       _checkSession(id);
       await _client
@@ -179,8 +205,8 @@ class SupabaseDriverDocumentsRepository implements DriverDocumentsRepository {
     } on StorageException catch (error) {
       throw DriverDocumentException(
         error.statusCode == '413'
-            ? 'That photo is over 10 MB. Take a new picture.'
-            : 'The server did not accept the photo. Try again later, or bring '
+            ? 'That file is over 10 MB. Send a smaller one.'
+            : 'The server did not accept the file. Try again later, or bring '
                   'the document to your LGU/TODA office.',
       );
     } on DriverDocumentException {
