@@ -276,6 +276,57 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test('GPS failure clears proximity until a precise fix returns', () async {
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.liveTripId = 'trip-1';
+    await rides.publishLocationNow();
+    expect(state.liveDriverLocation, gps.fix.coordinate);
+
+    gps.allowed = false;
+    await rides.publishLocationNow();
+    expect(state.liveDriverLocation, isNull);
+    expect(tripLocations, hasLength(1));
+
+    gps.allowed = true;
+    await rides.publishLocationNow();
+    expect(state.liveDriverLocation, gps.fix.coordinate);
+    expect(tripLocations, hasLength(2));
+  });
+
+  test('trip restored during go-online stays active after the reply', () async {
+    final hold = holdHeartbeat = Completer<void>();
+    final pending = rides.setDriverOnline(true);
+    await settle();
+    expect(heartbeats, hasLength(1));
+    rides.receiveTripsForTest([
+      {'id': 'restored', 'status': 'in_progress'},
+    ]);
+    hold.complete();
+    await pending;
+    expect(state.driverTrip.status, DriverTripStatus.inProgress);
+    expect(state.liveTripId, 'restored');
+    await rides.publishLocationNow();
+    expect(tripLocations.last['p_trip_id'], 'restored');
+  });
+
+  test('late idle refusal cannot take a restored trip offline', () async {
+    state.driverTrip.status = DriverTripStatus.available;
+    final hold = holdHeartbeat = Completer<void>();
+    refuseWith = '42501';
+    final pending = rides.publishLocationNow();
+    await settle();
+    expect(heartbeats, hasLength(1));
+    rides.receiveTripsForTest([
+      {'id': 'restored', 'status': 'in_progress'},
+    ]);
+    hold.complete();
+    await pending;
+    expect(state.driverTrip.status, DriverTripStatus.inProgress);
+    expect(state.liveTripId, 'restored');
+    await rides.publishLocationNow();
+    expect(tripLocations.single['p_trip_id'], 'restored');
+  });
+
   testWidgets('online dashboard shows coarse fix, denial and recovery', (
     tester,
   ) async {
@@ -291,6 +342,7 @@ void main() {
     await rides.publishLocationNow();
     await tester.pump();
     expect(find.textContaining('GPS is approximate'), findsOneWidget);
+    expect(state.liveDriverLocation, isNull);
     expect(find.text('Live GPS'), findsNothing);
     expect(rides.publishedGps?.fix, same(gps.fix));
     expect(heartbeats.length, writes);

@@ -171,6 +171,21 @@ void main() {
     },
   );
 
+  test(
+    'a pending arrival cannot follow the driver onto another trip',
+    () async {
+      await start(DemoRole.driver);
+      gps.hold = Completer<void>();
+      final arrival = rides.markArrived();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      state.liveTripId = 'replacement';
+      gps.hold!.complete();
+      await arrival;
+      expect(calls, isNot(contains('mark_arrived')));
+      expect(state.liveTripId, 'replacement');
+    },
+  );
+
   test('a driver sends a current fix before asking to mark arrival', () async {
     await start(DemoRole.driver);
     await rides.markArrived();

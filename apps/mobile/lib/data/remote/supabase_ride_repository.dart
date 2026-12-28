@@ -474,7 +474,9 @@ class SupabaseRideRepository extends ChangeNotifier {
         final row = rows.first;
         final latitude = row['latitude'] as num?;
         final longitude = row['longitude'] as num?;
-        if (latitude != null && longitude != null) {
+        // The driver's own row may be an old echo after reconnect. Only
+        // device fixes can enable the driver's proximity controls.
+        if (!_isDriver && latitude != null && longitude != null) {
           _state.recordLiveDriverLocation(
             GeoCoordinate(
               latitude: latitude.toDouble(),
@@ -592,10 +594,16 @@ class SupabaseRideRepository extends ChangeNotifier {
   }
 
   Future<void> setDriverOnline(bool online) async {
-    if (!_ownsDriverSession) return;
+    final tripId = _state.liveTripId;
+    bool stillIdle() =>
+        _ownsDriverSession &&
+        _state.liveTripId == tripId &&
+        (_state.driverTrip.status == DriverTripStatus.offline || _idleDriver);
+    // A restored offer or active trip takes precedence over this toggle.
+    if (!stillIdle()) return;
     LocationFix? fix;
     if (online) fix = await readDriverFix();
-    if (!_ownsDriverSession) return;
+    if (!stillIdle()) return;
     if (fix?.isCoarse ?? false) {
       throw const LocationFailure(
         LocationFailureReason.unavailable,
@@ -611,17 +619,9 @@ class SupabaseRideRepository extends ChangeNotifier {
         'p_lng': coordinate?.longitude,
       },
     );
-    if (!_ownsDriverSession) return;
-    final row = _row(result);
-    final latitude = row['latitude'] as num?;
-    final longitude = row['longitude'] as num?;
-    _state.liveDriverLocation = latitude == null || longitude == null
-        ? null
-        : GeoCoordinate(
-            latitude: latitude.toDouble(),
-            longitude: longitude.toDouble(),
-          );
-    if (_state.liveDriverLocation == null) _state.clearLiveDriverLocation();
+    if (!stillIdle()) return;
+    _row(result); // Require a valid availability response before switching.
+    _state.clearLiveDriverLocation();
     _state.driverTrip.status = online
         ? DriverTripStatus.available
         : DriverTripStatus.offline;
@@ -852,17 +852,11 @@ class SupabaseRideRepository extends ChangeNotifier {
     await _client.rpc('revoke_ride_share_link', params: {'p_trip_id': tripId});
   }
 
-  Future<void> markArrived() async {
-    await _publishBeforeProximityCheck();
-    await _tripAction('mark_arrived');
-  }
+  Future<void> markArrived() => _tripAction('mark_arrived');
 
   Future<void> startTrip() => _tripAction('start_trip');
 
-  Future<void> completeTrip() async {
-    await _publishBeforeProximityCheck();
-    await _tripAction('complete_trip');
-  }
+  Future<void> completeTrip() => _tripAction('complete_trip');
 
   /// The commuter's consent that lifts the driver's 100 m rule.
   Future<void> confirmDriverHere() => _tripAction('rider_confirm_pickup');
@@ -939,7 +933,13 @@ class SupabaseRideRepository extends ChangeNotifier {
   Future<void> _tripAction(String name) async {
     final tripId = _state.liveTripId;
     if (tripId == null) throw StateError('There is no active server trip.');
+    bool current() => _sessionActive() && _state.liveTripId == tripId;
+    if (name == 'mark_arrived' || name == 'complete_trip') {
+      await _publishBeforeProximityCheck();
+    }
+    if (!current()) return;
     final result = await _client.rpc(name, params: {'p_trip_id': tripId});
+    if (!current()) return;
     _applyTrip(_row(result));
     if (name == 'accept_ride' || name == 'start_trip') _startLocationUpdates();
     if (name == 'complete_trip' || name == 'cancel_ride') {
@@ -965,6 +965,10 @@ class SupabaseRideRepository extends ChangeNotifier {
       _gpsOwner == _client.auth.currentUser?.id &&
       _client.auth.currentUser?.email?.toLowerCase() ==
           _state.currentUser?.email.toLowerCase();
+
+  bool get _idleDriver =>
+      _state.driverTrip.status == DriverTripStatus.available ||
+      _state.driverTrip.status == DriverTripStatus.declined;
 
   bool get _canPublish =>
       _ownsDriverSession &&
@@ -1037,11 +1041,15 @@ class SupabaseRideRepository extends ChangeNotifier {
         await _refreshLocation(initialFix: fix);
       }
     } on LocationFailure catch (failure) {
-      if (_isCurrentLocationSession(session)) {
-        _publishedGps = (fix: null, error: failure);
-        _state.driverChanged();
-      }
+      _driverFixFailed(session, failure);
     }
+  }
+
+  void _driverFixFailed(int session, LocationFailure failure) {
+    if (!_isCurrentLocationSession(session)) return;
+    _publishedGps = (fix: null, error: failure);
+    _state.clearLiveDriverLocation();
+    _state.driverChanged();
   }
 
   Future<void> _refreshLocation({LocationFix? initialFix}) async {
@@ -1087,16 +1095,20 @@ class SupabaseRideRepository extends ChangeNotifier {
           : Future.value(initialFix));
       if (!_isCurrentLocationSession(session)) return null;
       _publishedGps = (fix: fix, error: null);
-      if (!fix.isCoarse) _state.liveDriverLocation = fix.coordinate;
+      _state.liveDriverLocation = fix.isCoarse ? null : fix.coordinate;
       _state.driverChanged();
       return fix;
     } on LocationFailure catch (failure) {
-      if (_isCurrentLocationSession(session)) {
-        _publishedGps = (fix: null, error: failure);
-        _state.driverChanged();
-      }
+      _driverFixFailed(session, failure);
       return null;
     } on Exception {
+      _driverFixFailed(
+        session,
+        const LocationFailure(
+          LocationFailureReason.unavailable,
+          'Location is unavailable right now.',
+        ),
+      );
       return null;
     }
   }
@@ -1134,10 +1146,7 @@ class SupabaseRideRepository extends ChangeNotifier {
       if (!_isCurrentLocationSession(session) || fix == null || fix.isCoarse) {
         return;
       }
-      final status = _state.driverTrip.status;
-      idle =
-          status == DriverTripStatus.available ||
-          status == DriverTripStatus.declined;
+      idle = _idleDriver;
       final tripId = _state.liveTripId;
       if (tripId == null || idle) {
         await _client.rpc(
@@ -1172,7 +1181,10 @@ class SupabaseRideRepository extends ChangeNotifier {
       // online at all (suspended, approval withdrawn). Anything
       // else, such as the 22023 a heartbeat gets while an offer is being
       // assigned, is left for the next tick.
-      if (_isCurrentLocationSession(session) && idle && error.code == '42501') {
+      if (_isCurrentLocationSession(session) &&
+          idle &&
+          _idleDriver &&
+          error.code == '42501') {
         _showOffline();
       }
     } on Exception {
