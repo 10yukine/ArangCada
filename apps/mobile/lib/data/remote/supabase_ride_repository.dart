@@ -241,15 +241,24 @@ class SupabaseRideRepository extends ChangeNotifier {
         wasMatched &&
         _activeTrip?['id'] == tripId &&
         _activeTrip?['driver_id'] == trip['driver_id'];
+    // The photo is also shown on the driver's offer card, before Accept.
+    // trip_counterpart_avatar_path already allows driver_assigned.
+    final showsPhoto = matched || status == 'driver_assigned';
+    final previousStatus = _activeTrip?['status'] as String?;
+    final showedPhoto = wasMatched || previousStatus == 'driver_assigned';
+    final samePhoto =
+        showedPhoto &&
+        _activeTrip?['id'] == tripId &&
+        _activeTrip?['driver_id'] == trip['driver_id'];
     _activeTrip = Map.unmodifiable(trip);
     _state.liveTripId = trip['id'] as String;
     _state.liveDriverName = trip['driver_display_name'] as String?;
     _state.liveCommuterName = trip['rider_display_name'] as String?;
     _state.liveTodaName = trip['toda_name'] as String?;
-    if (!matched) {
+    if (!showsPhoto) {
       _counterpartAvatarTripId = null;
       _state.liveCounterpartAvatarUrl = null;
-    } else if (!sameMatch) {
+    } else if (!samePhoto) {
       _counterpartAvatarTripId = tripId;
       _state.liveCounterpartAvatarUrl = null;
       unawaited(_loadCounterpartAvatar(tripId));

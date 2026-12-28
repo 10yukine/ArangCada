@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('trip rating overlaps the photo without covering its center', (
+  testWidgets('trip rating sits in its own cell below the photo', (
     tester,
   ) async {
     const photo = SizedBox.square(dimension: 44);
@@ -25,10 +25,57 @@ void main() {
     );
     await tester.pumpAndSettle();
     final face = tester.getRect(find.byWidget(photo));
-    final badge = tester.getRect(find.byType(Tooltip));
-    expect(badge.top, greaterThan(face.center.dy));
-    expect(badge.top, lessThan(face.bottom));
-    expect(badge.bottom - face.bottom, inInclusiveRange(1, 10));
+    final cell = tester.getRect(find.byKey(const Key('rated-avatar-cell')));
+    expect(cell.top, greaterThanOrEqualTo(face.bottom));
+    expect(cell.top - face.bottom, lessThanOrEqualTo(8));
+    expect(cell.center.dx, moreOrLessEquals(face.center.dx, epsilon: 0.5));
+    expect(find.text('4.8'), findsOneWidget);
+  });
+
+  testWidgets('cell fits a narrow phone at the largest text size', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          averageRatingProvider.overrideWith(
+            (ref, id) => (average: null, total: 1),
+          ),
+        ],
+        child: MaterialApp(
+          theme: ThemeData.dark(),
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 640),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: const Scaffold(
+              body: Row(
+                children: [
+                  RatedAvatar(
+                    avatar: SizedBox.square(dimension: 40),
+                    tripId: 'offer',
+                  ),
+                  Expanded(child: Text('Passenger with a long name')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('New'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+        'The average appears after three ratings, updated daily.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets(

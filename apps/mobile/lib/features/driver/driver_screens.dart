@@ -349,9 +349,9 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     if (!mounted || !_pendingActionErrors.add(message)) return;
     // Never clear the whole queue to remove a repeat: a safety notice may be
     // waiting behind it.
-    final notice = ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    final notice = ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
     notice.closed.then((_) => _pendingActionErrors.remove(message));
   }
 
@@ -889,6 +889,20 @@ class _IncomingRequestCard extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              // Photo and rating before the driver decides. A walkthrough
+              // without a server trip has no rating to show.
+              RatedAvatar(
+                key: const Key('incoming-request-avatar'),
+                tripId: trip?['id'] as String?,
+                avatar: ArangAvatar(
+                  name: state.liveCommuterName ?? 'Passenger',
+                  size: 40,
+                  background: AppColors.primaryFill,
+                  foreground: AppColors.primaryText,
+                  imageUrl: state.liveCounterpartAvatarUrl,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

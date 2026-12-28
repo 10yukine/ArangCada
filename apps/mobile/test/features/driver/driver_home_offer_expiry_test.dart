@@ -184,6 +184,53 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     expect(rides.expireCalls, 2);
   });
+
+  testWidgets('new ride request shows the rider photo and rating cell', (
+    tester,
+  ) async {
+    final state = DemoState(
+      initialUser: const DemoUser(
+        email: 'driver@test.example',
+        displayName: 'Test Driver',
+        role: DemoRole.driver,
+      ),
+    );
+    state.driverTrip.status = DriverTripStatus.incoming;
+    state.liveCommuterName = 'Rider Example';
+    final asked = <String?>[];
+    addTearDown(state.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(_OpenOffer()),
+          notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
+          averageRatingProvider.overrideWith((ref, tripId) {
+            asked.add(tripId);
+            return (average: 4.6, total: 9);
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.current,
+          home: const DriverHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('New ride request'), findsOneWidget);
+    expect(find.byKey(const Key('incoming-request-avatar')), findsOneWidget);
+    final offerRating = find.descendant(
+      of: find.byKey(const Key('incoming-request-avatar')),
+      matching: find.text('4.6'),
+    );
+    expect(offerRating, findsOneWidget);
+    expect(asked, contains('offer-trip'));
+    final cell = tester.getRect(offerRating);
+    final accept = tester.getRect(find.text('Accept'));
+    expect(cell.bottom, lessThan(accept.top));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _RefusedAvailability extends _ExpiringRide {
@@ -246,4 +293,18 @@ class _NoNotifications implements NotificationsRepository {
 
   @override
   Future<void> markRead(String id) async {}
+}
+
+class _OpenOffer extends _ExpiringRide {
+  @override
+  Map<String, dynamic>? get activeTrip => {
+    'id': 'offer-trip',
+    'status': 'driver_assigned',
+    'accept_by': DateTime.now()
+        .toUtc()
+        .add(const Duration(seconds: 25))
+        .toIso8601String(),
+    'fare_estimate': 60,
+    'system_fee': 0,
+  };
 }
