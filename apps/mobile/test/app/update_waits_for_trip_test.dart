@@ -210,6 +210,61 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('a flag that arrives after Home waits for the snapshot too', (
+      tester,
+    ) async {
+      restoring = Completer<void>();
+      state = DemoState();
+      rides = _Rides();
+      container = ProviderContainer(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          sessionRestorationProvider.overrideWith((ref) => restoring.future),
+          liveRideRepositoryProvider.overrideWith((ref) => rides),
+          chatRepositoryProvider.overrideWith(
+            (ref) => ref.watch(localChatRepositoryProvider),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(state.dispose);
+      addTearDown(() => updateRequired.value = false);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ArangCadaApp(),
+        ),
+      );
+      final router = container.read(appRouterProvider);
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'rider@example.test',
+          displayName: 'Rider',
+          role: DemoRole.commuter,
+          phoneVerified: true,
+        ),
+      );
+      restoring.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(at(router), '/home');
+      updateRequired.value = true;
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(at(router), '/splash');
+      final ride = commuter(BookingStatus.inProgress);
+      addTearDown(ride.dispose);
+      state.setActiveBooking(ride.activeBooking!);
+      rides.known = true;
+      rides.notifyListeners();
+      await tester.pump(const Duration(seconds: 1));
+      expect(at(router), '/home');
+      ride.activeBooking!.status = BookingStatus.completed;
+      state.setActiveBooking(ride.activeBooking!);
+      await tester.pump(const Duration(seconds: 1));
+      expect(at(router), '/update-required');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a failed trips feed does not hold the splash', (tester) async {
       final router = await start(tester);
       rides.failed = true;

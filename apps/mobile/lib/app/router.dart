@@ -189,7 +189,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final path = state.uri.path;
       if (updateRequired.value && !tripHoldsUpdate(demoState)) {
-        if (path == '/splash' && waitingForTrips()) return null;
+        // Also from Home: the flag can arrive after the profile but before
+        // the first trips snapshot. Hold on the splash until it is known.
+        if (waitingForTrips()) return path == '/splash' ? null : '/splash';
         return path == '/update-required' ? null : '/update-required';
       }
       stopTripCheck();
