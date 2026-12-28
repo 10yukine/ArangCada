@@ -1292,6 +1292,20 @@ class _DriverTripModeCard extends ConsumerWidget {
           child: _DriverMapSheet(
             key: mapController.panelKey,
             onCenterRoute: () => mapController.fitRoute(),
+            // Keep SOS separate from the scrolling trip actions, including
+            // when the driver reduces the panel to see the map.
+            footer: SosHoldButton(
+              onCompleted: () => showSafetyReportFlow(
+                context: context,
+                driver: true,
+                onSubmit: () =>
+                    ref.read(safetyRepositoryProvider).recordDemoAlert(),
+                onSubmitReason: ref
+                    .read(liveRideRepositoryProvider)
+                    ?.createSafetyReport,
+                connected: ref.read(liveRideRepositoryProvider) != null,
+              ),
+            ),
             header: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1371,19 +1385,6 @@ class _DriverTripModeCard extends ConsumerWidget {
                 },
               ),
               const SizedBox(height: AppSpacing.xs),
-              SosHoldButton(
-                onCompleted: () => showSafetyReportFlow(
-                  context: context,
-                  driver: true,
-                  onSubmit: () =>
-                      ref.read(safetyRepositoryProvider).recordDemoAlert(),
-                  onSubmitReason: ref
-                      .read(liveRideRepositoryProvider)
-                      ?.createSafetyReport,
-                  connected: ref.read(liveRideRepositoryProvider) != null,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.xs),
               ArangButton(
                 label: 'Complete Trip',
                 onPressed: canComplete ? onComplete : null,
@@ -1447,6 +1448,7 @@ class _DriverMapSheet extends StatelessWidget {
     required this.header,
     required this.actions,
     required this.onCenterRoute,
+    this.footer,
     super.key,
   });
 
@@ -1459,6 +1461,7 @@ class _DriverMapSheet extends StatelessWidget {
   /// panel reveals them without recreating their state.
   final List<Widget> actions;
   final VoidCallback onCenterRoute;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -1520,6 +1523,17 @@ class _DriverMapSheet extends StatelessWidget {
               : .66,
           dismissible: false,
           tapRestToMin: true,
+          footer: footer == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    20,
+                    AppSpacing.xs,
+                    20,
+                    AppSpacing.sm,
+                  ),
+                  child: footer,
+                ),
           builder: (context) => Padding(
             // Room under the last button, above the phone's gesture bar.
             padding: EdgeInsets.fromLTRB(

@@ -351,6 +351,23 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
               sheetKey: _mapController.panelKey,
               collapsedHeight: 330,
               handleSemanticLabel: 'Trip details',
+              // Safety must be hit-testable even when preceding trip details
+              // overflow the collapsed peek at an enlarged font size.
+              // Keep this footer during arrival/payment too.
+              footer: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SosHoldButton(onCompleted: _recordSos),
+                  const SizedBox(height: AppSpacing.xs),
+                  Center(
+                    child: Text(
+                      '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 9, color: AppColors.textMuted),
+                    ),
+                  ),
+                ],
+              ),
               background: RoutePreviewMap(
                 controller: _mapController,
                 from: state.pickup.coordinate,
@@ -437,7 +454,6 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                     : _requestStop,
                 onKeepRiding: _keepRiding,
                 stopRequested: state.riderRequestedStop,
-                onSos: _recordSos,
               ),
             );
           },
@@ -513,7 +529,6 @@ class _ActiveTripSheetBody extends StatelessWidget {
     this.onGetOffEarly,
     this.onKeepRiding,
     this.stopRequested = false,
-    required this.onSos,
   });
 
   final DemoBooking booking;
@@ -534,7 +549,6 @@ class _ActiveTripSheetBody extends StatelessWidget {
   final VoidCallback? onGetOffEarly;
   final VoidCallback? onKeepRiding;
   final bool stopRequested;
-  final Future<void> Function() onSos;
 
   /// "2:54", not "174s". Past a minute, raw seconds stop being a duration a
   /// reader can feel.
@@ -719,19 +733,6 @@ class _ActiveTripSheetBody extends StatelessWidget {
             'it is safe to stop.',
             style: AppTypography.caption,
           ),
-        const SizedBox(height: AppSpacing.xs),
-        // SOS outlives arrival deliberately. "SOS starts where the ride does"
-        // has a mirror: it must not end before the rider has actually left the
-        // vehicle, and they are still at it while they pay.
-        SosHoldButton(onCompleted: onSos),
-        const SizedBox(height: AppSpacing.xs),
-        Center(
-          child: Text(
-            '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 9, color: AppColors.textMuted),
-          ),
-        ),
       ],
     );
   }

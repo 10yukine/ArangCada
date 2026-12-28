@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:arangcada/core/widgets/sos_hold_button.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -8,7 +12,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    for (final scale in [1.0, 1.3]) {
+    for (final scale in [1.0, 1.3, 2.0]) {
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -28,8 +32,11 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
+      final alternative = find.byKey(const Key('sos-open-without-hold'));
+      expect(alternative.hitTestable(), findsOneWidget);
+      expect(tester.getSize(alternative).height, greaterThanOrEqualTo(48));
       final gesture = await tester.startGesture(
-        tester.getCenter(find.byType(SosHoldButton)),
+        tester.getCenter(find.byKey(const Key('sos-hold-target'))),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1500));
@@ -56,11 +63,14 @@ void main() {
         ),
       );
 
-      expect(tester.getSize(find.byType(SosHoldButton)).height, 48);
+      expect(
+        tester.getSize(find.byKey(const Key('sos-hold-target'))).height,
+        48,
+      );
       expect(find.byType(LinearProgressIndicator), findsNothing);
 
       var gesture = await tester.startGesture(
-        tester.getCenter(find.byType(SosHoldButton)),
+        tester.getCenter(find.byKey(const Key('sos-hold-target'))),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1500));
@@ -73,7 +83,7 @@ void main() {
       expect(completions, 0);
 
       gesture = await tester.startGesture(
-        tester.getCenter(find.byType(SosHoldButton)),
+        tester.getCenter(find.byKey(const Key('sos-hold-target'))),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 3001));
@@ -83,6 +93,211 @@ void main() {
       await tester.pump();
     },
   );
+
+  testWidgets(
+    'alternative opens the report without a hold, but cannot send until confirmed',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      try {
+        var submissions = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: SosHoldButton(
+                    onCompleted: () => showSafetyReportFlow(
+                      context: context,
+                      driver: false,
+                      onSubmit: () async => submissions++,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final alternative = find.byKey(const Key('sos-open-without-hold'));
+        expect(alternative, findsOneWidget);
+        final data = tester.getSemantics(alternative).getSemanticsData();
+        expect(data.hasAction(SemanticsAction.tap), isTrue);
+        expect(data.label, contains('Tap instead'));
+
+        // The alternative is a native keyboard-focusable control as well.
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text('Send emergency report?'), findsOneWidget);
+        expect(submissions, 0);
+        expect(
+          tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Record safety report'),
+              )
+              .onPressed,
+          isNull,
+        );
+        final cancel = find.text('Cancel — I’m safe');
+        await tester.ensureVisible(cancel);
+        await tester.pumpAndSettle();
+        expect(cancel.hitTestable(), findsOneWidget);
+        await tester.tap(cancel);
+        await tester.pumpAndSettle();
+        expect(find.text('Send emergency report?'), findsNothing);
+        expect(submissions, 0);
+
+        await tester.tap(alternative);
+        await tester.pumpAndSettle();
+        expect(submissions, 0);
+        final reason = find.text('Unsafe driving');
+        await tester.ensureVisible(reason);
+        await tester.pumpAndSettle();
+        expect(reason.hitTestable(), findsOneWidget);
+        await tester.tap(reason);
+        await tester.pump();
+        final submit = tester.widget<FilledButton>(
+          find.widgetWithText(FilledButton, 'Record safety report'),
+        );
+        submit.onPressed!();
+        submit
+            .onPressed!(); // Same frame; must not dismiss an underlying route.
+        await tester.pumpAndSettle();
+        expect(submissions, 1);
+        expect(find.text('Safety report recorded'), findsOneWidget);
+        await tester.tap(find.text('Back to trip'));
+        await tester.pumpAndSettle();
+        expect(alternative, findsOneWidget);
+      } finally {
+        semantics.dispose();
+      }
+    },
+  );
+
+  testWidgets('screen reader activation opens the review without a hold', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      var opened = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SosHoldButton(
+              onCompleted: () {
+                opened++;
+              },
+            ),
+          ),
+        ),
+      );
+      final node = tester.getSemantics(
+        find.bySemanticsLabel('SOS, hold for 3 seconds'),
+      );
+      expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      node.owner!.performAction(node.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+    } finally {
+      semantics.dispose();
+    }
+  });
+
+  testWidgets(
+    'driver safety choices and confirmation remain usable at 200% text',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      String? reasonSubmitted;
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: SosHoldButton(
+                  onCompleted: () => showSafetyReportFlow(
+                    context: context,
+                    driver: true,
+                    connected: true,
+                    onSubmit: () async {},
+                    onSubmitReason: (reason) async {
+                      reasonSubmitted = reason;
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final alt = find.byKey(const Key('sos-open-without-hold'));
+      await tester.tap(alt);
+      await tester.pumpAndSettle();
+      expect(find.text('Report passenger issue?'), findsOneWidget);
+      expect(reasonSubmitted, isNull);
+      final reason = find.text('Damaging tricycle or property');
+      await tester.ensureVisible(reason);
+      await tester.pumpAndSettle();
+      expect(reason.hitTestable(), findsOneWidget);
+      await tester.tap(reason);
+      await tester.pump();
+      final submit = find.text('Send safety report');
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      expect(submit.hitTestable(), findsOneWidget);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(reasonSubmitted, 'Damaging tricycle or property');
+      expect(find.text('Administrators notified'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('hold and alternate activation share a single pending flow', (
+    tester,
+  ) async {
+    var completions = 0;
+    final pending = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SosHoldButton(
+              onCompleted: () async {
+                completions++;
+                await pending.future;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final alternate = find.byKey(const Key('sos-open-without-hold'));
+    final action = tester.widget<TextButton>(alternate).onPressed!;
+    action();
+    action();
+    await tester.pump();
+    expect(completions, 1);
+    expect(tester.widget<TextButton>(alternate).onPressed, isNull);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('sos-hold-target'))),
+    );
+    await tester.pump(const Duration(milliseconds: 3100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(completions, 1);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(alternate).onPressed, isNotNull);
+  });
 
   testWidgets('safety report requires a reason before recording', (
     tester,

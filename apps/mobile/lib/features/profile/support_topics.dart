@@ -121,7 +121,8 @@ const supportTopics = [
     id: 'safety',
     title: 'What does SOS do?',
     answer:
-        'During an active ride, press and hold SOS and choose what happened. '
+        'During an active ride, hold SOS for three seconds or choose Tap instead. '
+        'Select what happened and confirm before recording or sending the report. '
         'A connected account sends a report to ArangCada LGU/TODA administrators. '
         'A demo account only records it locally. This help guide does not send '
         'reports, and SOS does not contact police or emergency services.',

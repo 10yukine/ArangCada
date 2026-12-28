@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_colors.dart';
@@ -8,7 +10,8 @@ import 'resizable_modal_sheet.dart';
 class SosHoldButton extends StatefulWidget {
   const SosHoldButton({required this.onCompleted, super.key});
 
-  final VoidCallback onCompleted;
+  /// Opens the reason/confirmation flow; it does not itself submit a report.
+  final FutureOr<void> Function() onCompleted;
 
   @override
   State<SosHoldButton> createState() => _SosHoldButtonState();
@@ -18,6 +21,7 @@ class _SosHoldButtonState extends State<SosHoldButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   bool _holding = false;
+  bool _flowOpen = false;
 
   @override
   void initState() {
@@ -25,16 +29,14 @@ class _SosHoldButtonState extends State<SosHoldButton>
     _controller =
         AnimationController(vsync: this, duration: const Duration(seconds: 3))
           ..addStatusListener((status) {
-            if (status == AnimationStatus.completed) {
-              _holding = false;
-              widget.onCompleted();
-              if (mounted) setState(() {});
-              _controller.reset();
+            if (status == AnimationStatus.completed && _holding) {
+              unawaited(_openReport());
             }
           });
   }
 
   void _startHold() {
+    if (_flowOpen || _holding) return;
     setState(() => _holding = true);
     _controller.forward(from: 0);
   }
@@ -45,6 +47,22 @@ class _SosHoldButtonState extends State<SosHoldButton>
     _controller.animateBack(0, duration: const Duration(milliseconds: 160));
   }
 
+  // Both paths open the same confirmation flow. Reserve it synchronously
+  // before any Navigator animation or async operation can permit another tap.
+  Future<void> _openReport() async {
+    if (!mounted || _flowOpen) return;
+    setState(() {
+      _flowOpen = true;
+      _holding = false;
+    });
+    _controller.reset();
+    try {
+      await widget.onCompleted();
+    } finally {
+      if (mounted) setState(() => _flowOpen = false);
+    }
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -53,51 +71,85 @@ class _SosHoldButtonState extends State<SosHoldButton>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTapDown: (_) => _startHold(),
-      onTapUp: (_) => _cancelHold(),
-      onTapCancel: _cancelHold,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) => Semantics(
-          button: true,
-          label: 'Hold SOS for 3 seconds',
-          value: '${(_controller.value * 100).round()}% held',
-          child: ExcludeSemantics(
-            child: Container(
-              width: double.infinity,
-              height: AppSizes.buttonHeight,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                border: Border.all(color: AppColors.dangerBorder),
-                borderRadius: const BorderRadius.all(
-                  Radius.circular(AppRadii.pill),
-                ),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      key: const Key('sos-button-fill'),
-                      widthFactor: _controller.value,
-                      heightFactor: 1,
-                      child: ColoredBox(color: AppColors.danger),
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) => Semantics(
+              button: true,
+              enabled: !_flowOpen,
+              label: 'SOS, hold for 3 seconds',
+              value: _holding
+                  ? '${(_controller.value * 100).round()}% held'
+                  : null,
+              hint: 'Opens report choices without holding, then confirm.',
+              onTap: _flowOpen ? null : _openReport,
+              child: ExcludeSemantics(
+                child: GestureDetector(
+                  key: const Key('sos-hold-target'),
+                  excludeFromSemantics: true,
+                  onTapDown: _flowOpen ? null : (_) => _startHold(),
+                  onTapUp: (_) => _cancelHold(),
+                  onTapCancel: _cancelHold,
+                  child: Container(
+                    width: double.infinity,
+                    height: AppSizes.buttonHeight,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      border: Border.all(color: AppColors.dangerBorder),
+                      borderRadius: const BorderRadius.all(
+                        Radius.circular(AppRadii.pill),
+                      ),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            key: const Key('sos-button-fill'),
+                            widthFactor: _controller.value,
+                            heightFactor: 1,
+                            child: ColoredBox(color: AppColors.danger),
+                          ),
+                        ),
+                        _SosLabel(color: AppColors.danger),
+                        ClipRect(
+                          clipper: _SosFillClipper(_controller.value),
+                          child: _SosLabel(color: AppColors.onDanger),
+                        ),
+                      ],
                     ),
                   ),
-                  _SosLabel(color: AppColors.danger),
-                  ClipRect(
-                    clipper: _SosFillClipper(_controller.value),
-                    child: _SosLabel(color: AppColors.onDanger),
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         ),
-      ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          flex: 2,
+          child: Semantics(
+            hint: 'Open SOS report choices without holding.',
+            child: TextButton(
+              key: const Key('sos-open-without-hold'),
+              onPressed: _flowOpen ? null : _openReport,
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                minimumSize: const Size(0, AppSizes.minTapTarget),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs,
+                  vertical: AppSpacing.xs,
+                ),
+              ),
+              child: const Text('Tap instead', textAlign: TextAlign.center),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -166,6 +218,7 @@ Future<void> showSafetyReportFlow({
           'Other emergency',
         ];
   String? selectedReason;
+  bool committing = false;
   final submitted = await showResizableSheet<bool>(
     context: context,
     resting: .84,
@@ -208,7 +261,11 @@ Future<void> showSafetyReportFlow({
                 button: true,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(AppRadii.md),
-                  onTap: () => setSheetState(() => selectedReason = reason),
+                  onTap: () {
+                    if (!committing) {
+                      setSheetState(() => selectedReason = reason);
+                    }
+                  },
                   child: Container(
                     constraints: const BoxConstraints(
                       minHeight: AppSizes.minTapTarget,
@@ -239,13 +296,27 @@ Future<void> showSafetyReportFlow({
               style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
               onPressed: selectedReason == null
                   ? null
-                  : () => Navigator.pop(sheetContext, true),
+                  : () {
+                      if (committing ||
+                          ModalRoute.of(sheetContext)?.isCurrent != true) {
+                        return;
+                      }
+                      committing = true;
+                      Navigator.pop(sheetContext, true);
+                    },
               child: Text(
                 connected ? 'Send safety report' : 'Record safety report',
               ),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(sheetContext, false),
+              onPressed: () {
+                if (committing ||
+                    ModalRoute.of(sheetContext)?.isCurrent != true) {
+                  return;
+                }
+                committing = true;
+                Navigator.pop(sheetContext, false);
+              },
               child: Text(
                 driver ? 'Cancel — back to trip' : 'Cancel — I’m safe',
               ),

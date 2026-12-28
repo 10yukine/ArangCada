@@ -13,6 +13,9 @@ import 'package:arangcada/domain/fare/fare_calculator.dart';
 import 'package:arangcada/domain/fare/fare_matrix.dart';
 import 'package:arangcada/domain/models/booking.dart';
 import 'package:arangcada/features/trip/active_trip_screen.dart';
+import 'package:arangcada/features/driver/driver_screens.dart';
+import 'package:arangcada/domain/models/demo_user.dart';
+import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -251,6 +254,132 @@ void main() {
     expect(find.text('Call'), findsOneWidget);
   });
 
+  testWidgets('both SOS actions stay hittable in the collapsed live ride', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final state = DemoState();
+    final rides = _CompletionRepository();
+    addTearDown(state.dispose);
+    state.setDestination(DemoData.places[1]);
+    state.setActiveBooking(inProgressBooking());
+    state.liveTripId = 'sample-trip';
+    state.liveDriverName = 'Long Example Driver Name for Layout';
+    state.liveTodaName = 'Long Example Transport Association Name';
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: const ActiveTripScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(SosHoldButton).hitTestable(), findsOneWidget);
+    final hold = find.byKey(const Key('sos-hold-target'));
+    final alternate = find.byKey(const Key('sos-open-without-hold'));
+    expect(hold.hitTestable(), findsOneWidget);
+    expect(alternate.hitTestable(), findsOneWidget);
+    await tester.tap(alternate);
+    await tester.pumpAndSettle();
+    expect(find.text('Send emergency report?'), findsOneWidget);
+    expect(rides.safetyReports, isEmpty);
+    final reason = find.text('Wrong route');
+    await tester.ensureVisible(reason);
+    await tester.pumpAndSettle();
+    expect(reason.hitTestable(), findsOneWidget);
+    await tester.tap(reason);
+    await tester.pump();
+    final submit = find.text('Send safety report');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    expect(submit.hitTestable(), findsOneWidget);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(rides.safetyReports, ['Wrong route']);
+    expect(find.text('Administrators notified'), findsOneWidget);
+  });
+
+  testWidgets('driver in-trip alternative reaches the demo report flow', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final state = DemoState(
+      initialUser: const DemoUser(
+        email: 'example@example.com',
+        displayName: 'Example driver',
+        role: DemoRole.driver,
+        phoneVerified: true,
+      ),
+    );
+    addTearDown(state.dispose);
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.setDestination(DemoData.places[1]);
+    state.liveTripId = 'sample-trip';
+    state.liveCommuterName = 'Long Example Passenger Name';
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(null),
+          driverScreenAwakeProvider.overrideWithValue((_) async {}),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: const DriverHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final alt = find.byKey(const Key('sos-open-without-hold'));
+    expect(
+      find.byKey(const Key('sos-hold-target')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(alt.hitTestable(), findsOneWidget);
+    await tester.tap(alt);
+    await tester.pumpAndSettle();
+    expect(find.text('Report passenger issue?'), findsOneWidget);
+    expect(state.demoSafetyAlertRecorded, isFalse);
+    final reason = find.text('Unsafe passenger behavior');
+    await tester.ensureVisible(reason);
+    await tester.pumpAndSettle();
+    expect(reason.hitTestable(), findsOneWidget);
+    await tester.tap(reason);
+    await tester.pump();
+    final submit = find.text('Record safety report');
+    await tester.ensureVisible(submit);
+    await tester.pumpAndSettle();
+    expect(submit.hitTestable(), findsOneWidget);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(state.demoSafetyAlertRecorded, isTrue);
+    expect(find.text('Safety report recorded'), findsOneWidget);
+  });
+
   for (final useBack in [false, true]) {
     testWidgets('cancelled trip exits safely (system back: $useBack)', (
       tester,
@@ -403,6 +532,13 @@ void main() {
 }
 
 class _CompletionRepository implements SupabaseRideRepository {
+  final safetyReports = <String>[];
+
+  @override
+  Future<void> createSafetyReport(String reason) async {
+    safetyReports.add(reason);
+  }
+
   @override
   Future<void> checkRiderDestinationArrival() async => arrivalChecks++;
 

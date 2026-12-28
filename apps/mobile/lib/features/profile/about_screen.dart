@@ -95,7 +95,7 @@ class _AboutArangCadaScreenState extends ConsumerState<AboutArangCadaScreen> {
                   Text('Safety during a ride', style: AppTypography.h2),
                   SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Press and hold the SOS control on an active ride to record a safety report locally for ArangCada administrators.',
+                    'On an active ride, hold SOS for three seconds or choose Tap instead. Select what happened and confirm before recording a safety report for ArangCada administrators.',
                   ),
                   SizedBox(height: AppSpacing.sm),
                   Text(

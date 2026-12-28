@@ -58,6 +58,7 @@ class ResizableSheetPanel extends StatefulWidget {
     this.decoration,
     required this.dismissible,
     this.tapRestToMin = false,
+    this.footer,
     required this.builder,
     super.key,
   }) : assert(minimum > 0 && minimum < resting && resting < .96);
@@ -67,6 +68,10 @@ class ResizableSheetPanel extends StatefulWidget {
   final Decoration? decoration;
   final bool dismissible;
   final bool tapRestToMin;
+
+  /// Optional action that must stay reachable at every panel size, outside
+  /// the scrolling details. Ordinary modal sheets leave this unset.
+  final Widget? footer;
   final WidgetBuilder builder;
 
   @override
@@ -286,6 +291,7 @@ class _ResizableSheetPanelState extends State<ResizableSheetPanel> {
                           ),
                         ),
                       ),
+                      if (widget.footer != null) widget.footer!,
                     ],
                   ),
                 ),
