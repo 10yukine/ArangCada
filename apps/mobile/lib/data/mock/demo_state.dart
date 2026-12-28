@@ -72,8 +72,9 @@ class DemoState extends ChangeNotifier {
     // HTTP Date has whole-second precision and the measured response may
     // take a few seconds. A point materially ahead of that clock cannot be
     // certified fresh just because it arrived in this frame.
-    if (serverAge != null && serverAge < const Duration(seconds: -5))
+    if (serverAge != null && serverAge < const Duration(seconds: -5)) {
       return null;
+    }
     final age = serverAge != null && serverAge > elapsed ? serverAge : elapsed;
     return age.isNegative ? null : age;
   }
