@@ -706,6 +706,27 @@ void main() {
     },
   );
   testWidgets(
+    'a busy city reloads at most once per gap and never drops the last change',
+    (tester) async {
+      await open(tester);
+      final start = server.loads;
+      // Ten seconds of trip changes, five a second.
+      for (var i = 0; i < 50; i++) {
+        events.emit('trips');
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      final during = server.loads - start;
+      // At 1 s each this was about ten snapshots; with the gap it is two or three.
+      expect(during, inInclusiveRange(2, 3));
+      await tester.pump(SupabaseAdminRepository.realtimeReloadGap);
+      // The changes after the last snapshot are still loaded.
+      expect(server.loads - start, during + 1);
+      await tester.pump(SupabaseAdminRepository.realtimeReloadGap * 2);
+      expect(server.loads - start, during + 1);
+      close();
+    },
+  );
+  testWidgets(
     'rejoin, focus and visible minute recover; hidden minutes do not load',
     (tester) async {
       await open(tester);

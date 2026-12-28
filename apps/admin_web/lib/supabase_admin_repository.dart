@@ -80,6 +80,12 @@ class SupabaseAdminRepository {
   RealtimeChannel? _channel;
   Timer? _refreshDebounce;
   Timer? _refreshDeadline;
+  // After a full snapshot, realtime changes wait this long before the next
+  // one. At thousands of riders trips change several times a second, and
+  // each snapshot is a dozen queries per open console tab. SOS, rejoin,
+  // focus and the minute poll still load at once.
+  static const realtimeReloadGap = Duration(seconds: 5);
+  Timer? _reloadCooldown;
   VisiblePoll? _recovery;
 
   bool get hasSession => client.auth.currentSession != null;
@@ -571,19 +577,30 @@ class SupabaseAdminRepository {
     final channel = client.channel('admin-console:${session.userId}');
     _channel = channel;
     var pendingReload = false, pendingSafety = false;
-    void flush() {
+    void flush({bool now = false}) {
       if (!identical(_channel, channel)) return;
       _cancelDebounce();
-      final reload = pendingReload, safety = pendingSafety;
-      pendingReload = pendingSafety = false;
+      // A full snapshot went out less than realtimeReloadGap ago: read the
+      // safety feed now and leave the snapshot to the end of the gap.
+      final hold = !now && pendingReload && _reloadCooldown != null;
+      final reload = pendingReload && !hold, safety = pendingSafety;
+      pendingSafety = false;
+      if (!hold) pendingReload = false;
       if (safety) onSafetyRecovery();
-      if (reload) onDataChanged();
+      if (reload) {
+        _reloadCooldown?.cancel();
+        _reloadCooldown = Timer(realtimeReloadGap, () {
+          _reloadCooldown = null;
+          if (pendingReload) flush(now: true);
+        });
+        onDataChanged();
+      }
     }
 
     void reload({bool safety = false}) {
       pendingReload = true;
       pendingSafety |= safety;
-      flush();
+      flush(now: true);
     }
 
     void queueReload({bool availabilityOnly = false}) {
@@ -1373,6 +1390,8 @@ class SupabaseAdminRepository {
 
   void _removeChannel() {
     _cancelDebounce();
+    _reloadCooldown?.cancel();
+    _reloadCooldown = null;
     _recovery?.dispose();
     _recovery = null;
     final channel = _channel;
