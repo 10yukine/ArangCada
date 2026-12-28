@@ -336,6 +336,31 @@ void main() {
     expect(find.text('Not uploaded'), findsWidgets);
   });
 
+  // A render at 320 dp and 1.3x text squeezed a long review note into half
+  // the row, a word or two a line, right-aligned.
+  testWidgets('a long review note sits under its label, short values beside', (
+    tester,
+  ) async {
+    const note =
+        'The photo of your OR/CR is blurred and the plate number cannot be read. Please take a new photo in good light.';
+    repository.records = const DriverRecords(
+      status: 'rejected',
+      toda: 'Test TODA',
+      plateNumber: 'ABC123',
+      rejectionReason: note,
+      documents: [_document],
+    );
+    await tester.pumpWidget(harness());
+    await tester.pumpAndSettle();
+    final label = tester.getRect(find.text('Review note'));
+    final value = tester.getRect(find.text(note));
+    expect(value.top, greaterThanOrEqualTo(label.bottom));
+    expect(value.left, label.left);
+    final plate = tester.getRect(find.text('ABC123'));
+    final plateLabel = tester.getRect(find.text('Plate number'));
+    expect(plate.top, lessThan(plateLabel.bottom));
+  });
+
   Future<void> choosePhoto(
     WidgetTester tester,
     String label, {

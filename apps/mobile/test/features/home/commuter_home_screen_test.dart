@@ -38,7 +38,8 @@ class _LocationSpy implements LocationRepository {
     ),
   });
 
-  final bool fail;
+  bool fail;
+  LocationFailureReason reason = LocationFailureReason.unavailable;
   final GeoCoordinate coordinate;
   int requests = 0;
   bool granted = false;
@@ -50,10 +51,7 @@ class _LocationSpy implements LocationRepository {
   Future<LocationFix> currentLocation() async {
     requests++;
     if (fail) {
-      throw const LocationFailure(
-        LocationFailureReason.unavailable,
-        'Location is unavailable right now.',
-      );
+      throw LocationFailure(reason, 'Location is unavailable right now.');
     }
     return LocationFix(
       coordinate: coordinate,
@@ -409,5 +407,58 @@ void main() {
 
     await tester.pump(const Duration(seconds: 15));
     expect(location.requests, 2);
+  });
+
+  // Found in a render of failure states: one GPS timeout on a background
+  // refresh flipped the pickup to "Location unavailable" until the next one.
+  testWidgets('one missed background reading keeps the last GPS pickup', (
+    tester,
+  ) async {
+    final location = _LocationSpy()..granted = true;
+    final state = await render(
+      tester,
+      user: const DemoUser(
+        email: 'commuter@example.com',
+        displayName: 'Connected Commuter',
+        role: DemoRole.commuter,
+      ),
+      location: location,
+    );
+    expect(find.text('Live GPS'), findsOneWidget);
+    location
+      ..fail = true
+      ..reason = LocationFailureReason.timeout;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(location.requests, 2);
+    expect(state.pickup.id, 'gps');
+    expect(find.text('Live GPS'), findsOneWidget);
+    expect(find.text('Location unavailable'), findsNothing);
+  });
+
+  // The same render showed "Location unavailable" in the pickup row with no
+  // reason and no Try again once an earlier GPS pickup was held.
+  testWidgets('location switched off later explains itself and offers retry', (
+    tester,
+  ) async {
+    final location = _LocationSpy()..granted = true;
+    await render(
+      tester,
+      user: const DemoUser(
+        email: 'commuter@example.com',
+        displayName: 'Connected Commuter',
+        role: DemoRole.commuter,
+      ),
+      location: location,
+    );
+    location
+      ..fail = true
+      ..reason = LocationFailureReason.serviceDisabled;
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pump();
+    expect(find.text('GPS unavailable'), findsOneWidget);
+    expect(find.text('Location is unavailable right now.'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+    expect(find.text('No GPS position yet'), findsOneWidget);
   });
 }

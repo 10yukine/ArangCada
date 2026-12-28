@@ -594,24 +594,45 @@ class _RecordField extends StatelessWidget {
   final String label;
   final String? value;
 
+  /// A value longer than this reads better under its label than squeezed
+  /// into half the row (a review note, a long TODA name on a 320 dp phone).
+  static const stackAfter = 32;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: Text(label, style: AppTypography.bodySm)),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Text(
-            value == null || value!.trim().isEmpty ? 'Not recorded' : value!,
-            textAlign: TextAlign.end,
-            style: AppTypography.bodySm.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final text = value == null || value!.trim().isEmpty
+        ? 'Not recorded'
+        : value!;
+    final valueStyle = AppTypography.bodySm.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: text.length > stackAfter
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: AppTypography.bodySm),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(text, style: valueStyle),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(label, style: AppTypography.bodySm)),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    text,
+                    textAlign: TextAlign.end,
+                    style: valueStyle,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 class _DocumentViewer extends ConsumerStatefulWidget {

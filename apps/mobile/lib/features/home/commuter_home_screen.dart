@@ -147,6 +147,14 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
       });
     } on LocationFailure catch (failure) {
       if (!mounted) return;
+      // One slow or missed reading on a background refresh is normal
+      // indoors. Keep the last good fix rather than flashing "Location
+      // unavailable"; the next refresh tries again. Permission or a switched
+      // off location service still shows at once.
+      final transient =
+          failure.reason == LocationFailureReason.timeout ||
+          failure.reason == LocationFailureReason.unavailable;
+      if (silent && transient && _fix != null && !_fix!.isCoarse) return;
       setState(() {
         _fix = null;
         _locationError = failure;
@@ -338,7 +346,11 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                     ],
                   ),
                 ),
-                if (_locationError != null && !state.hasPickup) ...[
+                // Whenever the pickup row reads "Location unavailable", say
+                // why and offer Try again, also when an earlier GPS pickup is
+                // still held.
+                if (_locationError != null &&
+                    (!state.hasPickup || state.pickup.id == 'gps')) ...[
                   const SizedBox(height: 12),
                   _LocationNotice(
                     failure: _locationError!,
@@ -484,9 +496,15 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                     ),
                   )
                 else
-                  const SizedBox(
+                  SizedBox(
                     height: 180,
-                    child: Center(child: Text('Waiting for device GPS…')),
+                    child: Center(
+                      child: Text(
+                        _locationError == null
+                            ? 'Waiting for device GPS…'
+                            : 'No GPS position yet',
+                      ),
+                    ),
                   ),
                 const SizedBox(height: 8),
                 Text(

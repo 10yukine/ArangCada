@@ -157,8 +157,12 @@ void main() {
     await client.dispose();
   });
 
-  Future<void> showDashboard(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(440, 2000);
+  Future<void> showDashboard(
+    WidgetTester tester, {
+    double width = 440,
+    double textScale = 1,
+  }) async {
+    tester.view.physicalSize = Size(width, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -171,11 +175,34 @@ void main() {
           notificationsRepositoryProvider.overrideWithValue(_NoNotifications()),
           driverScreenAwakeProvider.overrideWithValue((_) async {}),
         ],
-        child: const MaterialApp(home: DriverHomeScreen()),
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: const DriverHomeScreen(),
+        ),
       ),
     );
     await tester.pump();
   }
+
+  // A render at 320 dp and 1.3x text left the GPS message a few letters wide
+  // beside its Try again button, breaking words mid-way.
+  testWidgets('the GPS message keeps the row width on a small phone', (
+    tester,
+  ) async {
+    gps.allowed = false;
+    await showDashboard(tester, width: 320, textScale: 1.3);
+    await tester.pump();
+    final message = find.textContaining('Allow location access');
+    expect(message, findsOneWidget);
+    expect(tester.getSize(message).width, greaterThan(200));
+    expect(find.text('Try again'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets(
     'denied GPS never prompts on dashboard timers, retry still works',
@@ -185,6 +212,7 @@ void main() {
       await tester.pump(const Duration(seconds: 30));
       expect(gps.calls, 0);
       expect(find.text('Try again'), findsOneWidget);
+      expect(find.text('No GPS position yet'), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pump();
       expect(gps.calls, 1);

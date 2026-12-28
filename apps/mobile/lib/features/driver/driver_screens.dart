@@ -760,17 +760,39 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     ),
                   )
                 else
-                  const SizedBox(
+                  SizedBox(
                     height: 180,
-                    child: Center(child: Text('Waiting for device GPS…')),
+                    // The note below says why GPS failed; "Waiting" here
+                    // would suggest a fix is still on its way.
+                    child: Center(
+                      child: Text(
+                        locationError == null
+                            ? 'Waiting for device GPS…'
+                            : 'No GPS position yet',
+                      ),
+                    ),
                   ),
+                // A ListTile here left the message a few letters wide on a
+                // 320 dp phone with large text, breaking words mid-way.
                 if (locationError != null)
-                  ListTile(
-                    leading: const Icon(Icons.location_off_outlined),
-                    title: Text(locationError.message),
-                    trailing: TextButton(
-                      onPressed: _locating ? null : _locateDriver,
-                      child: const Text('Try again'),
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.location_off_outlined),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(child: Text(locationError.message)),
+                          ],
+                        ),
+                        TextButton(
+                          onPressed: _locating ? null : _locateDriver,
+                          child: const Text('Try again'),
+                        ),
+                      ],
                     ),
                   ),
               ],
