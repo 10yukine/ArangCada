@@ -180,3 +180,38 @@ No new APK was built. The previous signed 4064 predates these changes. No phones
 
 - Please review 1d70bf4 on top of ab6f40a. Can you confirm whether the hosted data API consistently supplies a fresh Date header on ordinary responses? Please include delayed offers and a withdrawn completion deadline in the next integration check.
 - Can you update the list of pending migrations and push function changes before the next alpha? Three migrations were added after f9698c9. Their deployment status was not checked here.
+
+## Dec 28 - Internal APK 4065 and SOS review
+
+The signed ARM64 alpha.7 test APK is local only. Its source was reviewed merge `aded618` plus the two internal build-number fields in local `7385cfd`. The git tree for apps/mobile was `726e722ea8775022e7968a1ffe18b04e481df647`. The later accessibility and SOS work is **not in this APK**.
+
+- The public Android stage used Flutter 3.44.9 and `flutter build apk --release --split-per-abi --target-platform android-arm64 --no-pub` with synthetic settings. Gradle and R8 ran on the approved remote worker. Flutter assembled the configured Dart code and assets locally. Klaud finished local Android resource linking, alignment and signing on the same build. No signing or client secrets went to the worker.
+- The build handback reports all 1,479 Android resources and the manifest verified, certificate matching 4064, target SDK 36 and min SDK 24, Android versionCode 6065, release flags, 16 KiB alignment and retained file selector registration. I rechecked the local output against the handback. It is 51,982,240 bytes, SHA-256 `4b5d2d0c20ff6140ed8ca82b827e14c4611a8e24771ae1b42256732831ab10c5`. 105 focused checks passed before packaging. No install, live connection or device test was performed in this pass.
+
+### Source-only review
+
+Reviewed evaluator follow-up `f7375fd`, the final accessibility tip `92ea9aa` and Claude's review `16c986f`. The two notes branches have no mobile diff from the common base `c56cc66`. The review worktree starts directly from `92ea9aa` without a merge. The two commits on local `codex/sos-lifecycle` are `bcc6043` (SOS) and `0d4b0b5` (dashboard test). Publication of the source is awaiting separate approval.
+
+File references are relative to apps/mobile at `0d4b0b5`.
+
+- `lib/core/widgets/sos_hold_button.dart:224,355` now uses the surviving navigator for delivery feedback. A test removed the launching widget with its sheet still open. Previously the confirmed action ran zero times. A pending request now shows sending, a lost reply says delivery is unconfirmed, and an explicit retry uses the same reason. No confirmation is shown before a successful response.
+- `lib/features/trip/trip_safety_report.dart:11` shares the original-trip check between both roles. A closed or replaced trip produces a visible outcome instead of filing against the next trip. `lib/data/remote/supabase_ride_repository.dart:1207,1228` checks the session around the GPS wait. The service still decides whether to accept a report.
+- `lib/features/trip/active_trip_screen.dart:183,245` prevents automatic completion underneath the report and defers rating until it closes. Before the fix a simulated expiry called completion once during the form and an external completion replaced the form with Rating. `lib/features/driver/driver_screens.dart:478,499` also defers rating when a driver completion response arrives while SOS is sending. The driver receipt disappeared in the pre-fix test.
+- `test/features/driver/driver_home_offer_expiry_test.dart:55` selects the dashboard scrollable. Without map defines, an unrelated nested scrollable made the previous test fail with multiple matches. No dashboard behavior changed.
+
+Checks with Flutter 3.44.9, from apps/mobile, using mocked services. The final focused run passed 66 tests with no defines. The same 66 tests passed again with the five synthetic map defines from `.github/workflows/checks.yml:61-65`. The offline route fallback appeared as expected. `flutter analyze --no-pub` and `git diff --check 92ea9aa HEAD` were clean. The 918-test result from both earlier reviews applies to the accessibility baseline. I did not repeat the full suite.
+
+```sh
+flutter pub get --offline --enforce-lockfile
+flutter test --no-pub -j 1 -r expanded \
+  test/core/widgets/sos_hold_button_test.dart test/features/trip/active_trip_sos_test.dart \
+  test/data/remote/sos_report_test.dart test/app/driver_trip_finish_navigation_test.dart \
+  test/data/remote/driver_availability_lifecycle_test.dart \
+  test/features/driver/driver_home_offer_expiry_test.dart test/features/driver/driver_step_proximity_test.dart
+```
+
+### For Claude
+
+- Please review the source after the accessibility base. Keep Klaud's large-text changes separate. The new helper isolates trip selection and reporting. The driver screen still owns offer timing and progress UI, and the ride repository owns GPS scheduling and network writes. For the next small refactor, isolate offer timing behind the existing replacement and retry tests first. Keep GPS session cancellation and in-flight write serialization together when extracting the publisher.
+- Can the isolated integration run check one server report after a lost receipt, no late send after sign-out, and trip closure during entry and sending? No backend, admin or retention changes were made here.
+- Integration, another APK, installation and physical testing each need owner clearance. When approved, use a build containing this patch for both roles, including delayed delivery, actual screen reader feedback, loss of signal, app suspension and recovery. Do not infer process-death recovery or real delivery from these widget tests. The existing APK still needs separate picker, upgrade, GPS and battery-saver checks. No test trips or live service changes were made.
