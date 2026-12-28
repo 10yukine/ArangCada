@@ -1303,6 +1303,13 @@ class _DriverTripModeCard extends ConsumerWidget {
         distance != null &&
         distance <= SupabaseRideRepository.tripStepRadiusMeters;
     final canComplete = !live || state.riderRequestedStop || near;
+    final deadline = state.completionAvailableAt;
+    final seconds = deadline == null
+        ? 0
+        : SupabaseRideRepository.completionSecondsRemaining(
+            deadline,
+            now: ref.read(rideNowProvider)(),
+          );
     final hint = !live
         ? null
         : state.riderRequestedStop
@@ -1356,11 +1363,10 @@ class _DriverTripModeCard extends ConsumerWidget {
                   imageUrl: state.liveCounterpartAvatarUrl,
                   tripId: state.liveTripId,
                 ),
-                if (state.completionAvailableAt != null) ...[
+                if (seconds > 0) ...[
                   const SizedBox(height: AppSpacing.xs),
                   Text(
-                    'Destination reached · completion available in '
-                    '${SupabaseRideRepository.completionSecondsRemaining(state.completionAvailableAt!, now: ref.read(rideNowProvider)())}s',
+                    'Destination reached · passenger countdown ${seconds}s',
                     style: AppTypography.caption,
                   ),
                 ],

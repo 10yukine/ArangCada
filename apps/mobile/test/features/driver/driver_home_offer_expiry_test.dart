@@ -221,6 +221,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a live completion countdown disappears at its deadline', (
+    tester,
+  ) async {
+    var now = DateTime.utc(2026, 12, 28);
+    final state = await _showOffer(tester, _PendingOffer(), now: () => now);
+    state.driverTrip.status = DriverTripStatus.inProgress;
+    state.completionAvailableAt = now.add(const Duration(milliseconds: 1500));
+    state.driverChanged();
+    await tester.pump();
+    expect(find.textContaining('passenger countdown 2s'), findsOneWidget);
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('passenger countdown 1s'), findsOneWidget);
+    now = now.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Destination reached'), findsNothing);
+    expect(find.text('Complete Trip'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('clearing a live completion deadline stops its ticker', (
     tester,
   ) async {
@@ -234,6 +254,7 @@ void main() {
     state.completionAvailableAt = null;
     state.driverChanged();
     await tester.pump(const Duration(seconds: 2));
+    expect(find.textContaining('Destination reached'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });

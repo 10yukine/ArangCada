@@ -61,6 +61,18 @@ class DemoState extends ChangeNotifier {
       ? null
       : _now().difference(liveDriverLocationReceivedAt!);
 
+  /// A restored ride can receive a snapshot that was already old. Only
+  /// compare server timestamps with a synchronized clock, never phone time.
+  Duration? driverLocationDisplayAge(DateTime? serverNow) {
+    final elapsed = liveDriverLocationAge;
+    if (liveDriverLocation == null || elapsed == null) return null;
+    final updated = DateTime.tryParse(_liveDriverLocationUpdatedAt ?? '');
+    if (updated == null) return null;
+    final serverAge = serverNow?.difference(updated);
+    final age = serverAge != null && serverAge > elapsed ? serverAge : elapsed;
+    return age.isNegative ? null : age;
+  }
+
   // After a cold start a driver may already have lost signal. Measure the
   // wait separately so the map never treats a missing point as a real fix.
   DateTime? _waitingForDriverSince;

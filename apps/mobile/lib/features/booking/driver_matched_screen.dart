@@ -20,6 +20,7 @@ import '../../core/widgets/map/live_map_view.dart';
 import '../../data/mock/demo_state.dart';
 import '../../data/providers/repository_providers.dart';
 import '../trip/after_trip_sos.dart';
+import '../../data/remote/ride_time_client.dart';
 import '../../demo/demo_simulation.dart';
 import '../../domain/models/booking.dart';
 
@@ -150,6 +151,8 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
     }
   }
 
+  // Keep ticking after cancellation expires so a silent driver feed ages
+  // without needing another event or an extra network request.
   void _startCancelWindow() {
     _cancelWindowTimer?.cancel();
     _cancelSecondsRemaining = _remainingCancellationSeconds();
@@ -319,6 +322,21 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
     if (mounted) context.go('/home');
   }
 
+  ({String label, bool stale}) _pickupStatus(DemoState state, bool live) {
+    if (_arrived) return (label: 'Arrived', stale: false);
+    if (state.forceEtaFallback) return (label: 'Updating', stale: true);
+    if (!live) return (label: '$_secondsRemaining sec', stale: false);
+    final age = state.driverLocationDisplayAge(ref.read(rideNowProvider)());
+    if (age == null) return (label: 'Waiting for GPS', stale: true);
+    if (age <= const Duration(seconds: 15)) {
+      return (label: 'Live GPS', stale: false);
+    }
+    final label = age.inMinutes == 0
+        ? 'GPS ${age.inSeconds}s ago'
+        : 'GPS ${age.inMinutes} min ago';
+    return (label: label, stale: true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(demoStateProvider);
@@ -380,18 +398,17 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
           final driverName = state.liveDriverName ?? 'Your driver';
           final toda = state.liveTodaName;
           final live = ref.read(liveRideRepositoryProvider) != null;
-          final eta = _arrived
-              ? 'Arrived'
-              : state.forceEtaFallback
-              ? 'Updating'
-              : live
-              ? 'Live GPS'
-              : '$_secondsRemaining sec';
+          final status = _pickupStatus(state, live);
+          final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
+          // At 200% the confirmation and cancellation labels need extra lines.
+          final extraHeight = 200 * (textScale - 1.5).clamp(0.0, 0.5);
+          final compactActions = textScale > 1.3;
           final cancellable = !_arrived && _cancelSecondsRemaining > 0;
 
           return DragSheetScaffold(
             sheetKey: _mapController.panelKey,
-            collapsedHeight: 360,
+            collapsedHeight:
+                360 + extraHeight + MediaQuery.paddingOf(context).bottom,
             handleSemanticLabel: 'Driver details',
             background: LiveMapView(
               controller: _mapController,
@@ -426,30 +443,36 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Contact actions stay outside the clipped, draggable body.
-                SizedBox(
-                  height: MediaQuery.textScalerOf(
-                    context,
-                  ).scale(32).clamp(48, 96),
+                IntrinsicHeight(
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(
+                        flex: compactActions ? 3 : 2,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, AppSizes.minTapTarget),
                           ),
                           label: const Text('Message'),
-                          icon: const Icon(Icons.chat_outlined),
+                          icon: compactActions
+                              ? null
+                              : const Icon(Icons.chat_outlined),
                           onPressed: () => context.push('/chat/thread-active'),
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xs),
                       Expanded(
+                        flex: 2,
                         child: OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, AppSizes.minTapTarget),
                           ),
                           label: const Text('Call'),
-                          icon: const Icon(Icons.call_outlined),
+                          icon: compactActions
+                              ? null
+                              : const Icon(Icons.call_outlined),
                           onPressed: () => showTripCallSheet(context),
                         ),
                       ),
@@ -466,6 +489,10 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                       state.riderConfirmedPickup
                           ? 'You confirmed your driver is here'
                           : 'My driver is here',
+                      style: state.riderConfirmedPickup
+                          ? AppTypography.label
+                          : null,
+                      textAlign: TextAlign.center,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -488,6 +515,7 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                           ? 'Cancel ride · '
                                 '0:${_cancelSecondsRemaining.toString().padLeft(2, '0')}'
                           : 'Cancellation window has expired',
+                      textAlign: TextAlign.center,
                     ),
                   ),
                 ),
@@ -496,21 +524,10 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
             sheetBuilder: (context, expanded) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  _arrived ? 'Meet your driver.' : 'Your ride is coming.',
-                  style: AppTypography.display,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _arrived
-                      ? 'Head to your pickup point.'
-                      : 'Pickup · ${booking.pickupName}',
-                  style: AppTypography.bodySm,
-                ),
-                const SizedBox(height: 8),
-                const Divider(),
-                const SizedBox(height: 4),
+                // Keep the badge and GPS together above the pinned controls.
+                // A wrapped address must never push the driver out of view.
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     RatedAvatar(
                       tripId: state.liveTripId,
@@ -531,17 +548,37 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                             maxLines: expanded ? null : 1,
                             overflow: expanded ? null : TextOverflow.ellipsis,
                           ),
-                          Text(toda == null ? 'Tricycle' : 'Tricycle · $toda'),
+                          const SizedBox(height: AppSpacing.xxs),
+                          Text(
+                            status.label,
+                            style: AppTypography.label.copyWith(
+                              color: status.stale
+                                  ? AppColors.textMuted
+                                  : AppColors.primary,
+                            ),
+                          ),
                         ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  eta,
-                  style: AppTypography.label.copyWith(color: AppColors.primary),
-                ),
+                if (expanded) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(toda == null ? 'Tricycle' : 'Tricycle · $toda'),
+                  const Divider(),
+                  Text(
+                    _arrived ? 'Meet your driver.' : 'Pickup details',
+                    style: AppTypography.display,
+                  ),
+                ] else ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Pickup · ${booking.pickupName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.bodySm,
+                  ),
+                ],
                 // The total is only known now: it includes the driver's way
                 // to the pickup, which the review screen could only bound.
                 if (booking.pickupChargeCentavos > 0 ||
@@ -560,6 +597,8 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
                     _arrived
                         ? 'Your driver is at the pickup point. The trip will '
                               'start automatically.'
+                        : status.stale
+                        ? 'Waiting for a new location from your driver.'
                         : 'Driver is heading to your pickup point.',
                   ),
                 ],
@@ -573,7 +612,7 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
 
                 // Family can follow along from the moment a driver is on the
                 // way. Live trips only: a demo trip has no server link.
-                if (ref.read(liveRideRepositoryProvider) != null)
+                if (live && expanded)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(

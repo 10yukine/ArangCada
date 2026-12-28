@@ -59,10 +59,16 @@ void main() {
     receive('2026-10-14T05:33:57Z');
     final receivedAt = state.liveDriverLocationReceivedAt;
     expect(state.liveDriverLocationAge, Duration.zero);
+    expect(state.driverLocationDisplayAge(null), Duration.zero);
+    expect(
+      state.driverLocationDisplayAge(DateTime.utc(2026, 10, 14, 5, 34, 57)),
+      const Duration(minutes: 1),
+    );
     now = now.add(const Duration(seconds: 40));
     receive('2026-10-14T05:33:57Z');
     expect(state.liveDriverLocationReceivedAt, receivedAt);
     expect(state.liveDriverLocationAge, const Duration(seconds: 40));
+    expect(state.driverLocationDisplayAge(null), const Duration(seconds: 40));
 
     // A delayed snapshot must neither move the marker back nor reset its age.
     state.recordLiveDriverLocation(
@@ -79,6 +85,8 @@ void main() {
     now = now.add(const Duration(seconds: 20));
     receive('2026-10-14T05:35:09Z', driver: 'driver-2');
     expect(state.liveDriverLocationAge, Duration.zero);
+    receive('invalid', driver: 'driver-3');
+    expect(state.driverLocationDisplayAge(null), isNull);
   });
 
   for (final finishTrip in [false, true]) {

@@ -1,8 +1,12 @@
 import 'dart:async';
 
-import 'package:arangcada/data/mock/demo_state.dart';
+import 'package:arangcada/app/theme/app_colors.dart';
+import 'package:arangcada/app/theme/app_theme.dart';
+import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
 import 'package:arangcada/core/widgets/drag_sheet_scaffold.dart';
+import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
 import 'package:arangcada/demo/demo_data.dart';
 import 'package:arangcada/domain/fare/fare_calculator.dart';
@@ -10,11 +14,157 @@ import 'package:arangcada/domain/fare/fare_matrix.dart';
 import 'package:arangcada/domain/models/booking.dart';
 import 'package:arangcada/features/booking/driver_matched_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  setUpAll(() async {
+    final font = FontLoader('Fredoka')
+      ..addFont(rootBundle.load('assets/fonts/Fredoka-Variable.ttf'));
+    await font.load();
+  });
+
+  for (final (width, height, scale, average) in [
+    (411.0, 914.0, 1.0, null),
+    (320.0, 568.0, 1.5, 4.7),
+    (320.0, 568.0, 2.0, 4.7),
+  ]) {
+    testWidgets('pickup badge and GPS stay above actions at ${scale}x', (
+      tester,
+    ) async {
+      final originalDark = AppColors.dark;
+      AppColors.dark = scale == 2.0;
+      addTearDown(() => AppColors.dark = originalDark);
+      await tester.binding.setSurfaceSize(Size(width, height));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      var now = DateTime.utc(2026, 12, 28, 12);
+      final state = DemoState(now: () => now)
+        ..liveTripId = 'test-trip'
+        ..liveDriverName = 'A driver with a very long display name'
+        ..liveTodaName = 'A long tricycle association name';
+      addTearDown(state.dispose);
+      state.setActiveBooking(
+        DemoBooking.draft(
+            pickupName: 'A long pickup address that wraps on small screens',
+            destinationName: 'Destination',
+            rideType: RideType.special,
+            passengerCount: 1,
+            userFareClass: UserFareClass.regular,
+            paymentMethod: PaymentMethod.cash,
+            fareQuote: const FareCalculator().quote(
+              distanceMeters: 2400,
+              rideType: RideType.special,
+              passengerCount: 1,
+              discountClass: DiscountClass.full,
+            ),
+          )
+          ..status = BookingStatus.approaching
+          ..driverAcceptedAt = now.subtract(const Duration(minutes: 2)),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(_LiveRide()),
+            rideNowProvider.overrideWithValue(() => now),
+            averageRatingProvider.overrideWith(
+              (ref, id) => (average: average, total: average == null ? 0 : 9),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.current,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                padding: const EdgeInsets.only(top: 24, bottom: 24),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: child!,
+            ),
+            home: DriverMatchedScreen(now: () => now),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      void expectVisible(String text) {
+        final footer = tester.getRect(
+          find.widgetWithText(OutlinedButton, 'Message'),
+        );
+        final bounds = tester.getRect(find.text(text));
+        expect(bounds.bottom, lessThan(footer.top), reason: text);
+        expect(find.text(text).hitTestable(), findsOneWidget);
+      }
+
+      void receive(DateTime updatedAt) {
+        state.recordLiveDriverLocation(
+          state.pickup.coordinate,
+          driverId: 'driver',
+          updatedAt: updatedAt.toIso8601String(),
+        );
+        state.driverChanged();
+      }
+
+      expectVisible(average == null ? 'New' : '4.7');
+      expectVisible('Waiting for GPS');
+      expect(find.text('Live GPS'), findsNothing);
+      for (final label in ['Message', 'Call', 'My driver is here']) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+        final button = tester.getRect(
+          find.widgetWithText(OutlinedButton, label),
+        );
+        final text = tester.getRect(find.text(label));
+        expect(button.contains(text.topLeft), isTrue, reason: label);
+        expect(text.bottom, lessThanOrEqualTo(button.bottom), reason: label);
+      }
+      // An old initial snapshot must not briefly claim live tracking.
+      receive(now.subtract(const Duration(minutes: 3)));
+      await tester.pump();
+      expectVisible('GPS 3 min ago');
+      final fix = now;
+      receive(fix);
+      await tester.pump();
+      expectVisible('Live GPS');
+      now = now.add(const Duration(seconds: 16));
+      await tester.pump(const Duration(seconds: 16));
+      expectVisible('GPS 16s ago');
+      receive(fix);
+      await tester.pump();
+      expectVisible('GPS 16s ago');
+      state.riderConfirmedPickup = true;
+      state.bookingChanged();
+      await tester.pump();
+      expectVisible(average == null ? 'New' : '4.7');
+      expectVisible('GPS 16s ago');
+      await tester.tap(find.byType(SheetDragHandle));
+      await tester.pumpAndSettle();
+      expectVisible(average == null ? 'New' : '4.7');
+      expectVisible('GPS 16s ago');
+      expect(
+        find.text('Waiting for a new location from your driver.'),
+        findsOneWidget,
+      );
+      receive(now);
+      await tester.pump();
+      expect(find.text('Live GPS'), findsOneWidget);
+      expect(
+        find.text('Waiting for a new location from your driver.'),
+        findsNothing,
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now = now.add(const Duration(minutes: 14));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('GPS 14 min ago'), findsOneWidget);
+      state.clearLiveDriverLocation();
+      state.driverChanged();
+      await tester.pump();
+      expect(find.text('Waiting for GPS'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('cancellation deadline survives remount and background time', (
     tester,
   ) async {
