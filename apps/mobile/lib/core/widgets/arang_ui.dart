@@ -75,32 +75,22 @@ class ArangButton extends StatelessWidget {
           Icon(icon, size: 18, color: foreground),
           const SizedBox(width: AppSpacing.xs),
         ],
-        // Flexible only earns its place when the row may grow. On a
-        // shrink-wrapped button it just invites a squeezed label.
-        if (expand)
-          Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: foreground,
-              ),
-            ),
-          )
-        else
-          Text(
+        // Important actions must remain readable at the largest system
+        // font setting. A flexible, wrapping label lets the pill grow in
+        // height (instead of silently replacing words with an ellipsis).
+        Flexible(
+          child: Text(
             label,
             textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
+            softWrap: true,
+            overflow: TextOverflow.clip,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w500,
               color: foreground,
             ),
           ),
+        ),
         if (icon != null && iconTrailing) ...[
           const SizedBox(width: AppSpacing.xs),
           Icon(icon, size: 18, color: foreground),

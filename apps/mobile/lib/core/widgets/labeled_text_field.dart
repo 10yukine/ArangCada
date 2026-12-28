@@ -4,9 +4,10 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_dimensions.dart';
 
 /// The app's text field: an outlined box whose label sits inside it and
-/// floats up into the border when the field is focused or filled, with its
-/// error shown directly under the box (icon + red text). One widget for every
-/// form so login, sign-up and profile fields stay identical.
+/// floats up into the border when the field is focused or filled. At the
+/// largest system font sizes the full label sits above the box instead.
+/// Errors remain directly under the box (icon + red text). One widget for
+/// every form so login, sign-up and profile fields stay identical.
 ///
 /// [label] is the floating label. When it is empty, [hintText] is used as
 /// the label instead (short forms like login, where "Password" says it all);
@@ -77,7 +78,9 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
   @override
   Widget build(BuildContext context) {
     final error = widget.errorText;
-    return TextField(
+    final largeText = MediaQuery.textScalerOf(context).scale(15) > 21;
+    final label = widget.label.isEmpty ? widget.hintText : widget.label;
+    final field = TextField(
       controller: widget.controller,
       focusNode: _focusNode,
       autofocus: widget.autofocus,
@@ -89,8 +92,9 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
       onChanged: widget.onChanged,
       style: const TextStyle(fontSize: 15),
       decoration: InputDecoration(
-        labelText: widget.label.isEmpty ? widget.hintText : widget.label,
+        labelText: largeText ? null : label,
         hintText: widget.label.isEmpty ? null : widget.hintText,
+        hintMaxLines: largeText ? 4 : null,
         helperText: widget.helperText,
         helperStyle: TextStyle(fontSize: 13, color: AppColors.textMuted),
         labelStyle: TextStyle(fontSize: 15, color: AppColors.textMuted),
@@ -145,6 +149,32 @@ class _LabeledTextFieldState extends State<LabeledTextField> {
         ),
         suffixIcon: widget.suffixIcon,
       ),
+    );
+    if (!largeText) return field;
+
+    // Floating labels share the box with prefix/suffix icons and are
+    // single-line in Material's input decorator. At large system font sizes
+    // keep the full label above the box, including after focus/typing.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ExcludeSemantics(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 15,
+              color: error != null
+                  ? AppColors.danger
+                  : _focusNode.hasFocus
+                  ? AppColors.primary
+                  : AppColors.textMuted,
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Semantics(label: label, child: field),
+      ],
     );
   }
 }

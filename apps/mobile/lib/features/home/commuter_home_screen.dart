@@ -181,6 +181,9 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
             .history()
             .any((item) => !item.read);
 
+        // Preserve the compact summary at regular sizes, but don't cut the
+        // place a rider is about to confirm at the largest system font size.
+        final largeText = MediaQuery.textScalerOf(context).scale(15) > 21;
         final colors = Theme.of(context).colorScheme;
         return Scaffold(
           body: SafeArea(
@@ -256,8 +259,10 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                                                 ? state.pickup.name
                                                 : 'Current location',
                                           ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: largeText ? null : 1,
+                                    overflow: largeText
+                                        ? TextOverflow.clip
+                                        : TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -317,8 +322,10 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                                   child: Text(
                                     state.destination?.name ??
                                         'Where are you going?',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: largeText ? null : 1,
+                                    overflow: largeText
+                                        ? TextOverflow.clip
+                                        : TextOverflow.ellipsis,
                                     style: TextStyle(
                                       fontSize: 15,
                                       fontWeight: FontWeight.w600,

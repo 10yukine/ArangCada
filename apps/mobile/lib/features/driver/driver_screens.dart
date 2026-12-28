@@ -936,6 +936,17 @@ class _IncomingRequestCard extends ConsumerWidget {
     const window = 30;
     final urgent = secondsRemaining <= 10;
     final timeColor = urgent ? AppColors.danger : AppColors.primary;
+    final largeText = MediaQuery.textScalerOf(context).scale(15) > 21;
+    final fareLabel = Text(
+      fare == null
+          ? 'Fare unavailable'
+          : formatCentavos(((fare - systemFee) * 100).round()),
+      style: fare == null
+          ? AppTypography.caption
+          : AppTypography.displaySm.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+    );
     return SectionCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -992,8 +1003,10 @@ class _IncomingRequestCard extends ConsumerWidget {
                   children: [
                     Text(
                       state.liveCommuterName ?? 'Passenger',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: largeText ? null : 1,
+                      overflow: largeText
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       style: AppTypography.body.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
@@ -1010,18 +1023,13 @@ class _IncomingRequestCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              Text(
-                fare == null
-                    ? 'Fare unavailable'
-                    : formatCentavos(((fare - systemFee) * 100).round()),
-                style: fare == null
-                    ? AppTypography.caption
-                    : AppTypography.displaySm.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-              ),
+              if (!largeText) fareLabel,
             ],
           ),
+          if (largeText) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Align(alignment: Alignment.centerRight, child: fareLabel),
+          ],
           if (systemFee > 0 && fare != null)
             Text(
               'Your fare share · collect ${formatCentavos((fare * 100).round())} cash, including ${formatCentavos((systemFee * 100).round())} system fee.',
