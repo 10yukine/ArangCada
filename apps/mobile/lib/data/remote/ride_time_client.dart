@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,7 +36,12 @@ class RideTimeClient extends http.BaseClient {
       return _inner.send(request);
     }
     final latency = Stopwatch()..start();
-    final response = await _inner.send(request);
+    final response =
+        request is http.Request &&
+            request is! http.Abortable &&
+            _isLiveUpdate(request)
+        ? await _sendLiveUpdate(request)
+        : await _inner.send(request);
     final date = response.headers['date'];
     if (date != null &&
         response.statusCode >= 200 &&
@@ -55,6 +61,60 @@ class RideTimeClient extends http.BaseClient {
       }
     }
     return response;
+  }
+
+  // Only the small full-row feeds and location calls. The SDK builds
+  // stream snapshots with select(*). History has an explicit projection.
+  static bool _isLiveUpdate(http.Request request) {
+    final uri = request.url;
+    return switch (request.method) {
+      'GET' =>
+        uri.queryParameters['select'] == '*' &&
+            (uri.path == '/rest/v1/trips' ||
+                uri.path == '/rest/v1/driver_availability'),
+      'POST' => const {
+        '/rest/v1/rpc/publish_driver_location',
+        '/rest/v1/rpc/set_driver_availability',
+        '/rest/v1/rpc/rider_reached_destination',
+      }.contains(uri.path),
+      _ => false,
+    };
+  }
+
+  // A stalled write holds the single GPS publishing slot. Abort the actual
+  // request and wait for the transport to finish before releasing that slot.
+  // The next tick samples a new fix. Never retry the old coordinate here.
+  Future<http.StreamedResponse> _sendLiveUpdate(http.Request request) async {
+    final abort = Completer<void>();
+    final bounded =
+        http.AbortableRequest(
+            request.method,
+            request.url,
+            abortTrigger: abort.future,
+          )
+          ..followRedirects = request.followRedirects
+          ..maxRedirects = request.maxRedirects
+          ..persistentConnection = request.persistentConnection
+          ..headers.addAll(request.headers)
+          ..bodyBytes = await request.finalize().toBytes();
+    final timer = Timer(const Duration(seconds: 15), abort.complete);
+    try {
+      final response = await _inner.send(bounded);
+      // Signal can drop after the headers arrive, too.
+      final bytes = await response.stream.toBytes();
+      return http.StreamedResponse(
+        http.ByteStream.fromBytes(bytes),
+        response.statusCode,
+        request: request,
+        headers: response.headers,
+        contentLength: response.contentLength,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        reasonPhrase: response.reasonPhrase,
+      );
+    } finally {
+      timer.cancel();
+    }
   }
 
   @override
