@@ -84,6 +84,13 @@ enabled = true
 verify_jwt = false
 entrypoint = "./functions/account-deletion/index.ts"
 
+[functions.cleanup_replaced_documents]
+enabled = true
+# Called by the schedule with x-cleanup-secret, not by users; it deletes only
+# files the database hands out (replaced and never approved).
+verify_jwt = false
+entrypoint = "./functions/cleanup_replaced_documents/index.ts"
+
 [functions.place-search]
 enabled = true
 # True -- called from the mobile app with a signed-in rider's session. The

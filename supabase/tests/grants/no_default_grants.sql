@@ -77,6 +77,7 @@ select set_eq(
     'driver_app_feedback',
     'driver_availability',          -- mobile and admin map (also streamed)
     'driver_documents',             -- mobile checklist, admin review
+    'driver_document_file_cleanup', -- admin: replaced files waiting for deletion
     'driver_feedback_obligations',
     'driver_invites',               -- admin drivers page
     'driver_profiles',              -- mobile, admin; storage policies
