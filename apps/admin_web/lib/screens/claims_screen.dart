@@ -80,7 +80,10 @@ class _ClaimsScreenState extends ConsumerState<ClaimsScreen> {
         final queue = Panel(
           padding: const EdgeInsets.all(10),
           child: claims.isEmpty
-              ? const EmptyState(message: 'No discount claims yet.')
+              ? const RecordsEmptyState(
+                  message: 'No discount claims yet.',
+                  what: 'Discount claims',
+                )
               : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

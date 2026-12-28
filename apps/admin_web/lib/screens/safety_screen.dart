@@ -99,7 +99,10 @@ class _SafetyScreenState extends ConsumerState<SafetyScreen> {
         reports.firstOrNull;
     final list = Panel(
       child: reports.isEmpty
-          ? const EmptyState(message: 'No safety reports in this scope.')
+          ? const RecordsEmptyState(
+              message: 'No safety reports in this scope.',
+              what: 'Safety reports',
+            )
           : Column(
               children: [
                 for (final report in reports)
@@ -647,14 +650,17 @@ class _ComplaintsSection extends StatelessWidget {
         Text('Complaints', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 6),
         Text(
-          'Non-emergency issues either party filed about the other -- '
-          'driver lateness, disputed fares, and similar. Not for danger; '
-          'see the reports above for that.',
+          'Non-emergency issues that a rider or driver filed about the '
+          'other, such as lateness or a disputed fare. Anything about '
+          'safety goes to the reports above.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         if (complaints.isEmpty)
-          const EmptyState(message: 'No complaints in this scope.')
+          const RecordsEmptyState(
+            message: 'No complaints in this scope.',
+            what: 'Complaints',
+          )
         else
           for (final complaint in complaints)
             _ComplaintTile(

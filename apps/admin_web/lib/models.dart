@@ -1078,6 +1078,7 @@ class AdminState {
     this.connected = false,
     this.loading = false,
     this.connectionError,
+    this.loadedOnce = false,
     this.driverQuery = '',
     this.driverStatus = 'All statuses',
     this.driverToda = 'All TODAs',
@@ -1105,6 +1106,10 @@ class AdminState {
   final bool connected;
   final bool loading;
   final String? connectionError;
+
+  /// True once a snapshot has arrived for this session. Until then an empty
+  /// list means "not loaded", not "none".
+  final bool loadedOnce;
   final String driverQuery;
   final String driverStatus;
   final String driverToda;
@@ -1141,6 +1146,7 @@ class AdminState {
     bool? loading,
     String? connectionError,
     bool clearConnectionError = false,
+    bool? loadedOnce,
     String? driverQuery,
     String? driverStatus,
     String? driverToda,
@@ -1170,6 +1176,7 @@ class AdminState {
     connectionError: clearConnectionError
         ? null
         : connectionError ?? this.connectionError,
+    loadedOnce: loadedOnce ?? this.loadedOnce,
     driverQuery: driverQuery ?? this.driverQuery,
     driverStatus: driverStatus ?? this.driverStatus,
     driverToda: driverToda ?? this.driverToda,

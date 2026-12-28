@@ -159,7 +159,10 @@ class DriversScreen extends ConsumerWidget {
               const SizedBox(height: 16),
               const Divider(height: 1),
               if (drivers.isEmpty)
-                const EmptyState(message: 'No drivers match these filters.')
+                const RecordsEmptyState(
+                  message: 'No drivers match these filters.',
+                  what: 'Drivers',
+                )
               else
                 LayoutBuilder(
                   builder: (context, constraints) => constraints.maxWidth < 640

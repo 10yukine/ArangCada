@@ -294,6 +294,7 @@ class AdminController extends Notifier<AdminState> {
         driverCancellations: snapshot.driverCancellations,
         connected: true,
         loading: false,
+        loadedOnce: true,
         clearConnectionError: true,
       );
       state = _patchLocations(loaded, duringLoad, session, () {});

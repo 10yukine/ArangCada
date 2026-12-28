@@ -88,7 +88,10 @@ class _ReviewsScreenState extends ConsumerState<ReviewsScreen> {
         const SizedBox(height: 8),
         const Divider(height: 1),
         ratings.isEmpty
-            ? const EmptyState(message: 'No reviews in this scope.')
+            ? const RecordsEmptyState(
+                message: 'No reviews in this scope.',
+                what: 'Reviews',
+              )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

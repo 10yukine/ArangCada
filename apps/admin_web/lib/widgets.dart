@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import 'admin_controller.dart';
 import 'models.dart';
 import 'theme.dart';
 
@@ -514,3 +516,33 @@ String longDate(DateTime value) =>
     '${_months[value.month - 1]} ${value.day}, ${value.year}';
 
 String clockTime(DateTime value) => shortTime(value).split(' · ').last;
+
+/// An empty card for records that come with the console's snapshot. After a
+/// failed refresh an empty list is not "none": say the records could not be
+/// loaded, or that an older copy may be out of date.
+class RecordsEmptyState extends ConsumerWidget {
+  const RecordsEmptyState({
+    super.key,
+    required this.message,
+    required this.what,
+  });
+
+  /// What the card says when the records are current, like "No safety
+  /// reports in this scope."
+  final String message;
+
+  /// The records, as a sentence's subject: "Safety reports".
+  final String what;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(adminProvider);
+    return EmptyState(
+      message: state.connectionError == null
+          ? message
+          : state.loadedOnce
+          ? '$message This may be out of date.'
+          : '$what could not be loaded.',
+    );
+  }
+}

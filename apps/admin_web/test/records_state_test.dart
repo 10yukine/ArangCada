@@ -36,6 +36,12 @@ class _Failed extends AdminController {
   AdminState build() => emptyAdminState.copyWith(connectionError: _failure);
 }
 
+class _StaleEmpty extends AdminController {
+  @override
+  AdminState build() =>
+      emptyAdminState.copyWith(loadedOnce: true, connectionError: _failure);
+}
+
 class _Long extends AdminController {
   @override
   AdminState build() {
@@ -133,6 +139,24 @@ void main() {
       find.byTooltip(
         'Barangay Real-Halang-Parian Tricycle Operators and Drivers Association',
       ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an empty card after a failed refresh never reads as none', (
+    tester,
+  ) async {
+    await open(tester, '/safety', _Failed.new);
+    expect(find.text('No safety reports in this scope.'), findsNothing);
+    expect(find.text('Safety reports could not be loaded.'), findsOneWidget);
+    expect(find.text('Complaints could not be loaded.'), findsOneWidget);
+    await open(tester, '/drivers', _Failed.new);
+    expect(find.text('Drivers could not be loaded.'), findsOneWidget);
+    await open(tester, '/reviews', _Failed.new);
+    expect(find.text('Reviews could not be loaded.'), findsOneWidget);
+    await open(tester, '/safety', _StaleEmpty.new);
+    expect(
+      find.text('No safety reports in this scope. This may be out of date.'),
       findsOneWidget,
     );
   });

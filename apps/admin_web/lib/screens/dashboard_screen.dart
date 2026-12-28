@@ -138,7 +138,7 @@ class DashboardScreen extends ConsumerWidget {
           _Metric(
             label: 'PENDING REVIEWS',
             value: count(pending.length),
-            detail: 'Driver applications',
+            detail: 'View reviews',
             icon: const Icon(Icons.fact_check_outlined),
             compact: compact,
             onTap: openReviews,
@@ -404,9 +404,10 @@ class DashboardScreen extends ConsumerWidget {
                                             // text is large.
                                             child: rides.isEmpty
                                                 ? const SingleChildScrollView(
-                                                    child: EmptyState(
+                                                    child: RecordsEmptyState(
                                                       message:
                                                           'No active trips. New dispatch activity will appear here.',
+                                                      what: 'Active trips',
                                                     ),
                                                   )
                                                 : ListView(children: rideRows),
@@ -481,9 +482,10 @@ class DashboardScreen extends ConsumerWidget {
               SizedBox(height: narrow ? 260 : 340, child: map),
               const SizedBox(height: 8),
               if (rides.isEmpty)
-                const EmptyState(
+                const RecordsEmptyState(
                   message:
                       'No active trips. New dispatch activity will appear here.',
+                  what: 'Active trips',
                 )
               else
                 ...rideRows,
