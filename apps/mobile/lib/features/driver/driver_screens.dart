@@ -1436,18 +1436,33 @@ class _DriverMapSheet extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      // The map credit sits on the map, just above the sheet, so a tall
+      // sheet on a small phone at large text can't scroll it out of view.
       Padding(
-        padding: const EdgeInsets.only(right: 20, bottom: AppSpacing.xs),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: SizedBox.square(
-            dimension: AppSizes.minTapTarget,
-            child: ArangIconButton(
-              icon: Icons.center_focus_strong,
-              tooltip: 'Center route',
-              onPressed: onCenterRoute,
+        padding: const EdgeInsets.only(
+          left: 12,
+          right: 20,
+          bottom: AppSpacing.xs,
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            const Expanded(
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: _VisibleMapAttribution(),
+              ),
             ),
-          ),
+            const SizedBox(width: AppSpacing.xs),
+            SizedBox.square(
+              dimension: AppSizes.minTapTarget,
+              child: ArangIconButton(
+                icon: Icons.center_focus_strong,
+                tooltip: 'Center route',
+                onPressed: onCenterRoute,
+              ),
+            ),
+          ],
         ),
       ),
       Flexible(
@@ -1467,19 +1482,29 @@ class _DriverMapSheet extends StatelessWidget {
             ],
           ),
           minimum: .28,
-          resting: .66,
+          // A small phone at large text needs more of the screen to show the
+          // trip buttons without scrolling the last one against the edge.
+          resting:
+              MediaQuery.sizeOf(context).height < 720 &&
+                  MediaQuery.textScalerOf(context).scale(1) > 1.15
+              ? .8
+              : .66,
           dismissible: false,
           tapRestToMin: true,
-          builder: (_) => Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          builder: (context) => Padding(
+            // Room under the last button, above the phone's gesture bar.
+            padding: EdgeInsets.fromLTRB(
+              20,
+              0,
+              20,
+              AppSpacing.lg + MediaQuery.paddingOf(context).bottom,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 header,
                 const SizedBox(height: AppSpacing.md),
                 ...actions,
-                const SizedBox(height: 4),
-                const _VisibleMapAttribution(),
               ],
             ),
           ),
@@ -1494,13 +1519,19 @@ class _VisibleMapAttribution extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        AppConfig.isGoogleMapsConfigured && useGoogleStack
-            ? 'Routing: Google Routes API'
-            : '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 9, color: AppColors.textMuted),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppColors.surface.withValues(alpha: .85),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          AppConfig.isGoogleMapsConfigured && useGoogleStack
+              ? 'Routing: Google Routes API'
+              : '© MapTiler © OpenStreetMap · routing: openrouteservice when available',
+          style: TextStyle(fontSize: 9, color: AppColors.textMuted),
+        ),
       ),
     );
   }
