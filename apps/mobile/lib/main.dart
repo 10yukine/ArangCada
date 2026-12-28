@@ -16,6 +16,7 @@ import 'config/app_config.dart';
 import 'data/providers/repository_providers.dart';
 import 'data/remote/push/push_notification_service.dart';
 import 'data/remote/reset_link.dart';
+import 'data/remote/ride_time_client.dart';
 import 'data/repositories/saved_places_repository.dart';
 import 'data/remote/stale_clock_retry.dart';
 
@@ -54,15 +55,20 @@ Future<void> main() async {
   // every step inside is individually guarded.
   await PushNotificationService.bootstrap();
 
+  RideTimeClient? rideTime;
   if (AppConfig.isSupabaseConfigured) {
     try {
+      rideTime = RideTimeClient(
+        staleClockRetryClient(),
+        Uri.parse(AppConfig.supabaseUrl),
+      );
       await Supabase.initialize(
         url: AppConfig.supabaseUrl,
         publishableKey: AppConfig.supabaseAnonKey,
         // The SDK's own observer signs the app into whatever access_token a
         // link carries. Only the reset link is redeemed; see redeemResetLink.
         authOptions: const FlutterAuthClientOptions(detectSessionInUri: false),
-        httpClient: staleClockRetryClient(),
+        httpClient: rideTime,
       );
       final client = Supabase.instance.client;
       unawaited(loadMobileSettings(client));
@@ -110,7 +116,10 @@ Future<void> main() async {
 
   runApp(
     ProviderScope(
-      overrides: [authCaptchaProvider.overrideWithValue(authCaptchaToken)],
+      overrides: [
+        authCaptchaProvider.overrideWithValue(authCaptchaToken),
+        if (rideTime != null) rideNowProvider.overrideWithValue(rideTime.now),
+      ],
       child: const ArangCadaApp(),
     ),
   );

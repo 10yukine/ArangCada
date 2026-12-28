@@ -23,6 +23,7 @@ import '../../core/widgets/section_card.dart';
 import '../../core/nav/external_navigation.dart';
 import '../../core/widgets/sos_hold_button.dart';
 import '../../data/providers/repository_providers.dart';
+import '../../data/remote/ride_time_client.dart';
 import '../../data/repositories/location_repository.dart';
 import '../../data/remote/supabase_ride_repository.dart';
 import '../../demo/demo_simulation.dart';
@@ -36,31 +37,28 @@ final driverScreenAwakeProvider = Provider<Future<void> Function(bool)>(
       (enabled) => WakelockPlus.toggle(enable: enabled),
 );
 
-/// Seconds the driver has left to answer an offer. The server sets
-/// accept_by to updated_at + 30 s when it assigns the driver. Counting that
-/// window from when this phone first saw the offer does not depend on the
-/// phone's clock, which used to show 0 s at once on a phone running fast
-/// and too long on one running slow. Without those times, the phone's clock
-/// against accept_by is the fallback.
+/// Prefer API time so delayed delivery does not extend a live offer.
+/// Without a sample, count the server-granted window from local receipt.
+/// Only fall back to the device clock alone when those times are missing.
 @visibleForTesting
 int offerSecondsLeft({
   required String? acceptBy,
   required String? assignedAt,
   required DateTime? seenAt,
   required DateTime now,
+  DateTime? serverNow,
 }) {
   const window = 30;
   final deadline = acceptBy == null ? null : DateTime.tryParse(acceptBy);
   if (deadline == null) return window;
   final assigned = assignedAt == null ? null : DateTime.tryParse(assignedAt);
-  if (assigned != null && seenAt != null) {
+  if (serverNow == null && assigned != null && seenAt != null) {
     final granted = deadline.difference(assigned).inSeconds.clamp(0, window);
     return (granted - now.difference(seenAt).inSeconds).clamp(0, window);
   }
-  return (deadline.difference(now.toUtc()).inMilliseconds / 1000).ceil().clamp(
-    0,
-    window,
-  );
+  return (deadline.difference(serverNow ?? now.toUtc()).inMilliseconds / 1000)
+      .ceil()
+      .clamp(0, window);
 }
 
 /// Width one trip action button needs for its icon and label at 1x text.
@@ -78,6 +76,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     with WidgetsBindingObserver {
   final _mapController = LiveMapViewController();
   Timer? _countdownTimer;
+  (Object?, Object?)? _offerKey;
   Timer? _completionTicker;
   DemoSimulationRun? _requestRun;
   int _secondsRemaining = 30;
@@ -120,8 +119,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
       _removeLiveStateListener = () {
         state.removeListener(_handleLiveDriverState);
       };
-    }
-    if (state.driverTrip.status == DriverTripStatus.incoming) {
+      _handleLiveDriverState();
+    } else if (state.driverTrip.status == DriverTripStatus.incoming) {
       _startCountdown();
     } else if (state.driverTrip.status == DriverTripStatus.available) {
       _scheduleRequest();
@@ -238,23 +237,29 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
   void _handleLiveDriverState() {
     if (!mounted) return;
     final state = ref.read(demoStateProvider);
-    if (state.driverTrip.status == DriverTripStatus.incoming &&
-        _countdownTimer == null) {
-      _startCountdown();
-    }
-    if (state.driverTrip.status != DriverTripStatus.incoming) {
+    if (state.driverTrip.status == DriverTripStatus.incoming) {
+      final trip = ref.read(liveRideRepositoryProvider)?.activeTrip;
+      final key = (trip?['id'], trip?['accept_by']);
+      if (_offerKey != key) {
+        _offerKey = key;
+        _startCountdown();
+      }
+    } else {
       _countdownTimer?.cancel();
       _countdownTimer = null;
+      _offerKey = null;
     }
-    if (state.driverTrip.status == DriverTripStatus.inProgress &&
-        state.completionAvailableAt != null &&
-        _completionTicker == null) {
-      _completionTicker = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted ||
-            SupabaseRideRepository.completionSecondsRemaining(
-                  state.completionAvailableAt!,
-                ) <=
-                0) {
+    final now = ref.read(rideNowProvider);
+    bool awaitingCompletion() =>
+        state.driverTrip.status == DriverTripStatus.inProgress &&
+        (state.completionAvailableAt?.isAfter(now() ?? DateTime.now()) ??
+            false);
+    if (!awaitingCompletion()) {
+      _completionTicker?.cancel();
+      _completionTicker = null;
+    } else {
+      _completionTicker ??= Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted || !awaitingCompletion()) {
           timer.cancel();
           _completionTicker = null;
         }
@@ -286,18 +291,25 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     final liveRides = ref.read(liveRideRepositoryProvider);
     final trip = liveRides?.activeTrip;
     final tripId = trip?['id'] as String?;
-    _secondsRemaining = offerSecondsLeft(
+    final seen = tripId == null ? null : liveRides?.offerSeenAt(tripId);
+    final serverNow = ref.read(rideNowProvider);
+    int secondsLeft() => offerSecondsLeft(
       acceptBy: trip?['accept_by'] as String?,
       assignedAt: trip?['updated_at'] as String?,
-      seenAt: tripId == null ? null : liveRides?.offerSeenAt(tripId),
+      seenAt: seen,
       now: DateTime.now(),
+      serverNow: serverNow(),
     );
+    _secondsRemaining = secondsLeft();
+    var nextExpiryCheck = 3;
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
-      if (_secondsRemaining > 0) {
-        setState(() => _secondsRemaining--);
-        return;
+      // Android can suspend timer callbacks while another app is foreground.
+      final remaining = (30 - timer.tick).clamp(0, secondsLeft());
+      if (_secondsRemaining != remaining) {
+        setState(() => _secondsRemaining = remaining);
       }
+      if (remaining > 0) return;
       final state = ref.read(demoStateProvider);
       if (state.driverTrip.status != DriverTripStatus.incoming) return;
       if (liveRides == null) {
@@ -305,7 +317,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
         _countdownTimer = null;
         state.driverTrip.declineRequest();
         state.driverChanged();
-      } else if (timer.tick % 3 == 0) {
+      } else if (!_actionPending && timer.tick >= nextExpiryCheck) {
+        nextExpiryCheck = timer.tick + 3;
         unawaited(_expireRequest());
       }
     });
@@ -323,16 +336,22 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     }
   }
 
-  Future<void> _acceptRequest() async {
+  Future<void> _respondToOffer({required bool accept}) async {
     if (_actionPending) return;
-    _actionPending = true;
+    setState(() => _actionPending = true);
     _requestRun?.cancel();
-    _countdownTimer?.cancel();
-    _countdownTimer = null;
     final state = ref.read(demoStateProvider);
     final liveRides = ref.read(liveRideRepositoryProvider);
     try {
-      if (liveRides == null) {
+      // Keep the live timer running through signal loss. Only a change of
+      // offer or trip status should stop it.
+      if (liveRides != null) {
+        await (accept ? liveRides.acceptRide() : liveRides.declineRide());
+        return;
+      }
+      _countdownTimer?.cancel();
+      _countdownTimer = null;
+      if (accept) {
         state.driverTrip.acceptRequest();
         ref
             .read(chatRepositoryProvider)
@@ -342,34 +361,18 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
               bodyNumber: '024',
               todaName: 'Calamba TODA',
             );
-        state.driverChanged();
       } else {
-        await liveRides.acceptRide();
-      }
-      if (mounted) setState(() {});
-    } on Exception {
-      _showLiveActionError('Could not accept this ride. It may have expired.');
-    } finally {
-      _actionPending = false;
-    }
-  }
-
-  Future<void> _declineRequest() async {
-    _requestRun?.cancel();
-    _countdownTimer?.cancel();
-    _countdownTimer = null;
-    final state = ref.read(demoStateProvider);
-    final liveRides = ref.read(liveRideRepositoryProvider);
-    try {
-      if (liveRides == null) {
         state.driverTrip.declineRequest();
-        state.driverChanged();
-      } else {
-        await liveRides.declineRide();
       }
-      if (mounted) setState(() {});
+      state.driverChanged();
     } on Exception {
-      _showLiveActionError('Could not decline this request. Try again.');
+      _showLiveActionError(
+        accept
+            ? 'Could not accept this ride. It may have expired.'
+            : 'Could not decline this request. Try again.',
+      );
+    } finally {
+      if (mounted) setState(() => _actionPending = false);
     }
   }
 
@@ -656,8 +659,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                     driverPosition:
                         state.liveDriverLocation ?? dashboardFix?.coordinate,
                     secondsRemaining: _secondsRemaining,
-                    onAccept: _acceptRequest,
-                    onDecline: _declineRequest,
+                    onAccept: _actionPending
+                        ? null
+                        : () => _respondToOffer(accept: true),
+                    onDecline: _actionPending
+                        ? null
+                        : () => _respondToOffer(accept: false),
                   ),
                 // `completed` is a brief transitional state -- completing a
                 // trip now pushes straight to /driver/rating -- but a driver
@@ -855,8 +862,8 @@ class _IncomingRequestCard extends ConsumerWidget {
 
   final GeoCoordinate? driverPosition;
   final int secondsRemaining;
-  final VoidCallback onAccept;
-  final VoidCallback onDecline;
+  final VoidCallback? onAccept;
+  final VoidCallback? onDecline;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1300,7 +1307,7 @@ class _DriverTripModeCard extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Destination reached · completion available in '
-                    '${SupabaseRideRepository.completionSecondsRemaining(state.completionAvailableAt!)}s',
+                    '${SupabaseRideRepository.completionSecondsRemaining(state.completionAvailableAt!, now: ref.read(rideNowProvider)())}s',
                     style: AppTypography.caption,
                   ),
                 ],

@@ -18,6 +18,7 @@ import '../../core/widgets/trip_call_sheet.dart';
 import '../../core/widgets/trip_share_sheet.dart';
 import '../../core/widgets/sos_hold_button.dart';
 import '../../data/providers/repository_providers.dart';
+import '../../data/remote/ride_time_client.dart';
 import '../../data/remote/supabase_ride_repository.dart';
 import '../../demo/demo_simulation.dart';
 import '../../domain/models/booking.dart';
@@ -119,6 +120,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
   /// while the rider was still sitting in it.
   static const Duration _confirmWindow = Duration(minutes: 3);
   Timer? _confirmTicker;
+  DateTime? _liveDeadline;
   bool _awaitingConfirmation = false;
 
   int _secondsLeft = 0;
@@ -147,22 +149,26 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
     if (state.activeBooking?.status != BookingStatus.inProgress) return;
     if (_completionStarted) return;
     final deadline = state.completionAvailableAt;
-    if (deadline == null || _awaitingConfirmation) return;
+    if (deadline == _liveDeadline) return;
+    _liveDeadline = deadline;
+    _confirmTicker?.cancel();
+    if (deadline == null) {
+      setState(() => _awaitingConfirmation = false);
+      return;
+    }
+    final now = ref.read(rideNowProvider);
+    int secondsLeft() =>
+        SupabaseRideRepository.completionSecondsRemaining(deadline, now: now());
     setState(() {
       _awaitingConfirmation = true;
-      _secondsLeft = SupabaseRideRepository.completionSecondsRemaining(
-        deadline,
-      );
+      _secondsLeft = secondsLeft();
     });
-    _confirmTicker?.cancel();
     _confirmTicker = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
-      final remaining = SupabaseRideRepository.completionSecondsRemaining(
-        deadline,
-      );
+      final remaining = secondsLeft();
       setState(() => _secondsLeft = remaining);
       if (remaining <= 0) {
         timer.cancel();
@@ -242,7 +248,14 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
         if (!mounted || booking.status == BookingStatus.cancelled) return;
         if (mounted) context.go('/rating');
       } catch (_) {
-        if (mounted && booking.status != BookingStatus.cancelled) {
+        if (mounted && booking.status == BookingStatus.inProgress) {
+          final state = ref.read(demoStateProvider);
+          if (state.completionAvailableAt != _liveDeadline) {
+            // The arrival was withdrawn or rescheduled while sending.
+            _completionStarted = false;
+            _handleLiveTripChange();
+            return;
+          }
           // No realtime update is guaranteed after a rejected/offline request.
           // Restore the action locally, without automatically resending it.
           setState(() {
@@ -405,7 +418,9 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                 todaName: state.liveTodaName,
                 driverAvatarUrl: state.liveCounterpartAvatarUrl,
                 tripId: state.liveTripId,
-                awaitingConfirmation: _awaitingConfirmation,
+                awaitingConfirmation:
+                    _awaitingConfirmation || _completionStarted,
+                finishing: _completionStarted,
                 secondsLeft: _secondsLeft,
                 canConfirmArrival:
                     ref.read(liveRideRepositoryProvider) == null ||
@@ -488,6 +503,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
     this.driverAvatarUrl,
     this.tripId,
     required this.awaitingConfirmation,
+    required this.finishing,
     required this.secondsLeft,
     required this.canConfirmArrival,
     required this.onConfirmArrival,
@@ -508,6 +524,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
   final String? driverAvatarUrl;
   final String? tripId;
   final bool awaitingConfirmation;
+  final bool finishing;
   final int secondsLeft;
   final bool canConfirmArrival;
   final VoidCallback onConfirmArrival;
@@ -589,7 +606,13 @@ class _ActiveTripSheetBody extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          awaitingConfirmation ? 'Arrived · tap to finish' : 'On the way',
+          !awaitingConfirmation
+              ? 'On the way'
+              : finishing
+              ? 'Finishing your ride…'
+              : canConfirmArrival
+              ? 'Arrived · tap to finish'
+              : 'At your destination',
           style: AppTypography.bodySm,
         ),
 
@@ -603,9 +626,9 @@ class _ActiveTripSheetBody extends StatelessWidget {
             style: AppTypography.bodySm,
           ),
           const SizedBox(height: AppSpacing.sm),
-          if (awaitingConfirmation)
+          if (awaitingConfirmation && canConfirmArrival && !finishing)
             const _ArrivedBanner()
-          else ...[
+          else if (!awaitingConfirmation) ...[
             const LinearProgressIndicator(minHeight: 3),
             const SizedBox(height: AppSpacing.xs),
             Text(
@@ -615,7 +638,7 @@ class _ActiveTripSheetBody extends StatelessWidget {
           ],
         ],
 
-        if (awaitingConfirmation) ...[
+        if (awaitingConfirmation && !finishing && secondsLeft > 0) ...[
           const SizedBox(height: 4),
           Center(
             child: Text(
@@ -640,7 +663,9 @@ class _ActiveTripSheetBody extends StatelessWidget {
           ArangButton(
             label: "I've arrived — finish ride",
             icon: Icons.flag_outlined,
-            onPressed: canConfirmArrival ? onConfirmArrival : null,
+            onPressed: canConfirmArrival && !finishing
+                ? onConfirmArrival
+                : null,
           )
         else
           Row(

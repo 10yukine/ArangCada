@@ -13,6 +13,7 @@ import '../../core/widgets/empty_state_card.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../data/mock/demo_state.dart';
 import '../../data/providers/repository_providers.dart';
+import '../../data/remote/ride_time_client.dart';
 import '../../demo/demo_simulation.dart';
 import '../../domain/models/booking.dart';
 import '../../core/widgets/arang_dialog.dart';
@@ -94,7 +95,8 @@ class _SearchingForDriverScreenState
         await rides!.retryDispatch();
       } else {
         final deadline = DateTime.tryParse(trip?['accept_by'] as String? ?? '');
-        if (deadline != null && DateTime.now().toUtc().isAfter(deadline)) {
+        if (deadline != null &&
+            (ref.read(rideNowProvider)() ?? DateTime.now()).isAfter(deadline)) {
           await rides!.expireRide();
         }
       }

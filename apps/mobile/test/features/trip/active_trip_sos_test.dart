@@ -6,6 +6,7 @@ import 'package:arangcada/core/widgets/sos_hold_button.dart';
 import 'package:arangcada/demo/demo_simulation.dart';
 import 'package:arangcada/data/mock/demo_state.dart';
 import 'package:arangcada/data/providers/repository_providers.dart';
+import 'package:arangcada/data/remote/ride_time_client.dart';
 import 'package:arangcada/data/remote/supabase_ride_repository.dart';
 import 'package:arangcada/demo/demo_data.dart';
 import 'package:arangcada/domain/fare/fare_calculator.dart';
@@ -115,6 +116,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a fast phone cannot auto-confirm before the live deadline', (
+    tester,
+  ) async {
+    final state = DemoState();
+    final rides = _CompletionRepository();
+    addTearDown(state.dispose);
+    state.setDestination(DemoData.places[1]);
+    state.setActiveBooking(inProgressBooking());
+    var server = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
+    state.completionAvailableAt = server.add(const Duration(seconds: 40));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          liveRideRepositoryProvider.overrideWithValue(rides),
+          rideNowProvider.overrideWithValue(() => server),
+        ],
+        child: const MaterialApp(home: ActiveTripScreen()),
+      ),
+    );
+    expect(find.text('At your destination'), findsOneWidget);
+    expect(find.textContaining('tap to finish'), findsNothing);
+    server = server.add(const Duration(milliseconds: 39900));
+    await tester.pump(const Duration(seconds: 1));
+    expect(rides.calls, 0);
+    state.completionAvailableAt = null;
+    state.bookingChanged();
+    server = server.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(rides.calls, 0);
+    expect(find.textContaining("I've arrived"), findsNothing);
+    state.completionAvailableAt = server.add(const Duration(seconds: 2));
+    state.bookingChanged();
+    server = server.add(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 2));
+    expect(rides.calls, 1);
+    expect(find.text('Finishing your ride…'), findsOneWidget);
+    expect(find.byType(SosHoldButton), findsOneWidget);
+    state.completionAvailableAt = null;
+    state.bookingChanged();
+    rides.pending.completeError(Exception('deadline changed'));
+    await tester.pump();
+    expect(find.textContaining("I've arrived"), findsNothing);
+    expect(find.text('On the way'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('failed live completion remains retryable without another update', (
     tester,
   ) async {
@@ -152,6 +200,7 @@ void main() {
     ]) {
       await tester.tap(find.textContaining("I've arrived"));
       await tester.pump();
+      expect(find.text('Finishing your ride…'), findsOneWidget);
       final calls = rides.calls;
       // Realtime updates while the request is pending must not arm another timer.
       if (calls > 1) state.bookingChanged();
@@ -160,6 +209,8 @@ void main() {
       rides.pending.completeError(error);
       await tester.pumpAndSettle();
       expect(find.textContaining("I've arrived"), findsOneWidget);
+      expect(find.textContaining('Finishing automatically'), findsNothing);
+      expect(find.text('Arrived · tap to finish'), findsOneWidget);
       expect(
         find.textContaining('Check your connection and try again'),
         findsOneWidget,

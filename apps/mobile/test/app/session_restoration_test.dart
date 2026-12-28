@@ -50,6 +50,45 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'cold document reminder has a back path to the driver dashboard',
+    (tester) async {
+      final state = DemoState(
+        initialUser: const DemoUser(
+          email: 'driver@arangcada.demo',
+          displayName: 'Test Driver',
+          role: DemoRole.driver,
+          phoneVerified: true,
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          demoStateProvider.overrideWithValue(state),
+          sessionRestorationProvider.overrideWith((ref) async {}),
+        ],
+      );
+      addTearDown(state.dispose);
+      addTearDown(container.dispose);
+      PushNotificationService.queueLaunchTap({
+        'type': 'document_expiring',
+        'target_role': 'driver',
+      });
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const ArangCadaApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Franchise & documents'), findsWidgets);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      final router = container.read(appRouterProvider);
+      expect(router.routeInformationProvider.value.uri.path, '/driver');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final role in DemoRole.values) {
     testWidgets(
       'holds splash while restoring ${role.name}, never flashes login',
