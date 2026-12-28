@@ -89,10 +89,14 @@ class SupabaseRideRepository extends ChangeNotifier {
 
   /// The offline dashboard and the go-online permission/fix check may overlap.
   /// Join only a pending read, never reuse a completed fix for a new request.
-  Future<LocationFix> readDriverFix({bool automatic = false}) =>
-      _driverFixInFlight ??=
-          (automatic ? _location.automaticFix() : _location.currentLocation())
-              .whenComplete(() => _driverFixInFlight = null);
+  Future<LocationFix> readDriverFix({bool automatic = false}) {
+    final session = _locationSession;
+    return _driverFixInFlight ??=
+        (automatic ? _location.automaticFix() : _location.currentLocation())
+            .whenComplete(() {
+              if (session == _locationSession) _driverFixInFlight = null;
+            });
+  }
 
   bool _checkingRiderArrival = false;
   String? _riderArrivalReportedTripId;
@@ -992,6 +996,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     _locationTicker = null;
     _publishedGps = null;
     _sampleInFlight = null;
+    _driverFixInFlight = null;
     // A request that already reached the network cannot be cancelled. Keep
     // that write in flight until it settles, even across an offline/online
     // transition, rather than starting a second routine location write.
@@ -1068,6 +1073,16 @@ class SupabaseRideRepository extends ChangeNotifier {
       await _refreshLocation();
       if (_locationSession == session) _scheduleNextLocationUpdate();
     });
+  }
+
+  /// Android may suspend timers or revoke access while the app is paused.
+  /// Recheck without prompting before re-enabling proximity controls.
+  void resumeDriverGps() {
+    if (!_canPublish) return;
+    _publishedGps = null;
+    _state.clearLiveDriverLocation();
+    _startLocationUpdates();
+    _state.driverChanged();
   }
 
   /// Refresh the dashboard GPS now. A held write must not block this read.

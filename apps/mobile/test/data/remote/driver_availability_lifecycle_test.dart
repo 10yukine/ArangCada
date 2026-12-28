@@ -619,6 +619,66 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  test(
+    'going back online cannot reuse the previous session GPS read',
+    () async {
+      await rides.setDriverOnline(true);
+      await settle();
+      final old = gps.pending = Completer<LocationFix>();
+      final tick = rides.publishLocationNow();
+      await settle();
+      await rides.setDriverOnline(false);
+      heartbeats.clear();
+      gps.pending = null;
+      final before = gps.calls;
+      final previous = gps.fix;
+      gps.fix = LocationFix(
+        coordinate: const GeoCoordinate(latitude: 14.23, longitude: 121.18),
+        accuracyMeters: 5,
+        timestamp: DateTime.now(),
+      );
+      final online = rides.setDriverOnline(true);
+      old.complete(previous);
+      await Future.wait([tick, online]);
+      await settle(); // The dashboard consumes the entry fix asynchronously.
+      expect(gps.calls, before + 1);
+      expect(heartbeats.first['p_lat'], 14.23);
+      expect(state.liveDriverLocation, gps.fix.coordinate);
+    },
+  );
+
+  testWidgets('resuming an active trip checks GPS again without prompting', (
+    tester,
+  ) async {
+    state.driverTrip.status = DriverTripStatus.accepted;
+    state.liveTripId = 'trip-1';
+    state.driverChanged();
+    await tester.pump();
+    await showDashboard(tester);
+    expect(state.liveDriverLocation, gps.fix.coordinate);
+    final reads = gps.calls;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    gps.allowed = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(gps.calls, reads);
+    expect(state.liveDriverLocation, isNull);
+    expect(
+      rides.publishedGps?.error?.reason,
+      LocationFailureReason.permissionDenied,
+    );
+    gps.allowed = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(gps.calls, reads + 1);
+    expect(state.liveDriverLocation, gps.fix.coordinate);
+    expect(tripLocations, hasLength(2));
+    state.driverTrip.status = DriverTripStatus.completed;
+    state.driverChanged();
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('a late GPS result does not revive an offline session', () async {
     await rides.setDriverOnline(true);
     await settle();

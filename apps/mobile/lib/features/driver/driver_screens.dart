@@ -89,6 +89,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
   LocationFix? _offlineFix;
   LocationFailure? _offlineError;
   bool _gpsForeground = false;
+  bool _wasPaused = false;
   DemoUser? _offlineOwner;
   bool _locating = false;
   bool _screenAwakeRequested = false;
@@ -155,7 +156,12 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
     if (state == AppLifecycleState.resumed && _screenAwakeRequested) {
       _requestScreenAwake(true, force: true);
     }
+    if (state == AppLifecycleState.paused) _wasPaused = true;
     _gpsForeground = state == AppLifecycleState.resumed;
+    if (_gpsForeground && _wasPaused) {
+      _wasPaused = false;
+      _dashboardPublisher?.resumeDriverGps();
+    }
     if (_gpsForeground &&
         ref.read(demoStateProvider).currentUser?.isDemoAccount == false) {
       // A review may have happened while the app was in the background.
