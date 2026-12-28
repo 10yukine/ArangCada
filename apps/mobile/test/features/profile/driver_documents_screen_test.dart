@@ -77,10 +77,12 @@ void main() {
   DateTime? onPhoto;
   var readerCalls = 0;
   Uint8List? pickedPdf;
+  Completer<Uint8List?>? pdfPending;
   setUp(() {
     onPhoto = null;
     readerCalls = 0;
     pickedPdf = Uint8List.fromList('%PDF-1.7 test scan'.codeUnits);
+    pdfPending = null;
     repository = _Repository();
     state = DemoState(
       initialUser: const DemoUser(
@@ -101,7 +103,9 @@ void main() {
       documentPhotoProvider.overrideWithValue(
         (source) async => Uint8List.fromList(const [0xFF, 0xD8]),
       ),
-      documentPdfProvider.overrideWithValue(() async => pickedPdf),
+      documentPdfProvider.overrideWithValue(
+        () async => pdfPending == null ? pickedPdf : pdfPending!.future,
+      ),
       expiryReaderProvider.overrideWithValue((photo) async {
         readerCalls++;
         return onPhoto;
@@ -377,6 +381,29 @@ void main() {
     expect(repository.submitted, isEmpty);
   });
 
+  testWidgets(
+    'a PDF cannot follow a driver change while the file picker is open',
+    (tester) async {
+      pdfPending = Completer<Uint8List?>();
+      await choosePhoto(
+        tester,
+        'MTOP / franchise permit',
+        option: 'Choose a PDF file',
+      );
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'next@example.test',
+          displayName: 'Next',
+          role: DemoRole.driver,
+        ),
+      );
+      await tester.pumpAndSettle();
+      pdfPending!.complete(pickedPdf);
+      await tester.pumpAndSettle();
+      expect(repository.submitted, isEmpty);
+    },
+  );
+
   testWidgets('backing out of the file picker sends nothing', (tester) async {
     pickedPdf = null;
     await choosePhoto(
@@ -401,6 +428,25 @@ void main() {
     expect(repository.submitted.single.$2, onPhoto);
     expect(find.textContaining('will review it'), findsOneWidget);
   });
+
+  testWidgets(
+    'a photo cannot follow a driver change during date confirmation',
+    (tester) async {
+      onPhoto = DateTime(DateTime.now().year + 1, 4, 15);
+      await choosePhoto(tester, 'Driver’s licence');
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'next@example.test',
+          displayName: 'Next',
+          role: DemoRole.driver,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(repository.submitted, isEmpty);
+    },
+  );
 
   testWidgets('an unread date is never made up', (tester) async {
     await choosePhoto(tester, 'Driver’s licence');
@@ -485,6 +531,27 @@ void main() {
       await refresh();
       expect(find.text('Test TODA'), findsNothing);
       expect(find.text('Records temporarily unavailable'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a timeout after switching drivers cannot show the previous records',
+    (tester) async {
+      await tester.pumpWidget(harness());
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsOneWidget);
+      repository.timedOut = true;
+      state.setCurrentUser(
+        const DemoUser(
+          email: 'other@example.test',
+          displayName: 'Other',
+          role: DemoRole.driver,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Test TODA'), findsNothing);
+      expect(find.text('Records temporarily unavailable'), findsOneWidget);
+      expect(repository.loads, 2);
     },
   );
 

@@ -27,6 +27,7 @@ class DriverDocumentsScreen extends ConsumerStatefulWidget {
 
 class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
   String? _sending;
+  (DriverDocumentsRepository, String?)? _loadedFor;
 
   void _reload() => ref.invalidate(driverRecordsProvider);
 
@@ -39,6 +40,22 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
   Future<void> _sendDocument(String type) async {
     final repository = ref.read(driverDocumentsRepositoryProvider);
     if (repository == null || _sending != null) return;
+    final owner = ref.read(demoStateProvider).currentUser?.email;
+    bool canSend() {
+      if (!mounted ||
+          _sending != null ||
+          !identical(ref.read(driverDocumentsRepositoryProvider), repository)) {
+        return false;
+      }
+      final user = ref.read(demoStateProvider).currentUser;
+      final current = ref.read(driverRecordsProvider);
+      return user?.role == DemoRole.driver &&
+          user?.email == owner &&
+          !current.hasError &&
+          !current.isLoading &&
+          current.value?.uploadsAvailable == true;
+    }
+
     final source = await showResizableSheet<_DocumentSource>(
       context: context,
       resting: .45,
@@ -69,7 +86,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
         ),
       ),
     );
-    if (source == null || !mounted) return;
+    if (source == null || !canSend()) return;
     final isPdf = source == _DocumentSource.pdf;
     Uint8List? bytes;
     try {
@@ -90,7 +107,7 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
       }
       return;
     }
-    if (bytes == null || !mounted) return;
+    if (bytes == null || !mounted || !canSend()) return;
     DateTime? expiresOn;
     if (DriverDocument.dated.contains(type)) {
       // Shows the card as busy while the photo is read.
@@ -127,6 +144,8 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
         return;
       }
     }
+    // The camera or date picker may have outlived the signed-in session.
+    if (!canSend()) return;
     setState(() => _sending = type);
     try {
       await repository.submit(type: type, bytes: bytes, expiresOn: expiresOn);
@@ -207,7 +226,16 @@ class _DriverDocumentsScreenState extends ConsumerState<DriverDocumentsScreen> {
         snapshot.error is ClientException;
     // Only retain prior data for a temporary transport failure during refresh.
     // A denied or changed session must never fall back to old records.
-    final records = snapshot.hasError && !transient ? null : snapshot.value;
+    final source = (
+      repository,
+      ref.watch(demoStateProvider).currentUser?.email,
+    );
+    if (snapshot.hasError && !transient) {
+      _loadedFor = null;
+    } else if (!snapshot.isLoading && !snapshot.hasError) {
+      _loadedFor = source;
+    }
+    final records = _loadedFor == source ? snapshot.value : null;
     if (snapshot.isLoading && records == null) {
       return const Center(child: CircularProgressIndicator());
     }

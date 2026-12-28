@@ -41,11 +41,39 @@ import '../repositories/expiry_reader.dart';
 import '../../domain/models/demo_user.dart';
 import '../remote/supabase_driver_documents_repository.dart';
 
+// DemoState is a mutable ChangeNotifier exposed through a plain Provider.
+// Selecting currentUser on that Provider misses changes inside the same state.
+// Retire account resources immediately, without restarting trip subscriptions
+// for a GPS update, profile photo refresh or another unrelated notification.
+DemoUser? _watchAccount(Ref ref) {
+  final state = ref.watch(demoStateProvider);
+  final account = state.currentUser;
+  void checkAccount() {
+    final current = state.currentUser;
+    if (current?.email != account?.email || current?.role != account?.role) {
+      ref.invalidateSelf();
+    }
+  }
+
+  state.addListener(checkAccount);
+  ref.onDispose(() => state.removeListener(checkAccount));
+  return account;
+}
+
+SupabaseClient? _accountClient(DemoUser? user) {
+  if (user == null || user.isDemoAccount) return null;
+  final client = _supabaseClient();
+  if (client?.auth.currentUser?.email?.toLowerCase() !=
+      user.email.toLowerCase()) {
+    return null;
+  }
+  return client;
+}
+
 final driverDocumentsRepositoryProvider =
     Provider.autoDispose<DriverDocumentsRepository?>((ref) {
-      final user = ref.watch(demoStateProvider).currentUser;
-      final client = _supabaseClient();
-      if (user == null || user.isDemoAccount || client == null) return null;
+      final client = _accountClient(_watchAccount(ref));
+      if (client == null) return null;
       final transport = http.Client();
       ref.onDispose(transport.close);
       return SupabaseDriverDocumentsRepository(client, transport);
@@ -54,9 +82,8 @@ final driverDocumentsRepositoryProvider =
 /// Null in demo mode, which has no reports or blocks.
 final accountRulesRepositoryProvider =
     Provider.autoDispose<AccountRulesRepository?>((ref) {
-      final user = ref.watch(demoStateProvider).currentUser;
-      final client = _supabaseClient();
-      if (user == null || user.isDemoAccount || client == null) return null;
+      final client = _accountClient(_watchAccount(ref));
+      if (client == null) return null;
       return SupabaseAccountRulesRepository(client);
     });
 
@@ -74,21 +101,19 @@ final driverRecordsProvider = FutureProvider.autoDispose<DriverRecords?>((
   ref,
 ) async {
   final repository = ref.watch(driverDocumentsRepositoryProvider);
-  final role = ref.watch(
-    demoStateProvider.select((state) => state.currentUser?.role),
-  );
+  final role = _watchAccount(ref)?.role;
   if (repository == null || role != DemoRole.driver) return null;
   return repository.load();
 }, retry: (_, _) => null);
 
 final savedPlacesRepositoryProvider =
     Provider.autoDispose<SavedPlacesRepository>((ref) {
-      final user = ref.watch(demoStateProvider).currentUser;
+      final user = _watchAccount(ref);
       final accountId = user == null
           ? null
           : user.isDemoAccount
           ? 'demo:${user.email}'
-          : _supabaseClient()?.auth.currentUser?.id;
+          : _accountClient(user)?.auth.currentUser?.id;
       return SavedPlacesRepository(
         Hive.isBoxOpen('arangcada_demo')
             ? Hive.box<String>('arangcada_demo')
@@ -190,15 +215,8 @@ final notificationsRepositoryProvider = Provider<NotificationsRepository>((
 });
 
 final liveRideRepositoryProvider = Provider<SupabaseRideRepository?>((ref) {
-  final client = _supabaseClient();
-  final account = ref.watch(demoStateProvider.select((s) => s.currentUser));
-  if (client == null ||
-      account == null ||
-      account.isDemoAccount ||
-      client.auth.currentUser?.email?.toLowerCase() !=
-          account.email.toLowerCase()) {
-    return null;
-  }
+  final client = _accountClient(_watchAccount(ref));
+  if (client == null) return null;
   final repository = SupabaseRideRepository(
     client,
     ref.read(demoStateProvider),

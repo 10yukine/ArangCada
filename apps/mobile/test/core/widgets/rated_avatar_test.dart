@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('trip rating sits in its own cell below the photo', (
+  testWidgets('trip rating overlaps the photo without covering its center', (
     tester,
   ) async {
     const photo = SizedBox.square(dimension: 44);
@@ -25,14 +25,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     final face = tester.getRect(find.byWidget(photo));
-    final cell = tester.getRect(find.byKey(const Key('rated-avatar-cell')));
-    expect(cell.top, greaterThanOrEqualTo(face.bottom));
-    expect(cell.top - face.bottom, lessThanOrEqualTo(8));
-    expect(cell.center.dx, moreOrLessEquals(face.center.dx, epsilon: 0.5));
-    expect(find.text('4.8'), findsOneWidget);
+    final badge = tester.getRect(find.byType(Tooltip));
+    expect(badge.top, greaterThan(face.center.dy));
+    expect(badge.top, lessThan(face.bottom));
+    expect(badge.bottom - face.bottom, inInclusiveRange(1, 10));
   });
 
-  testWidgets('cell fits a narrow phone at the largest text size', (
+  testWidgets('badge fits a narrow phone at the largest text size', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 640);
@@ -56,7 +55,7 @@ void main() {
               body: Row(
                 children: [
                   RatedAvatar(
-                    avatar: SizedBox.square(dimension: 40),
+                    avatar: SizedBox.square(key: Key('photo'), dimension: 40),
                     tripId: 'offer',
                   ),
                   Expanded(child: Text('Passenger with a long name')),
@@ -71,11 +70,15 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('New'), findsOneWidget);
     expect(
-      find.bySemanticsLabel(
-        'The average appears after three ratings, updated daily.',
-      ),
+      find.byTooltip('The average appears after three ratings, updated daily.'),
       findsOneWidget,
     );
+    // Still overlaps the photo's lower edge at 320 dp and 1.3x text.
+    final face = tester.getRect(find.byKey(const Key('photo')));
+    final badge = tester.getRect(find.byType(Tooltip));
+    expect(badge.top, lessThan(face.bottom));
+    expect(badge.bottom, greaterThan(face.bottom));
+    expect(badge.right, lessThanOrEqualTo(320));
   });
 
   testWidgets(
