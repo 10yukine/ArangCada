@@ -48,7 +48,15 @@ void main() {
     expect(find.text('Saved places'), findsNothing);
     expect(find.text('Trip history'), findsNothing);
     expect(find.text('Know your fare'), findsNothing);
-    await tester.scrollUntilVisible(find.byType(LiveMapView), 200);
+    // The unconfigured map contains its own scrollable fallback.
+    await tester.scrollUntilVisible(
+      find.byType(LiveMapView),
+      200,
+      scrollable: find.ancestor(
+        of: find.text('Earnings & settlements'),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(location.requests, 1);
     expect(find.text('Live GPS'), findsOneWidget);
     expect(
