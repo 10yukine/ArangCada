@@ -219,6 +219,22 @@ class _SearchingForDriverScreenState
               ),
             );
           }
+          // The entire pickup or trip can pass while this phone is offline.
+          final completed = booking?.status == BookingStatus.completed;
+          if (completed || booking?.status == BookingStatus.cancelled) {
+            return SafeArea(
+              child: EmptyStateCard(
+                fullPage: true,
+                icon: completed
+                    ? Icons.check_circle_outline
+                    : Icons.cancel_outlined,
+                title: completed ? 'Trip completed' : 'Ride cancelled',
+                message: 'Open Trips to see the details of this ride.',
+                actionLabel: 'View trips',
+                onAction: () => context.go('/trips'),
+              ),
+            );
+          }
           if (booking == null || booking.status != BookingStatus.searching) {
             return const Center(child: Text('No active driver search.'));
           }

@@ -18,6 +18,8 @@ void main() {
   for (final (status, path) in [
     (BookingStatus.approaching, '/booking/driver-matched'),
     (BookingStatus.inProgress, '/trip/active'),
+    (BookingStatus.completed, '/trips'),
+    (BookingStatus.cancelled, '/trips'),
   ]) {
     testWidgets('search skips missed steps after reconnect to $status', (
       tester,
@@ -64,11 +66,23 @@ void main() {
         ),
       );
       await tester.pump();
-      if (status == BookingStatus.approaching) {
+      if (status != BookingStatus.inProgress) {
         booking.status = status;
         state.bookingChanged();
       }
       await tester.pump();
+      if (path == '/trips') {
+        expect(
+          find.text(
+            status == BookingStatus.completed
+                ? 'Trip completed'
+                : 'Ride cancelled',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('View trips'));
+        await tester.pump();
+      }
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Recovered'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
