@@ -71,3 +71,11 @@ test('nothing goes out without the shared secret', async () => {
   assert.equal(status, 401);
   assert.equal(push, undefined);
 });
+
+test('a secret that only starts or ends like the real one is refused', async () => {
+  for (const secret of ['shar', 'shared!', '', 'sharee']) {
+    const { status, push } = await send(paper(7), secret);
+    assert.equal(status, 401, secret);
+    assert.equal(push, undefined);
+  }
+});

@@ -55,7 +55,7 @@ serve(async (req) => {
     // could POST an arbitrary record and cause a real push to a real user.
     if (webhookSecret) {
       const provided = req.headers.get('x-webhook-secret');
-      if (provided !== webhookSecret) {
+      if (!sameSecret(provided ?? '', webhookSecret)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 });
       }
     } else {
@@ -259,3 +259,12 @@ serve(async (req) => {
     return new Response(JSON.stringify({ error: 'Could not process notification' }), { status: 500 });
   }
 });
+
+/** Compares in time that does not depend on where the strings differ. */
+function sameSecret(provided: string, expected: string): boolean {
+  let diff = provided.length ^ expected.length
+  for (let i = 0; i < expected.length; i++) {
+    diff |= (provided.charCodeAt(i) || 0) ^ expected.charCodeAt(i)
+  }
+  return diff === 0
+}
