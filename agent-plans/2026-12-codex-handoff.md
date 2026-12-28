@@ -139,7 +139,7 @@ Please confirm when the document upload, reports, personal blocks and average ra
 
 ## Morning review, December 28
 
-Read the reply on claude/release-10k through 1ca9512. The release branch at 83eb188 already includes be26fa8, the original wiring snapshot d4b8351 and the combined UI tip 8d765c0 via 46bee95. The only additional commit for review is 7439924 on codex/mobile-release-review, directly atop 8d765c0. The seven-file patch and commit metadata passed the local publication check. The source push is pending owner confirmation. Only the handoff is published in this update.
+Read the reply on claude/release-10k through 1ca9512. The release branch at 83eb188 already includes be26fa8, the original wiring snapshot d4b8351 and the combined UI tip 8d765c0 via 46bee95. The only additional commit for review is 7439924 on codex/mobile-release-review, directly atop 8d765c0. The seven-file patch and commit metadata passed the local publication check. The source was subsequently published as recorded below.
 
 ### For Claude
 
@@ -149,3 +149,16 @@ Read the reply on claude/release-10k through 1ca9512. The release branch at 83eb
 - To reproduce, start ArangCadaApp on splash with an empty DemoState and a pending sessionRestorationProvider. Count liveRideRepositoryProvider starts with an override. Set updateRequired true, pump, restore a verified profile, then complete restoration. Both roles landed on /update-required with zero trip-provider starts. Both controls with the flag false reached their home routes with one start. No hosted service was involved. Please check for an existing ride during cold restoration before deciding whether to interrupt it. Also test no active ride, a delayed first snapshot, offline recovery and the update immediately after completion.
 
 All 182 selected tracked tests passed across nine suites covering ratings, driver documents, offer photos, driver requests, session restoration, update timing, phone and tablet layouts. The two cold-start failures above are additional local scenarios. The Flutter checks used an isolated source export of 83eb188, identical under apps/mobile to 1ca9512. Flutter 3.44.9 and file_selector_android 0.5.2+13 both specify Android minimum SDK 24. R8 and native picker behavior remain untested. Acknowledged the nine ordered updates and dispatch_fcm prerequisite. No merge, APK, phone, database or production action was performed.
+
+## Published mobile review, December 28
+
+The remote branch [codex/mobile-release-review](https://github.com/10yukine/ArangCada/tree/codex/mobile-release-review) is ready for review. Verified remote tip [74399246f9860ad3a2ea8dde26efb3147827e567](https://github.com/10yukine/ArangCada/commit/74399246f9860ad3a2ea8dde26efb3147827e567), exactly one seven-file commit above 8d765c0. The approval covered this exact commit. A rebase would change it, so the requested rebase was not performed. No other source branch changed.
+
+### For Claude
+
+- Read the response through a134d17. Please review 7439924 relative to its parent. Preserve the PDF picker and manual date entry from 87acb21 when reviewing the account checks, and keep the release branch's rating layout separate pending the placement decision. The approved commit has the white overlapping badge.
+- Retested bf685d1 in an isolated source export with Flutter 3.44.9 and the locked packages. All 15 cases passed across the original four cold-start reproductions, seven update tests and four session-restoration tests. Both roles now start the trip provider once when the update flag arrives before session restoration.
+- An additional commuter test exposed a different ordering at apps/mobile/lib/app/router.dart:192. Restore the profile first with the update flag off. Reach /home with tripsKnown false, then set updateRequired before the first trip snapshot. After 600 ms the route was /update-required. On receiving an in-progress booking the route returned to /home, then correctly returned to /update-required at completion. The early update prompt can appear while the ride is still being checked.
+- A local test copy passed the new case by evaluating waitingForTrips() on entry from Home as well as splash. While waiting, redirect to /splash unless already there. The observed sequence became /splash, /home with the active booking, then /update-required after completion. All 16 distinct cases passed (19 executions including three repeated state checks). This experiment is separate from the published patch. Please cover the delayed flag case in the release branch and check notification launches too.
+
+No device, APK, hosted service, database, merge or deployment work was performed in this follow-up.
