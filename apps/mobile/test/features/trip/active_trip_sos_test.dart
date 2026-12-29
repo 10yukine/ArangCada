@@ -253,24 +253,28 @@ void main() {
         tester,
       ) async {
         final semantics = tester.ensureSemantics();
-        addTearDown(semantics.dispose);
-        final state = await showTrip(tester);
-        if (keyboard) {
-          Focus.of(tester.element(target)).requestFocus();
-          await tester.pump();
-          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        } else {
-          final node = tester.getSemantics(
-            find.bySemanticsLabel('SOS, hold for 3 seconds'),
-          );
-          expect(
-            node.getSemanticsData().hasAction(SemanticsAction.tap),
-            isTrue,
-          );
-          node.owner!.performAction(node.id, SemanticsAction.tap);
+        try {
+          final state = await showTrip(tester);
+          if (keyboard) {
+            Focus.of(tester.element(target)).requestFocus();
+            await tester.pump();
+            await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+          } else {
+            final node = tester.getSemantics(
+              find.bySemanticsLabel('SOS, hold for 3 seconds'),
+            );
+            expect(
+              node.getSemanticsData().hasAction(SemanticsAction.tap),
+              isTrue,
+            );
+            node.owner!.performAction(node.id, SemanticsAction.tap);
+          }
+          await tester.pumpAndSettle();
+          await dismiss(tester, state);
+        } finally {
+          // WidgetTester checks for leaked handles before addTearDown runs.
+          semantics.dispose();
         }
-        await tester.pumpAndSettle();
-        await dismiss(tester, state);
       });
     }
   }
