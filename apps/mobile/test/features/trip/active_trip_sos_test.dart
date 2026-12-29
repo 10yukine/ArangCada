@@ -19,6 +19,9 @@ import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -68,6 +71,209 @@ void main() {
     child: const MaterialApp(home: ActiveTripScreen()),
   );
 
+  // Exercise the real trip screens and their scrolling panels. A thumb
+  // travelling within the SOS target must not be mistaken for a panel drag.
+  for (final driver in [false, true]) {
+    final role = driver ? 'driver card' : 'rider panel';
+    Future<DemoState> showTrip(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final state = driver
+          ? DemoState(
+              initialUser: const DemoUser(
+                email: 'driver@example.test',
+                displayName: 'Driver',
+                role: DemoRole.driver,
+                phoneVerified: true,
+              ),
+            )
+          : DemoState();
+      addTearDown(state.dispose);
+      state.setDestination(DemoData.places[1]);
+      state.liveTripId = 'fixture-trip';
+      if (driver) {
+        state.driverTrip.status = DriverTripStatus.inProgress;
+        state.liveCommuterName = 'Long Example Passenger Name';
+      } else {
+        state.setActiveBooking(inProgressBooking());
+        state.liveDriverName = 'Long Example Driver Name';
+      }
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(null),
+            driverScreenAwakeProvider.overrideWithValue((_) async {}),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
+            home: driver ? const DriverHomeScreen() : const ActiveTripScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (!driver) {
+        // The expanded rider body is scrollable, not just the collapsed peek.
+        await tester.tap(find.byType(SheetDragHandle));
+        await tester.pumpAndSettle();
+      }
+      expect(find.byType(Scrollable), findsWidgets);
+      expect(
+        find.byKey(const Key('sos-hold-target')).hitTestable(),
+        findsOneWidget,
+      );
+      return state;
+    }
+
+    final target = find.byKey(const Key('sos-hold-target'));
+    final title = driver ? 'Report passenger issue?' : 'Send emergency report?';
+    Future<void> dismiss(WidgetTester tester, DemoState state) async {
+      expect(find.text(title), findsOneWidget);
+      expect(state.demoSafetyAlertRecorded, isFalse);
+      final send = find.widgetWithText(FilledButton, 'Record safety report');
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      final cancel = find.text(
+        driver ? 'Cancel - back to trip' : "Cancel - I'm safe",
+      );
+      await tester.ensureVisible(cancel);
+      await tester.pumpAndSettle();
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      expect(state.demoSafetyAlertRecorded, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    }
+
+    for (final delta in [
+      const Offset(25, 0),
+      const Offset(40, 0),
+      const Offset(0, 20),
+    ]) {
+      testWidgets('$role holds through in-bounds movement $delta', (
+        tester,
+      ) async {
+        final state = await showTrip(tester);
+        final original = tester.getRect(target);
+        final scroll = tester
+            .stateList<ScrollableState>(find.byType(Scrollable))
+            .map((state) => state.position.pixels)
+            .toList();
+        final finger = await tester.startGesture(original.center);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        for (var i = 0; i < 4; i++) {
+          await finger.moveBy(delta / 4);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(tester.getRect(target), original);
+          expect(
+            tester
+                .stateList<ScrollableState>(find.byType(Scrollable))
+                .map((state) => state.position.pixels)
+                .toList(),
+            scroll,
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(title), findsNothing, reason: 'less than 3 seconds');
+        await tester.pump(const Duration(milliseconds: 300));
+        await finger.up();
+        await tester.pumpAndSettle();
+        await dismiss(tester, state);
+      });
+    }
+
+    for (final cancellation in [
+      'exit by one pixel',
+      'lift at 2.9s',
+      'background',
+      'second finger inside',
+      'second finger outside',
+    ]) {
+      testWidgets('$role cancels hold: $cancellation', (tester) async {
+        final state = await showTrip(tester);
+        final original = tester.getRect(target);
+        final finger = await tester.startGesture(original.center, pointer: 1);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 2900));
+        expect(find.text(title), findsNothing);
+        switch (cancellation) {
+          case 'exit by one pixel':
+            await finger.moveTo(Offset(original.right + 1, original.center.dy));
+            await tester.pump();
+            // Re-entering cannot restart the same physical contact.
+            await finger.moveTo(original.center);
+            await tester.pump(const Duration(seconds: 4));
+            await finger.up();
+          case 'lift at 2.9s':
+            await finger.up();
+          case 'background':
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.paused,
+            );
+            await tester.pump(const Duration(seconds: 4));
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+            await tester.pump();
+            await finger.up();
+          case 'second finger inside':
+          case 'second finger outside':
+            final second = await tester.startGesture(
+              cancellation.endsWith('inside')
+                  ? original.center + const Offset(10, 0)
+                  : const Offset(10, 10),
+              pointer: 2,
+            );
+            await tester.pump();
+            await tester.pump(const Duration(seconds: 4));
+            await finger.up();
+            // The remaining finger cannot turn into a fresh hold.
+            await tester.pump(const Duration(seconds: 4));
+            await second.up();
+        }
+        await tester.pumpAndSettle();
+        expect(find.text(title), findsNothing);
+        expect(state.demoSafetyAlertRecorded, isFalse);
+        // A new, single-finger contact still works after cancellation.
+        await holdSos(tester);
+        await tester.pumpAndSettle();
+        await dismiss(tester, state);
+      });
+    }
+
+    for (final keyboard in [false, true]) {
+      testWidgets('$role accessible activation (keyboard: $keyboard)', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        addTearDown(semantics.dispose);
+        final state = await showTrip(tester);
+        if (keyboard) {
+          Focus.of(tester.element(target)).requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          final node = tester.getSemantics(
+            find.bySemanticsLabel('SOS, hold for 3 seconds'),
+          );
+          expect(
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          node.owner!.performAction(node.id, SemanticsAction.tap);
+        }
+        await tester.pumpAndSettle();
+        await dismiss(tester, state);
+      });
+    }
+  }
   testWidgets('driver location age updates and a fresh update hides it', (
     tester,
   ) async {

@@ -7,6 +7,84 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  // A real scroll recognizer competes with the safety hold, not just a
+  // static button. The initial pointer must own that gesture in both axes.
+  for (final delta in [
+    const Offset(25, 0),
+    const Offset(40, 0),
+    const Offset(0, 20),
+  ]) {
+    testWidgets('scrollable SOS holds through movement $delta', (tester) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      var opens = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              controller: scroll,
+              children: [
+                const SizedBox(height: 100),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: SosHoldButton(onCompleted: () => opens++),
+                ),
+                const SizedBox(height: 1600),
+              ],
+            ),
+          ),
+        ),
+      );
+      scroll.jumpTo(50);
+      await tester.pump();
+      final target = find.byKey(const Key('sos-hold-target'));
+      final original = tester.getRect(target);
+      final finger = await tester.startGesture(original.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      for (var i = 0; i < 4; i++) {
+        await finger.moveBy(delta / 4);
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(scroll.offset, 50);
+        expect(tester.getRect(target), original);
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(opens, 0);
+      await tester.pump(const Duration(milliseconds: 300));
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(opens, 1);
+    });
+  }
+
+  testWidgets('a second finger anywhere cancels the SOS hold', (tester) async {
+    var opens = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: SosHoldButton(onCompleted: () => opens++),
+            ),
+          ),
+        ),
+      ),
+    );
+    final target = find.byKey(const Key('sos-hold-target'));
+    final finger = await tester.startGesture(
+      tester.getCenter(target),
+      pointer: 1,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2900));
+    final second = await tester.startGesture(const Offset(10, 10), pointer: 2);
+    await tester.pump(const Duration(seconds: 4));
+    await finger.up();
+    await second.up();
+    await tester.pumpAndSettle();
+    expect(opens, 0);
+  });
   testWidgets('SOS label fits a 320 px phone with trip-screen spacing', (
     tester,
   ) async {

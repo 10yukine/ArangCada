@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
@@ -24,11 +25,21 @@ class _SosHoldButtonState extends State<SosHoldButton>
   bool _holding = false;
   bool _focusVisible = false;
   bool _flowOpen = false;
+  bool _foreground = true;
+  final _boundsKey = GlobalKey();
+  final _downPointers = <int>{};
+  int? _holdPointer;
+  Offset? _holdPosition;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    // Observe additional contacts anywhere on the current view. A second
+    // finger outside the button must invalidate the same physical hold.
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointerEvent);
     // Reduced motion must never accelerate the safety hold.
     _controller =
         AnimationController(
@@ -37,31 +48,82 @@ class _SosHoldButtonState extends State<SosHoldButton>
           duration: const Duration(seconds: 3),
         )..addStatusListener((status) {
           if (status == AnimationStatus.completed && _holding) {
-            unawaited(_openReport());
+            final position = _holdPosition;
+            if (_foreground &&
+                _holdPointer != null &&
+                _downPointers.length == 1 &&
+                position != null &&
+                _inside(position)) {
+              unawaited(_openReport());
+            } else {
+              _cancelHold();
+            }
           }
         });
   }
 
-  void _startHold() {
-    if (_flowOpen || _holding) return;
+  bool _inside(Offset position) {
+    final box = _boundsKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+    return (Offset.zero & box.size).contains(box.globalToLocal(position));
+  }
+
+  void _startHold(PointerDownEvent event) {
+    if (!_foreground ||
+        _flowOpen ||
+        _holding ||
+        _downPointers.isNotEmpty ||
+        event.buttons != kPrimaryButton ||
+        !_inside(event.position)) {
+      return;
+    }
+    _downPointers.add(event.pointer);
+    _holdPointer = event.pointer;
+    _holdPosition = event.position;
     setState(() => _holding = true);
     _controller.forward(from: 0);
   }
 
+  void _onPointerEvent(PointerEvent event) {
+    if (!_foreground) return;
+    if (event is PointerDownEvent) {
+      _downPointers.add(event.pointer);
+      if (_downPointers.length > 1) _cancelHold();
+    } else if (event is PointerMoveEvent && event.pointer == _holdPointer) {
+      _holdPosition = event.position;
+      // Use the current render bounds, not the displacement from where
+      // the thumb landed (or a stale local coordinate during layout).
+      if (event.buttons != kPrimaryButton || !_inside(event.position)) {
+        _cancelHold();
+      }
+    } else if (event is PointerUpEvent ||
+        event is PointerCancelEvent ||
+        event is PointerRemovedEvent) {
+      _downPointers.remove(event.pointer);
+      if (event.pointer == _holdPointer) _cancelHold();
+    }
+  }
+
   void _cancelHold() {
+    _holdPointer = null;
+    _holdPosition = null;
     if (!_holding) return;
     setState(() => _holding = false);
     _controller.animateBack(0, duration: const Duration(milliseconds: 160));
+    // Keep tracking the original contact(s) until released. Re-entry or
+    // lifting only one of two fingers cannot silently restart the timer.
   }
 
   // Both paths open the same confirmation flow. Reserve it synchronously
   // before any Navigator animation or async operation can permit another tap.
   Future<void> _openReport() async {
-    if (!mounted || _flowOpen) return;
+    if (!mounted || !_foreground || _flowOpen) return;
     setState(() {
       _flowOpen = true;
       _holding = false;
     });
+    _holdPointer = null;
+    _holdPosition = null;
     _controller.reset();
     try {
       await widget.onCompleted();
@@ -72,11 +134,18 @@ class _SosHoldButtonState extends State<SosHoldButton>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _cancelHold();
+    _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) {
+      _cancelHold();
+      // The platform may cancel all pointers while suspended without
+      // delivering their releases. Only a new down after resuming can hold.
+      _downPointers.clear();
+    }
   }
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointerEvent);
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
@@ -103,46 +172,63 @@ class _SosHoldButtonState extends State<SosHoldButton>
           hint: 'Opens report choices without holding, then confirm.',
           onTap: _flowOpen ? null : _openReport,
           child: ExcludeSemantics(
-            child: GestureDetector(
-              key: const Key('sos-hold-target'),
+            // Claim the pointer immediately so an enclosing scrolling panel
+            // can't consume a drag that started on the safety control.
+            child: RawGestureDetector(
+              behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
-              onTapDown: _flowOpen ? null : (_) => _startHold(),
-              onTapUp: (_) => _cancelHold(),
-              onTapCancel: _cancelHold,
-              child: Container(
-                width: double.infinity,
-                height: AppSizes.buttonHeight,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  border: Border.all(
-                    color: _focusVisible
-                        ? AppColors.danger
-                        : AppColors.dangerBorder,
-                    width: _focusVisible ? 2 : 1,
-                  ),
-                  borderRadius: const BorderRadius.all(
-                    Radius.circular(AppRadii.pill),
-                  ),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        key: const Key('sos-button-fill'),
-                        widthFactor: _controller.value,
-                        heightFactor: 1,
-                        child: ColoredBox(color: AppColors.danger),
+              gestures: {
+                EagerGestureRecognizer:
+                    GestureRecognizerFactoryWithHandlers<
+                      EagerGestureRecognizer
+                    >(
+                      () => EagerGestureRecognizer(
+                        allowedButtonsFilter: (buttons) =>
+                            buttons == kPrimaryButton,
                       ),
+                      (_) {},
                     ),
-                    _SosLabel(color: AppColors.danger),
-                    ClipRect(
-                      clipper: _SosFillClipper(_controller.value),
-                      child: _SosLabel(color: AppColors.onDanger),
+              },
+              child: Listener(
+                key: const Key('sos-hold-target'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _startHold,
+                child: Container(
+                  key: _boundsKey,
+                  width: double.infinity,
+                  height: AppSizes.buttonHeight,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    border: Border.all(
+                      color: _focusVisible
+                          ? AppColors.danger
+                          : AppColors.dangerBorder,
+                      width: _focusVisible ? 2 : 1,
                     ),
-                  ],
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(AppRadii.pill),
+                    ),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          key: const Key('sos-button-fill'),
+                          widthFactor: _controller.value,
+                          heightFactor: 1,
+                          child: ColoredBox(color: AppColors.danger),
+                        ),
+                      ),
+                      _SosLabel(color: AppColors.danger),
+                      ClipRect(
+                        clipper: _SosFillClipper(_controller.value),
+                        child: _SosLabel(color: AppColors.onDanger),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
