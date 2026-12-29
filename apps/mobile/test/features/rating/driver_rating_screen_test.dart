@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-class _Rides implements SupabaseRideRepository {
+class _Rides extends ChangeNotifier implements SupabaseRideRepository {
   _Rides({this.goOnlineFails = false});
 
   final bool goOnlineFails;

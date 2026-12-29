@@ -12,6 +12,7 @@ import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/rated_avatar.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../data/providers/repository_providers.dart';
+import '../trip/after_trip_sos.dart';
 import '../../data/repositories/location_repository.dart';
 import '../../domain/models/booking.dart';
 import '../../domain/geo/service_area.dart';
@@ -192,6 +193,8 @@ class _CommuterHomeScreenState extends ConsumerState<CommuterHomeScreen>
                   imageUrl: user?.avatarUrl,
                   hasUnreadNotifications: hasUnreadNotifications,
                 ),
+                if (_liveRideRoute(state.activeBooking?.status) == null)
+                  const AfterTripSos(driver: false, home: true),
                 // A ride left running (the app was closed while it was still
                 // searching, or the commuter backed out to Home) had no way
                 // back from here, and booking again was refused.

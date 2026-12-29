@@ -22,6 +22,7 @@ import '../../core/widgets/map/route_preview_map.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/nav/external_navigation.dart';
 import '../../core/widgets/sos_hold_button.dart';
+import '../trip/after_trip_sos.dart';
 import '../trip/trip_safety_report.dart';
 import '../../data/providers/repository_providers.dart';
 import '../../data/remote/ride_time_client.dart';
@@ -633,6 +634,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                   ],
                 ),
                 const SizedBox(height: 14),
+                if (state.driverTrip.status != DriverTripStatus.incoming)
+                  const AfterTripSos(driver: true, home: true),
                 const DriverDocumentsCard(),
                 _AvailabilityCard(
                   online: state.driverTrip.isOnline,

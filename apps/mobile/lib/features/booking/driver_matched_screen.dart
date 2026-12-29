@@ -19,6 +19,7 @@ import '../../core/widgets/trip_share_sheet.dart';
 import '../../core/widgets/map/live_map_view.dart';
 import '../../data/mock/demo_state.dart';
 import '../../data/providers/repository_providers.dart';
+import '../trip/after_trip_sos.dart';
 import '../../demo/demo_simulation.dart';
 import '../../domain/models/booking.dart';
 
@@ -343,24 +344,33 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
               child: Center(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.md),
-                  child: driverCancelled
-                      ? EmptyStateCard(
-                          icon: Icons.cancel_outlined,
-                          title: 'Your driver cancelled',
-                          message:
-                              'Nothing was charged. You can book another ride now.',
-                          actionLabel: 'Book another ride',
-                          onAction: () => context.go('/home'),
-                        )
-                      : EmptyStateCard(
-                          icon: cancelled ? Icons.cancel_outlined : Icons.route,
-                          title: cancelled
-                              ? 'Ride cancelled'
-                              : 'No driver on the way',
-                          message: 'Open Trips to check your latest ride.',
-                          actionLabel: 'View trips',
-                          onAction: () => context.go('/trips'),
-                        ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      driverCancelled
+                          ? EmptyStateCard(
+                              icon: Icons.cancel_outlined,
+                              title: 'Your driver cancelled',
+                              message:
+                                  'Nothing was charged. You can book another ride now.',
+                              actionLabel: 'Book another ride',
+                              onAction: () => context.go('/home'),
+                            )
+                          : EmptyStateCard(
+                              icon: cancelled
+                                  ? Icons.cancel_outlined
+                                  : Icons.route,
+                              title: cancelled
+                                  ? 'Ride cancelled'
+                                  : 'No driver on the way',
+                              message: 'Open Trips to check your latest ride.',
+                              actionLabel: 'View trips',
+                              onAction: () => context.go('/trips'),
+                            ),
+                      if (cancelled || driverCancelled)
+                        const AfterTripSos(driver: false),
+                    ],
+                  ),
                 ),
               ),
             );

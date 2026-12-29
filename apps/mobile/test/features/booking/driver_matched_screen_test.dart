@@ -350,7 +350,8 @@ void main() {
   });
 }
 
-class _DriverCancelledRide implements SupabaseRideRepository {
+class _DriverCancelledRide extends ChangeNotifier
+    implements SupabaseRideRepository {
   @override
   Map<String, dynamic>? get activeTrip => {
     'id': 'trip',
@@ -360,7 +361,7 @@ class _DriverCancelledRide implements SupabaseRideRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _LiveRide implements SupabaseRideRepository {
+class _LiveRide extends ChangeNotifier implements SupabaseRideRepository {
   int calls = 0;
   late Completer<void> pending;
   @override

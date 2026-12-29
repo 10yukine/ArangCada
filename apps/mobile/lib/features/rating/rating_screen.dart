@@ -6,6 +6,7 @@ import '../../app/theme/app_dimensions.dart';
 import '../../app/theme/app_typography.dart';
 import '../../core/widgets/arang_ui.dart';
 import '../../data/providers/repository_providers.dart';
+import '../trip/after_trip_sos.dart';
 import '../../domain/models/booking.dart';
 
 class RatingScreen extends ConsumerStatefulWidget {
@@ -81,6 +82,7 @@ class _RatingScreenState extends ConsumerState<RatingScreen> {
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
+                const AfterTripSos(driver: false),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
                   submitted == null

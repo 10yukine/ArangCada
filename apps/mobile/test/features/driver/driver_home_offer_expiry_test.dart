@@ -399,7 +399,7 @@ class _DriverLocation implements LocationRepository {
   }
 }
 
-class _ExpiringRide implements SupabaseRideRepository {
+class _ExpiringRide extends ChangeNotifier implements SupabaseRideRepository {
   int expireCalls = 0;
 
   @override

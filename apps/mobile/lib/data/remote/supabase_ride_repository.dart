@@ -12,6 +12,7 @@ import '../../domain/fare/fare_matrix.dart';
 import '../../core/network/api_exceptions.dart';
 import '../../domain/models/booking.dart';
 import '../../domain/models/demo_user.dart';
+import '../../domain/models/ended_trip.dart';
 import '../../domain/state/driver_trip_state_machine.dart';
 import '../mock/demo_state.dart';
 import '../repositories/fare_repository.dart';
@@ -29,6 +30,7 @@ class SupabaseRideRepository extends ChangeNotifier {
     this._location,
     this._fares, {
     this._geocoding,
+    this._rideNow,
   }) : _gpsOwner = _client.auth.currentUser?.id {
     _subscribeToTrips();
     if (_isDriver) {
@@ -1198,22 +1200,49 @@ class SupabaseRideRepository extends ChangeNotifier {
   @visibleForTesting
   static Duration sosLocationWait = const Duration(seconds: 4);
 
-  // One key per trip until its report goes through: a retry after a reply
-  // that never arrived returns the same report (create_sos_report looks the
-  // key up) instead of filing a second one.
-  String? _sosKey;
-  String? _sosKeyTrip;
+  final DateTime? Function()? _rideNow;
 
-  Future<void> createSafetyReport(String reason) async {
-    final tripId = _state.liveTripId;
-    if (tripId == null || !_sessionActive()) {
-      throw StateError('Safety reports require an active trip.');
+  // A lost reply leaves a key for this exact request in this account's
+  // repository. Neither a later trip nor a changed reason inherits it.
+  final _sosKeys = <(String, String), String>{};
+
+  Future<void> createSafetyReport(
+    String reason, {
+    required String tripId,
+    bool retry = false,
+  }) async {
+    final request = (tripId, reason);
+    final pending = _sosKeys[request];
+    if (!_sessionActive() || (retry && pending == null)) {
+      throw StateError('Safety report unavailable.');
     }
-    if (_sosKeyTrip != tripId || _sosKey == null) {
-      _sosKey = _uuid.v4();
-      _sosKeyTrip = tripId;
+    final key = pending ?? _uuid.v4();
+
+    void checkTrip() {
+      if (!_sessionActive()) throw StateError('Safety report session ended.');
+      if (retry) {
+        if (_sosKeys[request] != key) throw StateError('Retry unavailable.');
+        return;
+      }
+      // A feed opened before the terminal RPC may arrive empty during
+      // GPS lookup. The RPC result is still authoritative for this ID.
+      final row =
+          _trips.where((t) => t['id'] == tripId).firstOrNull ??
+          (_activeTrip?['id'] == tripId ? _activeTrip : null);
+      if (row != null) {
+        if (row[_isDriver ? 'driver_id' : 'rider_id'] != _gpsOwner) {
+          throw StateError('Safety report unavailable.');
+        }
+        if (EndedTrip.fromRow(row)?.isOpen(_rideNow?.call()) == true) return;
+        if (row['status'] != 'in_progress' &&
+            row['status'] != 'emergency_reported') {
+          throw StateError('Safety report unavailable.');
+        }
+      }
+      if (tripId != _state.liveTripId) throw StateError('Trip changed.');
     }
-    final key = _sosKey!;
+
+    checkTrip();
     LocationFix? fix;
     try {
       // Never ask for permission or wait the full GPS timeout here: a weak
@@ -1224,27 +1253,32 @@ class SupabaseRideRepository extends ChangeNotifier {
     } on TimeoutException {
       // Or slow.
     }
-    // The session can change while the system looks for a fix.
-    if (!_sessionActive()) {
-      throw StateError('Safety report session ended.');
+    // Reserve only when a write can actually reach the server.
+    checkTrip();
+    if (_sosKeys.putIfAbsent(request, () => key) != key) {
+      throw StateError('Safety report already in progress.');
     }
-    await _client
-        .rpc(
-          'create_sos_report',
-          params: {
-            'p_trip_id': tripId,
-            'p_reason': reason,
-            'p_lat': fix?.coordinate.latitude,
-            'p_lng': fix?.coordinate.longitude,
-            'p_accuracy_meters': fix?.accuracyMeters,
-            'p_idempotency_key': key,
-          },
-        )
-        .timeout(const Duration(seconds: 20));
-    if (_sosKey == key) {
-      _sosKey = null;
-      _sosKeyTrip = null;
+    try {
+      await _client
+          .rpc(
+            'create_sos_report',
+            params: {
+              'p_trip_id': tripId,
+              'p_reason': reason,
+              'p_lat': fix?.coordinate.latitude,
+              'p_lng': fix?.coordinate.longitude,
+              'p_accuracy_meters': fix?.accuracyMeters,
+              'p_idempotency_key': key,
+            },
+          )
+          .timeout(const Duration(seconds: 20));
+    } on PostgrestException catch (error) {
+      if (error.code == '22023' || error.code == '42501') {
+        _sosKeys.remove(request);
+      }
+      rethrow;
     }
+    _sosKeys.remove(request);
   }
 
   Future<void> createComplaint(

@@ -7,6 +7,7 @@ import '../../app/theme/app_typography.dart';
 import '../../core/widgets/arang_ui.dart';
 import '../../core/widgets/report_issue_sheet.dart';
 import '../../data/providers/repository_providers.dart';
+import '../trip/after_trip_sos.dart';
 import '../../data/remote/supabase_ride_repository.dart';
 import '../../domain/state/driver_trip_state_machine.dart';
 
@@ -130,6 +131,7 @@ class _DriverRatingScreenState extends ConsumerState<DriverRatingScreen> {
             return ListView(
               padding: const EdgeInsets.all(AppSpacing.md),
               children: [
+                const AfterTripSos(driver: true),
                 const SizedBox(height: AppSpacing.lg),
                 Text(
                   submitted == null

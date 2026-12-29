@@ -32,9 +32,9 @@ void main() {
         ),
       );
       expect(tester.takeException(), isNull);
-      final alternative = find.byKey(const Key('sos-open-without-hold'));
-      expect(alternative.hitTestable(), findsOneWidget);
-      expect(tester.getSize(alternative).height, greaterThanOrEqualTo(48));
+      final target = find.byKey(const Key('sos-hold-target'));
+      expect(target.hitTestable(), findsOneWidget);
+      expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
       final gesture = await tester.startGesture(
         tester.getCenter(find.byKey(const Key('sos-hold-target'))),
       );
@@ -95,7 +95,7 @@ void main() {
   );
 
   testWidgets(
-    'alternative opens the report without a hold, but cannot send until confirmed',
+    'keyboard opens the report without a hold, but cannot send until confirmed',
     (tester) async {
       final semantics = tester.ensureSemantics();
       try {
@@ -118,11 +118,11 @@ void main() {
           ),
         );
 
-        final alternative = find.byKey(const Key('sos-open-without-hold'));
+        final alternative = find.bySemanticsLabel('SOS, hold for 3 seconds');
         expect(alternative, findsOneWidget);
         final data = tester.getSemantics(alternative).getSemanticsData();
         expect(data.hasAction(SemanticsAction.tap), isTrue);
-        expect(data.label, contains('Tap instead'));
+        expect(data.label, contains('SOS'));
 
         // The alternative is a native keyboard-focusable control as well.
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -147,7 +147,8 @@ void main() {
         expect(find.text('Send emergency report?'), findsNothing);
         expect(submissions, 0);
 
-        await tester.tap(alternative);
+        final node = tester.getSemantics(alternative);
+        node.owner!.performAction(node.id, SemanticsAction.tap);
         await tester.pumpAndSettle();
         expect(submissions, 0);
         final reason = find.text('Unsafe driving');
@@ -173,6 +174,65 @@ void main() {
       }
     },
   );
+
+  testWidgets('reduced animations cannot shorten the three second hold', (
+    tester,
+  ) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
+    var opens = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SosHoldButton(
+            onCompleted: () {
+              opens++;
+            },
+          ),
+        ),
+      ),
+    );
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('sos-hold-target'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2900));
+    expect(opens, 0);
+    await tester.pump(const Duration(milliseconds: 110));
+    await finger.up();
+    expect(opens, 1);
+  });
+
+  testWidgets('leaving the foreground cancels an unfinished hold', (
+    tester,
+  ) async {
+    var opens = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SosHoldButton(
+            onCompleted: () {
+              opens++;
+            },
+          ),
+        ),
+      ),
+    );
+    final finger = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('sos-hold-target'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2400));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(seconds: 5));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await finger.up();
+    expect(opens, 0);
+  });
 
   testWidgets('screen reader activation opens the review without a hold', (
     tester,
@@ -238,8 +298,12 @@ void main() {
           ),
         ),
       );
-      final alt = find.byKey(const Key('sos-open-without-hold'));
-      await tester.tap(alt);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('sos-hold-target'))),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3100));
+      await gesture.up();
       await tester.pumpAndSettle();
       expect(find.text('Report passenger issue?'), findsOneWidget);
       expect(reasonSubmitted, isNull);
@@ -280,13 +344,20 @@ void main() {
         ),
       ),
     );
-    final alternate = find.byKey(const Key('sos-open-without-hold'));
-    final action = tester.widget<TextButton>(alternate).onPressed!;
+    final alternate = find.bySemanticsLabel('SOS, hold for 3 seconds');
+    final node = tester.getSemantics(alternate);
+    void action() => node.owner!.performAction(node.id, SemanticsAction.tap);
     action();
     action();
     await tester.pump();
     expect(completions, 1);
-    expect(tester.widget<TextButton>(alternate).onPressed, isNull);
+    expect(
+      tester
+          .getSemantics(alternate)
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isFalse,
+    );
     final gesture = await tester.startGesture(
       tester.getCenter(find.byKey(const Key('sos-hold-target'))),
     );
@@ -296,7 +367,13 @@ void main() {
     expect(completions, 1);
     pending.complete();
     await tester.pumpAndSettle();
-    expect(tester.widget<TextButton>(alternate).onPressed, isNotNull);
+    expect(
+      tester
+          .getSemantics(alternate)
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isTrue,
+    );
   });
 
   testWidgets('safety report requires a reason before recording', (

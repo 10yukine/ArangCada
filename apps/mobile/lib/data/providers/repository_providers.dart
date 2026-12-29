@@ -16,6 +16,7 @@ import '../remote/google_places_geocoding_repository.dart';
 import '../remote/google_routes_routing_repository.dart';
 import '../remote/chosen_routing_repository.dart';
 import '../remote/supabase_chat_repository.dart';
+import '../remote/ride_time_client.dart';
 import '../remote/supabase_ride_repository.dart';
 import '../mock/local_chat_repository.dart';
 import '../mock/mock_fare_repository.dart';
@@ -223,6 +224,7 @@ final liveRideRepositoryProvider = Provider<SupabaseRideRepository?>((ref) {
     ref.read(locationRepositoryProvider),
     ref.read(fareRepositoryProvider),
     geocoding: ref.read(geocodingRepositoryProvider),
+    rideNow: ref.read(rideNowProvider),
   );
   ref.onDispose(repository.dispose);
   return repository;

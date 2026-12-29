@@ -13,6 +13,8 @@ import 'package:arangcada/domain/fare/fare_calculator.dart';
 import 'package:arangcada/domain/fare/fare_matrix.dart';
 import 'package:arangcada/domain/models/booking.dart';
 import 'package:arangcada/features/trip/active_trip_screen.dart';
+import 'package:arangcada/features/rating/rating_screen.dart';
+import 'package:arangcada/features/booking/driver_matched_screen.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
 import 'package:arangcada/domain/state/driver_trip_state_machine.dart';
@@ -31,6 +33,15 @@ import 'package:go_router/go_router.dart';
 /// This asserts the collapsed state specifically, because the expanded state
 /// always looked fine and that is exactly why it survived review.
 void main() {
+  Future<void> holdSos(WidgetTester tester) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('sos-hold-target'))),
+    );
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 3100));
+    await gesture.up();
+  }
+
   DemoBooking inProgressBooking() =>
       DemoBooking.draft(
           pickupName: 'Calamba Crossing Terminal',
@@ -263,7 +274,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+      await holdSos(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Wrong route'));
       await tester.pump();
@@ -322,7 +333,7 @@ void main() {
           ),
         );
         await tester.pump();
-        await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+        await holdSos(tester);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Wrong route'));
         await tester.pump();
@@ -405,7 +416,7 @@ void main() {
     await tester.tap(find.text('Complete Trip'));
     await tester.pump();
     expect(rides.calls, 1);
-    await tester.tap(find.byKey(const Key('sos-open-without-hold')));
+    await holdSos(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Unsafe passenger behavior'));
     await tester.pump();
@@ -489,10 +500,8 @@ void main() {
 
         expect(find.byType(SosHoldButton).hitTestable(), findsOneWidget);
         final hold = find.byKey(const Key('sos-hold-target'));
-        final alternate = find.byKey(const Key('sos-open-without-hold'));
         expect(hold.hitTestable(), findsOneWidget);
-        expect(alternate.hitTestable(), findsOneWidget);
-        await tester.tap(alternate);
+        await holdSos(tester);
         await tester.pumpAndSettle();
         expect(find.text('Send emergency report?'), findsOneWidget);
         expect(rides.safetyReports, isEmpty);
@@ -553,13 +562,11 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final alt = find.byKey(const Key('sos-open-without-hold'));
         expect(
           find.byKey(const Key('sos-hold-target')).hitTestable(),
           findsOneWidget,
         );
-        expect(alt.hitTestable(), findsOneWidget);
-        await tester.tap(alt);
+        await holdSos(tester);
         await tester.pumpAndSettle();
         expect(find.text('Report passenger issue?'), findsOneWidget);
         expect(state.demoSafetyAlertRecorded, isFalse);
@@ -579,6 +586,69 @@ void main() {
         expect(find.text('Safety report recorded'), findsOneWidget);
       },
     );
+  }
+
+  for (final (page, status) in <(Widget, String)>[
+    (const RatingScreen(), 'completed'),
+    (const ActiveTripScreen(), 'cancelled_by_rider'),
+    (const DriverMatchedScreen(), 'cancelled_by_driver'),
+  ]) {
+    testWidgets('commuter can report after $status on ${page.runtimeType}', (
+      tester,
+    ) async {
+      final now = DateTime.utc(2026, 12, 29);
+      final state = DemoState(
+        initialUser: const DemoUser(
+          email: 'rider@example.test',
+          displayName: 'Rider',
+          role: DemoRole.commuter,
+        ),
+      );
+      final rides = _CompletionRepository();
+      addTearDown(state.dispose);
+      addTearDown(rides.dispose);
+      rides.trips = [
+        {
+          'id': 'original',
+          'driver_id': 'd',
+          'rider_id': 'r',
+          'status': status,
+          'ended_at': now.toIso8601String(),
+        },
+      ];
+      final booking = inProgressBooking()
+        ..status = status == 'completed'
+            ? BookingStatus.completed
+            : BookingStatus.cancelled;
+      state.setActiveBooking(booking);
+      state.liveTripId = 'original';
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            demoStateProvider.overrideWithValue(state),
+            liveRideRepositoryProvider.overrideWithValue(rides),
+            rideNowProvider.overrideWithValue(() => now),
+          ],
+          child: MaterialApp(home: page),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(SosHoldButton).hitTestable(), findsOneWidget);
+      await holdSos(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Send emergency report?'), findsOneWidget);
+      await tester.tap(find.text('Wrong route'));
+      await tester.pump();
+      final send = find.text('Send safety report');
+      await tester.ensureVisible(send);
+      await tester.pumpAndSettle();
+      state.liveTripId = null;
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(rides.safetyReports, ['Wrong route']);
+      expect(find.text('Administrators notified'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   for (final useBack in [false, true]) {
@@ -732,12 +802,21 @@ void main() {
   });
 }
 
-class _CompletionRepository implements SupabaseRideRepository {
+class _CompletionRepository extends ChangeNotifier
+    implements SupabaseRideRepository {
+  @override
+  List<Map<String, dynamic>> trips = [];
+  @override
+  Map<String, dynamic>? get activeTrip => trips.firstOrNull;
   final safetyReports = <String>[];
   Completer<void>? reportPending;
 
   @override
-  Future<void> createSafetyReport(String reason) async {
+  Future<void> createSafetyReport(
+    String reason, {
+    required String tripId,
+    bool retry = false,
+  }) async {
     safetyReports.add(reason);
     await reportPending?.future;
   }

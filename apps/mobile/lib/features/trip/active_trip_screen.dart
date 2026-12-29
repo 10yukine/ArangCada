@@ -19,6 +19,7 @@ import '../../core/widgets/trip_share_sheet.dart';
 import '../../core/widgets/sos_hold_button.dart';
 import 'trip_safety_report.dart';
 import '../../data/providers/repository_providers.dart';
+import 'after_trip_sos.dart';
 import '../../data/remote/ride_time_client.dart';
 import '../../data/remote/supabase_ride_repository.dart';
 import '../../demo/demo_simulation.dart';
@@ -370,6 +371,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
                       actionLabel: 'View trips',
                       onAction: () => context.go('/trips'),
                     ),
+                    if (cancelled) const AfterTripSos(driver: false),
                   ],
                 ),
               );
