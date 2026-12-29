@@ -25,5 +25,6 @@ Draft sentences for section 11 (account deletion) and the blocking help:
 
 - "When you delete your account, we record only that an account was
   deleted and when. The record does not say whose account it was."
-- "If you unblock someone, the LGU/TODA administrators can see that you
-  unblocked them and when."
+- "If you block or unblock someone, the LGU/TODA administrators can see who
+  blocked or unblocked whom, and when. They do not see a reason, because
+  none is asked for."
