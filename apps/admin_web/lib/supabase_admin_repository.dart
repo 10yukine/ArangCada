@@ -512,7 +512,8 @@ class SupabaseAdminRepository {
         .select(
           'id, trip_id, toda_zone_id, reporter_role, reason, status, priority, '
           'latitude, longitude, reporter_display_name, driver_display_name, '
-          'toda_name, created_at, updated_at, admin_note, trips(driver_id)',
+          'toda_name, created_at, updated_at, admin_note, after_trip, '
+          'trips(driver_id)',
         )
         .order('created_at', ascending: false)
         .limit(100);

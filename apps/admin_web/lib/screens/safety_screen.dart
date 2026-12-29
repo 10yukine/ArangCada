@@ -401,6 +401,15 @@ class _ReportTile extends StatelessWidget {
             ),
             const SizedBox(height: 7),
             Text(report.summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+            if (report.afterTrip) ...[
+              const SizedBox(height: 4),
+              Text(
+                afterTripSosNote,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
             const SizedBox(height: 6),
             Text(
               '${report.toda} · ${shortTime(report.created)}',
@@ -454,6 +463,15 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
         ),
         const SizedBox(height: 20),
         Text(report.summary, style: Theme.of(context).textTheme.bodyLarge),
+        if (report.afterTrip) ...[
+          const SizedBox(height: 8),
+          Text(
+            afterTripSosNote,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ],
         const SizedBox(height: 18),
         Wrap(
           spacing: 22,

@@ -832,6 +832,15 @@ class _ReportPanel extends StatelessWidget {
           Text(safetyReportLabel(report.id), style: theme.textTheme.titleLarge),
           const SizedBox(height: 6),
           Text(report.summary),
+          if (report.afterTrip) ...[
+            const SizedBox(height: 6),
+            Text(
+              afterTripSosNote,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           _MapDetailRow(
             Icons.campaign_outlined,

@@ -8,21 +8,25 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-SafetyReport _sos(String id, {ReportStatus status = ReportStatus.newReport}) =>
-    SafetyReport(
-      id: id,
-      rider: 'Ana Reyes',
-      driver: 'Marco Cruz',
-      toda: 'Demo TODA',
-      summary: 'Help $id',
-      status: status,
-      created: DateTime(2026, 12, 18, 9),
-      notes: const [],
-      reporterRole: 'commuter',
-      priority: 'critical',
-      latitude: 14.21,
-      longitude: 121.16,
-    );
+SafetyReport _sos(
+  String id, {
+  ReportStatus status = ReportStatus.newReport,
+  bool afterTrip = false,
+}) => SafetyReport(
+  afterTrip: afterTrip,
+  id: id,
+  rider: 'Ana Reyes',
+  driver: 'Marco Cruz',
+  toda: 'Demo TODA',
+  summary: 'Help $id',
+  status: status,
+  created: DateTime(2026, 12, 18, 9),
+  notes: const [],
+  reporterRole: 'commuter',
+  priority: 'critical',
+  latitude: 14.21,
+  longitude: 121.16,
+);
 
 class _Repository extends Fake implements SupabaseAdminRepository {
   List<SafetyReport> server = [];
@@ -134,6 +138,37 @@ void main() {
     await tester.pump();
     expect(find.text('Help a').hitTestable(), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an SOS sent after the trip alarms and says so', (tester) async {
+    await open(tester);
+    repository.server = [_sos('late', afterTrip: true), _sos('live')];
+    repository.changed!();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Help late'), findsOneWidget);
+    expect(find.text(afterTripSosNote), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('after_trip is read from the row and counts as content', () {
+    final row = {
+      'id': 'r1',
+      'reporter_role': 'commuter',
+      'reason': 'x',
+      'status': 'new',
+      'created_at': '2026-12-29T01:00:00Z',
+      'after_trip': true,
+    };
+    final late = SafetyReport.fromRow(row);
+    final live = SafetyReport.fromRow({...row, 'after_trip': false});
+    expect(late.afterTrip, isTrue);
+    expect(
+      SafetyReport.fromRow({...row}..remove('after_trip')).afterTrip,
+      isFalse,
+    );
+    expect(late.sameContentAs(live), isFalse);
+    expect(late.copyWith(notes: const ['n']).afterTrip, isTrue);
   });
 
   testWidgets('one whose live event was missed appears with the next check', (

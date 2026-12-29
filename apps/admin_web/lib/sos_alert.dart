@@ -296,6 +296,15 @@ class _SosCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Text(report.summary, style: theme.textTheme.bodyLarge),
+                if (report.afterTrip) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    afterTripSosNote,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Wrap(
                   spacing: 22,

@@ -667,6 +667,7 @@ class SafetyReport {
     this.latitude,
     this.longitude,
     this.driverId,
+    this.afterTrip = false,
   });
 
   factory SafetyReport.fromRow(Map<String, dynamic> row) {
@@ -696,6 +697,7 @@ class SafetyReport {
       latitude: (row['latitude'] as num?)?.toDouble(),
       longitude: (row['longitude'] as num?)?.toDouble(),
       driverId: (row['trips'] as Map?)?['driver_id']?.toString(),
+      afterTrip: row['after_trip'] == true,
     );
   }
 
@@ -714,6 +716,9 @@ class SafetyReport {
   final double? longitude;
   final String? driverId;
 
+  /// Sent in the short window after the trip ended, not during a live ride.
+  final bool afterTrip;
+
   bool sameContentAs(SafetyReport other) =>
       id == other.id &&
       rider == other.rider &&
@@ -728,7 +733,8 @@ class SafetyReport {
       priority == other.priority &&
       latitude == other.latitude &&
       longitude == other.longitude &&
-      driverId == other.driverId;
+      driverId == other.driverId &&
+      afterTrip == other.afterTrip;
 
   SafetyReport copyWith({ReportStatus? status, List<String>? notes}) =>
       SafetyReport(
@@ -746,8 +752,12 @@ class SafetyReport {
         latitude: latitude,
         longitude: longitude,
         driverId: driverId,
+        afterTrip: afterTrip,
       );
 }
+
+/// Shown wherever administrators read an SOS sent after its trip ended.
+const afterTripSosNote = 'Sent after the trip ended, not during a live ride.';
 
 class ReportedTripChat {
   const ReportedTripChat({
