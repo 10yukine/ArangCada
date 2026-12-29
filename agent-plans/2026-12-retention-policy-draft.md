@@ -28,3 +28,15 @@ Draft sentences for section 11 (account deletion) and the blocking help:
 - "If you block or unblock someone, the LGU/TODA administrators can see who
   blocked or unblocked whom, and when. They do not see a reason, because
   none is asked for."
+
+## SOS after a trip (Joshua, Dec 29: "Allow 10 minutes")
+
+The privacy policy needs no change: the same report data is kept, and the
+report still points to its ride. The Terms of Service section 7 says the
+SOS feature is "tied to an active ride". Proposed wording when the app
+change ships:
+
+- "...a safety concern tied to an active ride, or to a ride that ended or
+  was cancelled in the last 10 minutes. You can send one such report per
+  ride after it ends."
+
