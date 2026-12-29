@@ -140,7 +140,7 @@ void main() {
       final send = find.widgetWithText(FilledButton, 'Record safety report');
       expect(tester.widget<FilledButton>(send).onPressed, isNull);
       final cancel = find.text(
-        driver ? 'Cancel - back to trip' : "Cancel - I'm safe",
+        driver ? 'Cancel — back to trip' : 'Cancel — I’m safe',
       );
       await tester.ensureVisible(cancel);
       await tester.pumpAndSettle();
