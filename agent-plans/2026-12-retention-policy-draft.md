@@ -25,9 +25,11 @@ Draft sentences for section 11 (account deletion) and the blocking help:
 
 - "When you delete your account, we record only that an account was
   deleted and when. The record does not say whose account it was."
-- "If you block or unblock someone, the LGU/TODA administrators can see who
-  blocked or unblocked whom, and when. They do not see a reason, because
-  none is asked for."
+- "If you block or unblock someone, LGU administrators can see who blocked
+  or unblocked whom, and when. TODA administrators can't. They do not see a
+  reason, because none is asked for." (Corrected Dec 29: the audit log is
+  readable by LGU admins only, `is_admin`; tested in
+  supabase/tests/131_readiness_matrix_test.sql.)
 
 ## SOS after a trip (Joshua, Dec 29: "Allow 10 minutes")
 
@@ -39,4 +41,22 @@ change ships:
 - "...a safety concern tied to an active ride, or to a ride that ended or
   was cancelled in the last 10 minutes. You can send one such report per
   ride after it ends."
+
+## Account deletion waits 10 minutes after a ride (readiness plan B4)
+
+From 20261229140000, `delete_account` refuses while the after-trip SOS
+window of a ride you shared is open. Proposed line for section 11:
+
+- "If your last ride ended less than 10 minutes ago, you can delete your
+  account once those 10 minutes have passed, so that the other person on
+  the ride can still send a safety report."
+
+## What has to be decided and published before the database update
+
+These lines take effect the moment their files are applied, with no switch:
+block and unblock lines (20261229110000, 120000), the nameless deletion line
+(110000), the 10-minute deletion wait (140000) and the after-trip SOS
+(130000, visible only once the app ships it). The published policy.html and
+Terms are unchanged on purpose: Joshua approves the periods and this text.
+New deletions stay switched off and unscheduled until then.
 
