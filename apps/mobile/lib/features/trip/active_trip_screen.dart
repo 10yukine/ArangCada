@@ -418,6 +418,7 @@ class _ActiveTripScreenState extends ConsumerState<ActiveTripScreen> {
             final extraTextScale = (textScale - 1.3).clamp(0.0, 0.7);
             return DragSheetScaffold(
               sheetKey: _mapController.panelKey,
+              fitCollapsedContent: true,
               collapsedHeight: min(
                 410 + 100 * extraTextScale,
                 MediaQuery.sizeOf(context).height - mapTop - 64,

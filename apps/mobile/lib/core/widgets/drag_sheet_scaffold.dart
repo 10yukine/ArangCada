@@ -55,6 +55,8 @@ class DragSheetScaffold extends ConsumerStatefulWidget {
     required this.sheetBuilder,
     this.overlay = const <Widget>[],
     this.collapsedHeight = 260,
+    this.fitCollapsedContent = false,
+    this.insetBackground = false,
     this.footer,
     this.aboveSheet,
     this.sheetKey,
@@ -78,6 +80,12 @@ class DragSheetScaffold extends ConsumerStatefulWidget {
   /// Height of the collapsed peek. The expanded height is always the full
   /// screen -- that uniformity is the point.
   final double collapsedHeight;
+
+  /// Treat [collapsedHeight] as a ceiling when the peek needs less space.
+  final bool fitCollapsedContent;
+
+  /// Size a non-overlapping map to the visible area above the resting panel.
+  final bool insetBackground;
 
   /// Pinned below the scrolling content, never scrolled off.
   ///
@@ -127,6 +135,30 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
 
   // The range is measured against the available body (not display height).
   // A 50px movement then moves the actual sheet by 50px on every viewport.
+  final _panelKey = GlobalKey();
+  double? _restingHeight;
+  bool _measurementPending = false;
+
+  // Only the resting layout is loose. Use its real height for the map
+  // inset and drag range, then freeze that range throughout the gesture.
+  void _measureRestingHeight() {
+    if (!widget.fitCollapsedContent ||
+        _measurementPending ||
+        _expanded ||
+        _reveal.value != 0)
+      return;
+    _measurementPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measurementPending = false;
+      if (!mounted || _expanded || _reveal.value != 0) return;
+      final height =
+          (widget.sheetKey ?? _panelKey).currentContext?.size?.height;
+      if (height != null && _restingHeight != height) {
+        setState(() => _restingHeight = height);
+      }
+    });
+  }
+
   double _dragExtent = 0;
   double _edge = 0;
   final _boundary = SheetBoundary();
@@ -209,10 +241,13 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
         final expandedHeight = constraints.maxHeight;
         // A caller's peek height must not exceed the space available either,
         // or the collapsed sheet is already overshooting before anyone drags.
-        final collapsedHeight = widget.collapsedHeight > expandedHeight
+        final peekLimit = widget.collapsedHeight > expandedHeight
             ? expandedHeight
             : widget.collapsedHeight;
 
+        final collapsedHeight = widget.fitCollapsedContent
+            ? (_restingHeight ?? peekLimit).clamp(0.0, peekLimit)
+            : peekLimit;
         _dragExtent = expandedHeight - collapsedHeight;
         return Stack(
           children: [
@@ -242,7 +277,10 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                 },
                 child: Stack(
                   children: [
-                    Positioned.fill(child: widget.background),
+                    Positioned.fill(
+                      bottom: widget.insetBackground ? collapsedHeight : 0,
+                      child: widget.background,
+                    ),
                     ...widget.overlay,
                   ],
                 ),
@@ -266,11 +304,19 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                     expandedHeight,
                     _reveal.value,
                   )!;
-                  return SizedBox(
-                    key: widget.sheetKey,
-                    height: height,
+                  final fitting =
+                      widget.fitCollapsedContent &&
+                      !_expanded &&
+                      _reveal.value == 0;
+                  if (fitting) _measureRestingHeight();
+                  return ConstrainedBox(
+                    key: widget.sheetKey ?? _panelKey,
+                    constraints: fitting
+                        ? BoxConstraints(maxHeight: peekLimit)
+                        : BoxConstraints.tightFor(height: height),
                     child: ElasticSheetSurface(
                       boundary: _boundary,
+                      shrinkWrap: widget.fitCollapsedContent,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: AppColors.surface,
@@ -302,88 +348,101 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                     ),
                   );
                 },
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SheetDragHandle(
-                        expanded: _expanded,
-                        onToggle: () => _setExpanded(!_expanded),
-                        onDragStart: () {
-                          _edge = 0;
-                          _reveal.stop();
-                        },
-                        onDragUpdate: _drag,
-                        onDragEnd: _endDrag,
-                        trailing: widget.handleTrailing,
-                        semanticLabel: widget.handleSemanticLabel,
-                      ),
-                      // The whole panel is a drag surface, not just the
-                      // handle. Collapsed: a vertical swipe anywhere moves the
-                      // sheet (taps on its buttons are unaffected). Expanded:
-                      // the body scrolls, and pulling down past its top closes
-                      // the sheet, the way system sheets behave.
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onVerticalDragStart: _expanded
-                              ? null
-                              : (_) {
-                                  _edge = 0;
-                                  _reveal.stop();
-                                },
-                          onVerticalDragCancel: _expanded
-                              ? null
-                              : () => _endDrag(0),
-                          onVerticalDragUpdate: _expanded
-                              ? null
-                              : (details) => _drag(details.delta.dy),
-                          onVerticalDragEnd: _expanded
-                              ? null
-                              : (details) =>
-                                    _endDrag(details.primaryVelocity ?? 0),
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: _onBodyScroll,
-                            child: SingleChildScrollView(
-                              // Collapsed, the body hands every drag to the
-                              // sheet; expanded, it always accepts one so a
-                              // pull at the top can reach _onBodyScroll even
-                              // when the content fits.
-                              physics: _expanded
-                                  ? const AlwaysScrollableScrollPhysics(
-                                      parent: ClampingScrollPhysics(),
-                                    )
-                                  : const NeverScrollableScrollPhysics(),
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.lg,
-                                AppSpacing.xs,
-                                AppSpacing.lg,
-                                AppSpacing.md,
-                              ),
-                              child: widget.sheetBuilder(context, _expanded),
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (widget.footer != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.lg,
-                            0,
-                            AppSpacing.lg,
-                            AppSpacing.sm,
-                          ),
-                          child: widget.footer,
-                        ),
-                    ],
-                  ),
-                ),
+                child: _buildPanel(context),
               ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildPanel(BuildContext context) {
+    // The map and scroll contents stay mounted while the sheet moves.
+    final body = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: _expanded
+          ? null
+          : (_) {
+              _edge = 0;
+              _reveal.stop();
+            },
+      onVerticalDragCancel: _expanded ? null : () => _endDrag(0),
+      onVerticalDragUpdate: _expanded
+          ? null
+          : (details) => _drag(details.delta.dy),
+      onVerticalDragEnd: _expanded
+          ? null
+          : (details) => _endDrag(details.primaryVelocity ?? 0),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onBodyScroll,
+        child: SingleChildScrollView(
+          // Collapsed, the body hands every drag to the
+          // sheet; expanded, it always accepts one so a
+          // pull at the top can reach _onBodyScroll even
+          // when the content fits.
+          physics: _expanded
+              ? const AlwaysScrollableScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                )
+              : const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.xs,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
+          child: widget.sheetBuilder(context, _expanded),
+        ),
+      ),
+    );
+    final handle = SheetDragHandle(
+      expanded: _expanded,
+      onToggle: () => _setExpanded(!_expanded),
+      onDragStart: () {
+        _edge = 0;
+        _reveal.stop();
+      },
+      onDragUpdate: _drag,
+      onDragEnd: _endDrag,
+      trailing: widget.handleTrailing,
+      semanticLabel: widget.handleSemanticLabel,
+    );
+    final panel = SafeArea(
+      top: false,
+      child: LayoutBuilder(
+        builder: (context, bounds) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            handle,
+            // At rest use the body's own height. During movement and when
+            // expanded, occupy every pixel above the pinned footer.
+            Flexible(
+              fit: bounds.hasTightHeight ? FlexFit.tight : FlexFit.loose,
+              child: body,
+            ),
+            if (widget.footer != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: widget.footer,
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!widget.fitCollapsedContent) return panel;
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        _measureRestingHeight();
+        return false;
+      },
+      child: SizeChangedLayoutNotifier(child: panel),
     );
   }
 }

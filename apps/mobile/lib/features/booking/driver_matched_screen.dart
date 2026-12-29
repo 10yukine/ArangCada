@@ -435,36 +435,35 @@ class _DriverMatchedScreenState extends ConsumerState<DriverMatchedScreen>
 
           return DragSheetScaffold(
             collapsedHeight: collapsedHeight,
+            fitCollapsedContent: true,
+            insetBackground: true,
             handleSemanticLabel: 'Driver details',
             // Center the driver on the visible map. A full-screen canvas
             // puts both the marker and attribution behind the collapsed
             // sheet. Do not also apply that sheet inset in the native SDK.
-            background: Padding(
-              padding: EdgeInsets.only(bottom: collapsedHeight),
-              child: LiveMapView(
-                fallbackTop: mapTop,
-                controller: _mapController,
-                // Centred on the driver, not the route. Where they are now is the
-                // only thing the commuter can act on while waiting.
-                center: state.liveDriverLocation ?? state.pickup.coordinate,
-                borderRadius: BorderRadius.zero,
-                interactive: true,
-                markers: [
-                  // Pickup in the app's blue, like its route dot; the driver
-                  // larger and darker so the two never read as one.
+            background: LiveMapView(
+              fallbackTop: mapTop,
+              controller: _mapController,
+              // Centred on the driver, not the route. Where they are now is the
+              // only thing the commuter can act on while waiting.
+              center: state.liveDriverLocation ?? state.pickup.coordinate,
+              borderRadius: BorderRadius.zero,
+              interactive: true,
+              markers: [
+                // Pickup in the app's blue, like its route dot; the driver
+                // larger and darker so the two never read as one.
+                MapMarker(
+                  coordinate: state.pickup.coordinate,
+                  color: AppColors.primary,
+                  radius: 8,
+                ),
+                if (state.liveDriverLocation != null)
                   MapMarker(
-                    coordinate: state.pickup.coordinate,
-                    color: AppColors.primary,
-                    radius: 8,
+                    coordinate: state.liveDriverLocation!,
+                    color: AppColors.primaryText,
+                    radius: 10,
                   ),
-                  if (state.liveDriverLocation != null)
-                    MapMarker(
-                      coordinate: state.liveDriverLocation!,
-                      color: AppColors.primaryText,
-                      radius: 10,
-                    ),
-                ],
-              ),
+              ],
             ),
             handleTrailing: !hasMap
                 ? null

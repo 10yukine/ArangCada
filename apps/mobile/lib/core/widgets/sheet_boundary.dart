@@ -27,10 +27,12 @@ class ElasticSheetSurface extends StatelessWidget {
   const ElasticSheetSurface({
     required this.boundary,
     required this.child,
+    this.shrinkWrap = false,
     super.key,
   });
   final SheetBoundary boundary;
   final Widget child;
+  final bool shrinkWrap;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -44,7 +46,7 @@ class ElasticSheetSurface extends StatelessWidget {
         listenable: boundary,
         child: child,
         builder: (_, content) => AnimatedContainer(
-          alignment: Alignment.bottomCenter,
+          alignment: shrinkWrap ? null : Alignment.bottomCenter,
           transformAlignment: Alignment.bottomCenter,
           transform: Matrix4.diagonal3Values(
             1,

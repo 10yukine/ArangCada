@@ -644,9 +644,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen>
                   const AfterTripSos(driver: true, home: true),
                 const DriverDocumentsCard(),
                 _AvailabilityCard(
-                  online: state.driverTrip.isOnline,
-                  respondingToOffer:
-                      state.driverTrip.status == DriverTripStatus.incoming,
+                  status: state.driverTrip.status,
+                  heartbeatStale: heartbeatStale,
                   canToggle:
                       !_actionPending &&
                       (state.driverTrip.status == DriverTripStatus.available ||
@@ -1848,19 +1847,25 @@ class _VisibleMapAttribution extends StatelessWidget {
 
 class _AvailabilityCard extends StatelessWidget {
   const _AvailabilityCard({
-    required this.online,
-    required this.respondingToOffer,
+    required this.status,
+    required this.heartbeatStale,
     required this.canToggle,
     required this.onToggle,
   });
 
-  final bool online;
-  final bool respondingToOffer;
+  final DriverTripStatus status;
+  final bool heartbeatStale;
   final bool canToggle;
   final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
+    // The trip state machine retains the driver's online preference
+    // through completion. New offers wait for the end-of-trip flow.
+    final paused = status == DriverTripStatus.completed;
+    final respondingToOffer = status == DriverTripStatus.incoming;
+    final online = !paused && status != DriverTripStatus.offline;
+    final reconnecting = status == DriverTripStatus.available && heartbeatStale;
     final colors = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -1879,13 +1884,21 @@ class _AvailabilityCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    online ? "You're online" : 'Ready when you are.',
+                    paused
+                        ? 'Requests paused'
+                        : online
+                        ? "You're online"
+                        : 'Ready when you are.',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    respondingToOffer
+                    paused
+                        ? 'Finish your last trip to receive new requests.'
+                        : respondingToOffer
                         ? 'Respond to this request before changing availability.'
+                        : reconnecting
+                        ? 'Waiting for GPS and a connection.'
                         : online
                         ? 'You can receive ride requests.'
                         : 'Go online to receive ride requests.',
@@ -1901,7 +1914,9 @@ class _AvailabilityCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Semantics(
-                  label: respondingToOffer
+                  label: paused
+                      ? 'Availability locked until you finish your trip'
+                      : respondingToOffer
                       ? 'Availability locked during this request'
                       : online
                       ? 'Go offline'
@@ -1917,7 +1932,11 @@ class _AvailabilityCard extends StatelessWidget {
                 const SizedBox(height: AppSpacing.xxs),
                 ExcludeSemantics(
                   child: Text(
-                    online ? 'Online' : 'Offline',
+                    paused
+                        ? 'Paused'
+                        : online
+                        ? 'Online'
+                        : 'Offline',
                     style: AppTypography.label.copyWith(
                       color: online ? AppColors.primary : AppColors.textMuted,
                     ),

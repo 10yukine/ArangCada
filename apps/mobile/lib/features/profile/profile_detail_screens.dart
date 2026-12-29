@@ -337,40 +337,52 @@ class _TextSizeControlState extends ConsumerState<_TextSizeControl> {
           ),
         ),
         ExcludeSemantics(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              for (final (index, label) in const [
-                'Regular',
-                '+',
-                '++',
-                '+++',
-              ].indexed)
-                Flexible(
-                  child: SizedBox(
-                    width: 64,
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      softWrap: false,
-                      style: AppTypography.label.copyWith(
-                        fontSize: 12,
-                        color: size.index == index
-                            ? AppColors.primary
-                            : AppColors.textSecondary,
-                        fontWeight: size.index == index
-                            ? FontWeight.w700
-                            : FontWeight.w400,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              Widget tick(int index) => Text(
+                index == 0 ? choices.first.label : '+' * index,
+                textAlign: TextAlign.center,
+                style: AppTypography.label.copyWith(
+                  fontSize: 12,
+                  color: size.index == index
+                      ? AppColors.primary
+                      : AppColors.textSecondary,
+                  fontWeight: size.index == index
+                      ? FontWeight.w700
+                      : FontWeight.w400,
+                ),
+              );
+
+              // Keep the end labels under the thumb. The first word can
+              // use the space up to the next tick, then wrap at full scale.
+              const thumbInset = 24.0;
+              final step = (constraints.maxWidth - 2 * thumbInset) / 3;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: step + thumbInset,
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 2 * thumbInset,
+                        ),
+                        child: tick(0),
                       ),
                     ),
                   ),
-                ),
-            ],
+                  tick(1),
+                  Expanded(child: tick(2)),
+                  SizedBox(width: 2 * thumbInset, child: tick(3)),
+                ],
+              );
+            },
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'If your phone already uses larger text, the larger of the two is used (up to 130%).',
+          'Choose one of four sizes up to 130%. If your phone uses larger text, the app follows it up to 200%.',
           style: AppTypography.caption,
         ),
       ],
