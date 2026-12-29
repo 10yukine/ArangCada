@@ -515,27 +515,24 @@ void main() {
               greaterThanOrEqualTo(14),
             );
             if (phase == DriverTripStatus.inProgress) {
-              final alternate = find.byKey(const Key('sos-open-without-hold'));
-              expect(alternate.hitTestable(), findsOneWidget);
+              final hold = find.byKey(const Key('sos-hold-target'));
               expect(
-                find.byKey(const Key('sos-hold-target')).hitTestable(),
-                findsOneWidget,
+                find.byKey(const Key('sos-open-without-hold')),
+                findsNothing,
               );
-              for (final action in [
-                find.bySemanticsLabel('SOS, hold for 3 seconds'),
-                alternate,
-              ]) {
-                expect(
-                  tester
-                      .getSemantics(action)
-                      .getSemanticsData()
-                      .hasAction(SemanticsAction.tap),
-                  isTrue,
-                );
-              }
+              expect(hold.hitTestable(), findsOneWidget);
+              expect(
+                tester
+                    .getSemantics(
+                      find.bySemanticsLabel('SOS, hold for 3 seconds'),
+                    )
+                    .getSemanticsData()
+                    .hasAction(SemanticsAction.tap),
+                isTrue,
+              );
               if (withTabs) {
                 expect(
-                  tester.getRect(alternate).bottom,
+                  tester.getRect(hold).bottom,
                   lessThan(tester.getRect(find.byType(AppTabBar)).top),
                 );
               }
@@ -562,8 +559,8 @@ void main() {
         }
         if (withTabs) {
           final handle = find.byType(SheetDragHandle);
-          final tap = find.byKey(const Key('sos-open-without-hold'));
-          final pinned = tester.getRect(tap);
+          final sos = find.byKey(const Key('sos-hold-target'));
+          final pinned = tester.getRect(sos);
           await tester.drag(handle, const Offset(0, -280));
           await tester.pumpAndSettle();
           final complete = find.widgetWithText(ArangButton, 'Complete Trip');
@@ -587,8 +584,8 @@ void main() {
             tester.getRect(complete).bottom,
             lessThanOrEqualTo(tester.getRect(body).bottom + 0.01),
           );
-          expect(tester.getRect(tap), pinned);
-          expect(tap.hitTestable(), findsOneWidget);
+          expect(tester.getRect(sos), pinned);
+          expect(sos.hitTestable(), findsOneWidget);
         }
         state.driverGpsForegroundOnly = false;
         state.driverChanged();
@@ -619,11 +616,10 @@ void main() {
 
     final complete = find.widgetWithText(ArangButton, 'Complete Trip');
     final hold = find.byKey(const Key('sos-hold-target'));
-    final tap = find.byKey(const Key('sos-open-without-hold'));
     final handle = find.byType(SheetDragHandle);
     final baseline = tester.getRect(hold);
     expect(complete.hitTestable(), findsOneWidget);
-    expect(tap.hitTestable(), findsOneWidget);
+    expect(hold.hitTestable(), findsOneWidget);
     expect(800 - 24 - baseline.bottom, inInclusiveRange(0, 24));
     expect(
       baseline.top - tester.getRect(complete).bottom,
@@ -634,7 +630,7 @@ void main() {
       await tester.tap(handle);
       await tester.pumpAndSettle();
       expect(tester.getRect(hold), baseline);
-      expect(tap.hitTestable(), findsOneWidget);
+      expect(hold.hitTestable(), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());

@@ -9,6 +9,10 @@ import 'package:arangcada/data/repositories/notifications_repository.dart';
 import 'package:arangcada/data/repositories/location_repository.dart';
 import 'package:arangcada/domain/models/app_notification.dart';
 import 'package:arangcada/domain/models/demo_user.dart';
+import 'package:arangcada/domain/models/booking.dart';
+import 'package:arangcada/domain/fare/fare_calculator.dart';
+import 'package:arangcada/domain/fare/fare_matrix.dart';
+import 'package:arangcada/features/rating/rating_screen.dart';
 import 'package:arangcada/features/driver/driver_screens.dart';
 import 'package:arangcada/domain/models/ended_trip.dart';
 import 'package:arangcada/features/trip/after_trip_sos.dart';
@@ -279,6 +283,80 @@ void main() {
       expect(find.text('Try again'), findsNothing);
     },
   );
+  // The app's ten-minute display is only an eligibility hint. A newly
+  // shortened/disabled server window can reject the still-visible report.
+  for (final driver in [false, true]) {
+    for (final code in ['22023', '42501']) {
+      testWidgets(
+        'M4 ${driver ? 'driver' : 'rider'} after-trip server refusal $code is not sent',
+        (tester) async {
+          now = ended.add(const Duration(minutes: 5));
+          state.driverTrip.status = DriverTripStatus.completed;
+          if (!driver) {
+            state.setCurrentUser(
+              const DemoUser(
+                email: 'rider@example.test',
+                displayName: 'Rider',
+                role: DemoRole.commuter,
+              ),
+            );
+            state.setActiveBooking(
+              DemoBooking.draft(
+                pickupName: 'Calamba Crossing Terminal',
+                destinationName: 'Calamba City Hall',
+                rideType: RideType.special,
+                passengerCount: 1,
+                userFareClass: UserFareClass.regular,
+                paymentMethod: PaymentMethod.cash,
+                fareQuote: const FareCalculator().quote(
+                  distanceMeters: 2400,
+                  rideType: RideType.special,
+                  passengerCount: 1,
+                  discountClass: DiscountClass.full,
+                ),
+              )..status = BookingStatus.completed,
+            );
+          }
+          state.liveTripId = 'original';
+          rides.trips = [row('completed')];
+          await pump(
+            tester,
+            page: driver ? const DriverRatingScreen() : const RatingScreen(),
+          );
+          final target = find.byKey(const Key('sos-hold-target'));
+          expect(target.hitTestable(), findsOneWidget);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+          expect(rides.attempts, 0);
+          expect(find.text('Send safety report'), findsNothing);
+          await openEnded(tester);
+          expect(rides.attempts, 0);
+          // Server policy changed after choices became visible. The trusted
+          // app clock remains within its fixed ten-minute window.
+          rides.submit = () async => throw PostgrestException(
+            message: 'server window closed',
+            code: code,
+          );
+          await tester.tap(find.text('Send safety report'));
+          await tester.pumpAndSettle();
+          expect(rides.sent, [('original', false)]);
+          expect(find.text('Safety report not sent'), findsOneWidget);
+          expect(
+            find.textContaining('If you are in danger now, call 911.'),
+            findsOneWidget,
+          );
+          expect(find.text('Administrators notified'), findsNothing);
+          expect(find.text('Delivery not confirmed'), findsNothing);
+          expect(find.text('Try again'), findsNothing);
+          expect(find.textContaining('server window closed'), findsNothing);
+          await tester.pump(const Duration(seconds: 5));
+          expect(rides.attempts, 1);
+          expect(state.demoSafetyAlertRecorded, isFalse);
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
   testWidgets('deadline reached with reasons open blocks a new submission', (
     tester,
   ) async {

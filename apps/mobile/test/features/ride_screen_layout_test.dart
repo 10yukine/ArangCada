@@ -29,7 +29,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class _Rides implements SupabaseRideRepository {
+class _Rides extends ChangeNotifier implements SupabaseRideRepository {
+  @override
+  List<Map<String, dynamic>> get trips => [];
   @override
   bool heartbeatStale = false;
   @override
@@ -64,6 +66,7 @@ void main() {
   setUp(() {
     state = DemoState(now: () => now);
     rides = _Rides();
+    addTearDown(rides.dispose);
     addTearDown(state.dispose);
   });
 

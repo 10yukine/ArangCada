@@ -198,7 +198,7 @@ void main() {
               tester.getRect(find.text(label)).bottom,
               lessThan(
                 tester
-                    .getRect(find.byKey(const Key('sos-open-without-hold')))
+                    .getRect(find.byKey(const Key('sos-hold-target')))
                     .top,
               ),
             );
@@ -210,8 +210,8 @@ void main() {
           expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
           expect(find.text('Waiting for GPS').hitTestable(), findsOneWidget);
           expect(
-            find.byKey(const Key('sos-open-without-hold')).hitTestable(),
-            findsOneWidget,
+            find.byKey(const Key('sos-open-without-hold')),
+            findsNothing,
           );
           expect(
             find.byKey(const Key('sos-hold-target')).hitTestable(),
