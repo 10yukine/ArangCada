@@ -18,3 +18,12 @@ Still to decide before this is final (Joshua):
 - Whether a location attached to an open safety report should be kept
   longer (today that location sits on the report and follows the report's
   period, not the 48 hours).
+
+## Audit lines (Joshua, Dec 29: "Log both")
+
+Draft sentences for section 11 (account deletion) and the blocking help:
+
+- "When you delete your account, we record only that an account was
+  deleted and when. The record does not say whose account it was."
+- "If you unblock someone, the LGU/TODA administrators can see that you
+  unblocked them and when."
