@@ -1,5 +1,7 @@
+import 'package:arangcada/app/theme/app_dimensions.dart';
 import 'package:arangcada/app/theme/app_theme.dart';
 import 'package:arangcada/core/widgets/arang_ui.dart';
+import 'package:arangcada/core/widgets/drag_sheet_scaffold.dart';
 import 'package:arangcada/core/widgets/map/live_map_view.dart';
 import 'package:arangcada/core/widgets/sheet_drag_handle.dart';
 import 'package:arangcada/core/widgets/sheet_boundary.dart';
@@ -110,6 +112,7 @@ void main() {
     Widget page, {
     Size size = const Size(411, 914),
     double scale = 2,
+    SheetExpansionMemory? memory,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -118,6 +121,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (memory != null) sheetExpansionProvider.overrideWithValue(memory),
           demoStateProvider.overrideWithValue(state),
           notificationsRepositoryProvider.overrideWithValue(_Notifications()),
           liveRideRepositoryProvider.overrideWithValue(rides),
@@ -237,6 +241,123 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       },
     );
+  }
+
+  // AGY's independent inherited-expanded probe on caa1504 reproduced a
+  // 62dp pickup / 108dp arrival jump between 219ms and 220ms. Keep its
+  // fixture, sampling cadence and 10dp last-frame limit, plus compact hosts
+  // and normal text. Compare the target with a fresh collapsed sheet.
+  for (final (size, scale) in [
+    (const Size(411, 914), 2.0),
+    (const Size(411, 914), 1.0),
+    (const Size(320, 568), 2.0),
+  ]) {
+    for (final pickup in [true, false]) {
+      testWidgets(
+        'inherited expanded ${pickup ? "pickup" : "arrival"} first collapse '
+        'is continuous at $size scale $scale',
+        (tester) async {
+          prepareRide(pickup: pickup);
+          Widget page() => pickup
+              ? DriverMatchedScreen(now: () => now)
+              : const ActiveTripScreen();
+          await show(
+            tester,
+            page(),
+            size: size,
+            scale: scale,
+            memory: SheetExpansionMemory()..expanded = true,
+          );
+          final panel = find.byType(ElasticSheetSurface);
+          final handle = find.byType(SheetDragHandle);
+          final footer = pickup
+              ? find.widgetWithText(OutlinedButton, 'Message')
+              : find.byType(SosHoldButton);
+          final pinned = tester.getRect(footer).bottom;
+          expect(tester.getSize(panel).height, closeTo(size.height, 1));
+          expect(AppMotion.sheet, const Duration(milliseconds: 220));
+          expect(footer.hitTestable(), findsOneWidget);
+          await tester.tap(handle);
+
+          final tops = <double>[];
+          for (final delta in [0, 110, 90, 19, 1, 0, 50]) {
+            await tester.pump(Duration(milliseconds: delta));
+            expect(tester.takeException(), isNull);
+            tops.add(tester.getRect(panel).top);
+            expect(tester.getRect(footer).bottom, closeTo(pinned, 1));
+            expect(footer.hitTestable(), findsOneWidget);
+          }
+          final lastFrameJump = (tops.last - tops[3]).abs();
+          debugPrint(
+            'First-collapse ${pickup ? "pickup" : "arrival"} $size '
+            'scale $scale: tops=$tops lastFrameJump=$lastFrameJump',
+          );
+          expect(
+            lastFrameJump,
+            lessThanOrEqualTo(10),
+            reason: 'No compact-height snap at the last frame',
+          );
+          for (var i = 1; i < tops.length; i++) {
+            expect(tops[i], greaterThanOrEqualTo(tops[i - 1] - 1));
+          }
+          expect(tops.last, greaterThan(0));
+          final settledHeight = tester.getSize(panel).height;
+          await tester.pumpWidget(const SizedBox());
+          await show(
+            tester,
+            page(),
+            size: size,
+            scale: scale,
+            memory: SheetExpansionMemory(),
+          );
+          expect(tester.getSize(panel).height, closeTo(settledHeight, 1));
+          expect(tester.getRect(footer).bottom, closeTo(pinned, 1));
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
+  for (final pickup in [true, false]) {
+    testWidgets('inherited expanded ${pickup ? "pickup" : "arrival"} remains '
+        'continuous when a drag settles to compact content', (tester) async {
+      prepareRide(pickup: pickup);
+      await show(
+        tester,
+        pickup ? DriverMatchedScreen(now: () => now) : const ActiveTripScreen(),
+        memory: SheetExpansionMemory()..expanded = true,
+      );
+      final panel = find.byType(ElasticSheetSurface);
+      final handle = find.byType(SheetDragHandle);
+      final footer = pickup
+          ? find.widgetWithText(OutlinedButton, 'Message')
+          : find.byType(SosHoldButton);
+      final pinned = tester.getRect(footer).bottom;
+      final drag = await tester.startGesture(tester.getCenter(handle));
+      await drag.moveBy(const Offset(0, 40));
+      await tester.pump();
+      final firstTop = tester.getRect(panel).top;
+      await drag.moveBy(const Offset(0, 280));
+      await tester.pump();
+      final releasedTop = tester.getRect(panel).top;
+      expect(releasedTop - firstTop, closeTo(280, 1));
+      expect(tester.getRect(footer).bottom, closeTo(pinned, 1));
+      await drag.up();
+      await tester.pump();
+      await tester.pump(); // apply the compact measurement
+      expect(tester.getRect(panel).top, closeTo(releasedTop, 1));
+      expect(tester.getRect(footer).bottom, closeTo(pinned, 1));
+      await tester.pump(const Duration(milliseconds: 219));
+      final beforeLast = tester.getRect(panel).top;
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.getRect(panel).top, closeTo(beforeLast, 10));
+      expect(tester.getRect(footer).bottom, closeTo(pinned, 1));
+      expect(footer.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
   }
 
   testWidgets(
