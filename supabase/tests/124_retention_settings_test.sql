@@ -1,6 +1,6 @@
 -- pgTAP: record keeping as settings (20261229090000). Synthetic rows only.
 begin;
-select plan(35);
+select plan(43);
 
 insert into auth.users (id, email, raw_user_meta_data)
 select ('00000000-0000-0000-0000-0000000124' || s)::uuid, 'rt-' || s || '@example.test',
@@ -116,6 +116,12 @@ select is((select count(*)::integer from public.complaints where idempotency_key
 select is((select count(*)::integer from public.record_archive where reason = 'Synthetic test'), 0,
           'and its archive entry with it');
 select is(public.run_retention('reports'), 0, 'a second run removes nothing');
+select is((select string_agg((metadata ->> 'count') || ' ' || (metadata ->> 'period'), ',' order by created_at, metadata ->> 'count')
+             from public.admin_audit_logs where action = 'retention.run' and metadata ->> 'kind' = 'reports'),
+          '1 3 years,1 3 years', 'each run that deleted something left one line with its count and period');
+select is((select count(*)::integer from public.admin_audit_logs
+            where action = 'retention.run' and (actor_id is not null or target_profile_id is not null)), 0,
+          'retention lines name nobody');
 
 -- Approved documents: 3 years after a newer file replaced them, never one in use
 insert into public.driver_documents (driver_id, document_type, storage_path, status)
@@ -138,6 +144,27 @@ select is((select reason from public.driver_document_file_cleanup where storage_
 select is((select array_agg(storage_path) from public.claim_document_file_cleanup(50)),
           array['b1/mtop-old.jpg'], 'the clean-up function may now remove it, and only it');
 select is(public.run_retention('approved_documents'), 0, 'a second run queues nothing');
+select is((select document_type::text from public.driver_document_file_cleanup where storage_path = 'b1/mtop-old.jpg'),
+          'mtop_franchise', 'the queued file keeps its document type');
+select lives_ok($$select public.finish_document_file_cleanup(
+                   (select id from public.driver_document_file_cleanup where storage_path = 'b1/mtop-old.jpg'))$$,
+                'the clean-up reports the file deleted');
+select is((select coalesce(actor_id::text, 'nobody') || ' ' || (metadata ->> 'document_type')
+             from public.admin_audit_logs where action = 'driver_document.retention_file_deleted'),
+          'nobody mtop_franchise', 'the line names no person and keeps the document type');
+select is((select count(*)::integer from public.admin_audit_logs
+            where action = 'driver_document.replaced_file_deleted'
+              and metadata ->> 'cleanup_id' = (select id::text from public.driver_document_file_cleanup
+                                                where storage_path = 'b1/mtop-old.jpg')), 0,
+          'and is not logged as a replaced file the driver deleted');
+
+set local role authenticated;
+select pg_temp.act('c1');
+select is((select kind || ' ' || detail from public.audit_log() where action = 'retention.setting_changed' limit 1),
+          'settings location_data', 'the audit page files a retention change under settings and names the kind');
+select is((select actor_name from public.audit_log() where action = 'retention.run' limit 1),
+          'The system', 'a retention run reads as the system');
+reset role;
 
 select * from finish();
 rollback;

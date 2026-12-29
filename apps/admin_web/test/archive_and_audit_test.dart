@@ -218,4 +218,34 @@ void main() {
     );
     expect(auditSentence(entry('record.archived')), 'Lea archived a record');
   });
+
+  test('retention lines read plainly and name the kind of record', () {
+    AuditEntry entry(String action, {String? target, String? detail}) =>
+        AuditEntry(
+          id: '1',
+          at: _now,
+          action: action,
+          actor: 'The system',
+          target: target,
+          detail: detail,
+        );
+    expect(
+      auditSentence(entry('retention.run', detail: 'reports')),
+      'The system deleted records past their keeping period',
+    );
+    expect(
+      auditDetail(entry('retention.run', detail: 'reports')),
+      'Safety reports and complaints',
+    );
+    expect(
+      auditDetail(entry('retention.setting_changed', detail: 'location_data')),
+      'Driver locations',
+    );
+    expect(
+      auditSentence(
+        entry('driver_document.retention_file_deleted', target: 'Marco'),
+      ),
+      'The system deleted an old document file past its keeping period of Marco',
+    );
+  });
 }

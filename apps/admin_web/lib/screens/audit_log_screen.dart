@@ -307,6 +307,12 @@ String auditSentence(AuditEntry entry) {
     'record.restored' =>
       target == null ? 'restored a record' : about('restored'),
     'account_rules.updated' => 'changed the commuter penalties',
+    'retention.setting_changed' => 'changed how long records are kept',
+    'retention.run' => 'deleted records past their keeping period',
+    'driver_document.retention_file_deleted' => about(
+      'deleted an old document file past its keeping period',
+      ' of',
+    ),
     _ => about(switch (entry.action.split('.')) {
       ['complaint', final status] => 'marked a complaint $status',
       ['safety', final status] => 'marked an SOS $status',
@@ -326,6 +332,8 @@ String? auditDetail(AuditEntry entry) {
     'account.signed_in' ||
     'account.signed_out' => detail == 'browser' ? 'In a browser' : 'In the app',
     'account.created' => null,
+    'retention.setting_changed' ||
+    'retention.run' => retentionKindLabel(detail),
     'complaint.filed' => complaintCategoryLabel(detail),
     'record.archived' || 'record.restored'
         when recordKindLabel(detail) != 'Record' =>
@@ -335,3 +343,12 @@ String? auditDetail(AuditEntry entry) {
     _ => detail[0].toUpperCase() + detail.substring(1).replaceAll('_', ' '),
   };
 }
+
+/// Plain names for the kinds of record that retention_settings keeps.
+String retentionKindLabel(String key) => switch (key) {
+  'location_data' => 'Driver locations',
+  'trip_places' => 'Trip places',
+  'reports' => 'Safety reports and complaints',
+  'approved_documents' => 'Replaced approved documents',
+  _ => key.replaceAll('_', ' '),
+};
