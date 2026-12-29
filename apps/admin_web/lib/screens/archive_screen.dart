@@ -6,6 +6,7 @@ import '../admin_controller.dart';
 import '../models.dart';
 import '../session.dart';
 import '../widgets.dart';
+import 'document_cleanup_panel.dart';
 
 /// Records taken off the daily lists, each one a press away from coming back.
 class ArchiveScreen extends ConsumerStatefulWidget {
@@ -143,6 +144,7 @@ class _ArchiveScreenState extends ConsumerState<ArchiveScreen> {
             ),
             const Divider(height: 1),
           ],
+        if (lgu) ...[const SizedBox(height: 24), const DocumentCleanupPanel()],
       ],
     );
   }
