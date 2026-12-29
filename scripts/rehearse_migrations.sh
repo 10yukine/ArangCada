@@ -4,7 +4,8 @@
 # 1. Builds main's schema (from the given checkout) in arangcada_rehearsal and
 #    adds synthetic rows.  2. Dumps it.  3. Applies each migration file this
 #    branch has and main lacks, one at a time, timing each and listing the
-#    tables it locked exclusively.  4. Runs this branch's contract test and
+#    tables it locked in a mode that blocks writes, read before each commit,
+#    and running the 4063 contract after every file.  4. Runs this branch's contract test and
 #    the 4063 contract against it.  5. Restores the dump, timed, and checks
 #    that every table's rows match the dump and that 4063's contract passes.
 # Never point this at a hosted database.
@@ -40,22 +41,31 @@ echo "dump: $(du -h "$DUMP" | cut -f1)"
   user_id uuid not null references auth.users (id) on delete cascade,
   created_at timestamptz default now(), user_agent text)"
 applied=$(ls "$MAIN"/supabase/migrations | sort)
+# Locks are read inside each transaction, just before it commits: a file's
+# own "commit;" lines get the lock query in front of them. Modes listed are
+# the ones that block writes to the table (or reads, for AccessExclusive).
+LOCKQ="select 'LOCKS ' || coalesce(string_agg(distinct c.relname || ':' || replace(l.mode, 'Lock', ''), ','), '-')
+  from pg_locks l join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
+ where l.pid = pg_backend_pid() and c.relkind = 'r' and n.nspname in ('public', 'storage', 'auth')
+   and l.mode in ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock');"
+n=0
 for f in $(ls "$ROOT"/supabase/migrations | sort); do
   if grep -qx "$f" <<<"$applied"; then continue; fi
+  n=$((n + 1))
   start=$(date +%s%N)
   out=$(mktemp)
-  if ! { echo "begin;"; cat "$ROOT/supabase/migrations/$f"; echo ";
-    select coalesce(string_agg(distinct c.relname, ','), '-') from pg_locks l
-      join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
-     where l.pid = pg_backend_pid() and l.mode = 'AccessExclusiveLock' and n.nspname = 'public'
-       and c.relkind = 'r';
-    commit;"; } | "${P[@]}" -d "$DB" >"$out" 2>&1; then
+  if ! { echo "begin;"; awk -v q="$LOCKQ" 'tolower($0) ~ /^commit;[[:space:]]*$/ { print q } { print }' \
+           "$ROOT/supabase/migrations/$f"; echo ";"; echo "$LOCKQ"; echo "commit;"; } \
+       | "${P[@]}" -d "$DB" >"$out" 2>&1; then
     echo "migrate $f FAILED:"; tail -3 "$out"; exit 1
   fi
-  locks=$(grep -v '^WARNING' "$out" | tail -1)
-  echo "migrate $f $(( ($(date +%s%N) - start) / 1000000 )) ms, exclusive locks: $locks"
+  locks=$(grep '^LOCKS ' "$out" | sed 's/^LOCKS //' | tr '\n' ',' | tr ',' '\n' | grep -v '^-$' | grep -v '^$' | sort -u | paste -sd, - || true)
+  ms=$(( ($(date +%s%N) - start) / 1000000 ))
+  # 4063 must keep working after every file, so the update can stop anywhere.
+  c4063=$("${P[@]}" -d "$DB" -f /tmp/c_d6128ac.sql | grep -c '^not ok' || true)
+  echo "migrate $n $f $ms ms, 4063 contract failures: $c4063, write-blocking locks: ${locks:--}"
 done
-for t in "$ROOT/supabase/tests/123_app_contract_test.sql" /tmp/c_d6128ac.sql; do
+for t in "$ROOT/supabase/tests/123_app_contract_test.sql" /tmp/c_d6128ac.sql /tmp/c_aded618.sql; do
   echo "contract $(basename "$t") on migrated: $("${P[@]}" -d "$DB" -f "$t" | grep -c '^not ok' || true) failures"
 done
 AFTER_COUNTS=$(counts "$DB")
