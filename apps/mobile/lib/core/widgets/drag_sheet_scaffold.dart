@@ -417,9 +417,13 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
           children: [
             handle,
             // At rest use the body's own height. During movement and when
-            // expanded, occupy every pixel above the pinned footer.
+            // expanded, occupy every pixel above the pinned footer. A fixed
+            // peek is always tight, even if the elastic surface lays out its
+            // aligned child with loose height constraints.
             Flexible(
-              fit: bounds.hasTightHeight ? FlexFit.tight : FlexFit.loose,
+              fit: !widget.fitCollapsedContent || bounds.hasTightHeight
+                  ? FlexFit.tight
+                  : FlexFit.loose,
               child: body,
             ),
             if (widget.footer != null)
