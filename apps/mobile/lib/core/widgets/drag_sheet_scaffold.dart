@@ -136,25 +136,81 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
   // The range is measured against the available body (not display height).
   // A 50px movement then moves the actual sheet by 50px on every viewport.
   final _panelKey = GlobalKey();
+  final _handleKey = GlobalKey();
+  final _compactBodyKey = GlobalKey();
+  final _footerKey = GlobalKey();
   double? _restingHeight;
+  double _peekLimit = 0;
+  double _expandedHeight = 0;
   bool _measurementPending = false;
+  bool _compactPanelBuilt = false;
+  bool _measuringCollapse = false;
+  Duration _settleDuration = AppMotion.sheet;
 
-  // Only the resting layout is loose. Use its real height for the map
-  // inset and drag range, then freeze that range throughout the gesture.
+  // Measure the actual compact child inside the scroll viewport, even when
+  // the panel is tall or the viewport clips it. Measuring only the panel at
+  // reveal == 0 gives an inherited-open sheet the wrong animation target (the
+  // height ceiling) until its last frame. The handle, padded content, footer
+  // and bottom safe area are exactly what the loose resting layout contains.
+  // There is no second copy of the live content or pinned actions.
   void _measureRestingHeight() {
-    if (!widget.fitCollapsedContent ||
-        _measurementPending ||
-        _expanded ||
-        _reveal.value != 0)
+    if (!widget.fitCollapsedContent || _measurementPending || _expanded) {
       return;
+    }
     _measurementPending = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measurementPending = false;
-      if (!mounted || _expanded || _reveal.value != 0) return;
+      if (!mounted || _expanded || !_compactPanelBuilt) return;
+      final handle = _handleKey.currentContext?.size?.height;
+      final body = _compactBodyKey.currentContext?.size?.height;
+      final footer = widget.footer == null
+          ? 0.0
+          : _footerKey.currentContext?.size?.height;
+      if (handle == null || body == null || footer == null) return;
       final height =
-          (widget.sheetKey ?? _panelKey).currentContext?.size?.height;
-      if (height != null && _restingHeight != height) {
-        setState(() => _restingHeight = height);
+          handle + body + footer + MediaQuery.paddingOf(context).bottom;
+      if (height == _restingHeight && !_measuringCollapse) return;
+
+      final oldRest = (_restingHeight ?? _peekLimit).clamp(0.0, _peekLimit);
+      final newRest = height.clamp(0.0, _peekLimit);
+      final reveal = _reveal.value;
+      final visualHeight = lerpDouble(oldRest, _expandedHeight, reveal)!;
+      final newExtent = _expandedHeight - newRest;
+      final wasMeasuringCollapse = _measuringCollapse;
+      final wasSettling = _reveal.isAnimating;
+      final remaining = wasSettling
+          ? _settleDuration - (_reveal.lastElapsedDuration ?? Duration.zero)
+          : AppMotion.sheet;
+      setState(() {
+        _restingHeight = height;
+        _measuringCollapse = false;
+      });
+      _dragExtent = newExtent;
+
+      // A drag can release part-way down before the compact child is laid
+      // out. Rebase the reveal on the visible height at that instant, then
+      // spend the rest of the settle on the corrected range. In particular,
+      // changing the detent must not move the sheet underneath the finger
+      // or jump it at gesture release. A genuinely resting sheet still fits
+      // its contents immediately; reduced-motion updates remain immediate.
+      if (oldRest == newRest ||
+          (reveal == 0 && !wasMeasuringCollapse) ||
+          newExtent <= 0 ||
+          MediaQuery.disableAnimationsOf(context)) {
+        return;
+      }
+      final rebased = ((visualHeight - newRest) / newExtent)
+          .clamp(0.0, 1.0)
+          .toDouble();
+      if (rebased == reveal) return;
+      _reveal.value = rebased;
+      if (wasSettling || (wasMeasuringCollapse && reveal == 0)) {
+        if (remaining <= Duration.zero) {
+          _reveal.value = 0;
+        } else {
+          _settleDuration = remaining;
+          _reveal.animateTo(0, duration: remaining, curve: Curves.easeOutCubic);
+        }
       }
     });
   }
@@ -176,12 +232,25 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
 
   void _setExpanded(bool expanded) {
     _boundary.settle();
-    if (mounted) setState(() => _expanded = expanded);
+    final reduceMotion =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (mounted) {
+      setState(() {
+        // The compact child has not been laid out during an expanded drag.
+        // Retain the previous detent for its first layout, even if the drag
+        // reached reveal 0, before settling to the measured compact height.
+        _measuringCollapse =
+            widget.fitCollapsedContent &&
+            _expanded &&
+            !expanded &&
+            !reduceMotion;
+        _expanded = expanded;
+      });
+    }
     // Written on every settle, including the end of a drag, so the next screen
     // opens the way this one was left.
     ref.read(sheetExpansionProvider).expanded = expanded;
-    final reduceMotion =
-        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    _settleDuration = AppMotion.sheet;
     if (reduceMotion) {
       _reveal.value = expanded ? 1 : 0;
     } else {
@@ -248,6 +317,8 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
         final collapsedHeight = widget.fitCollapsedContent
             ? (_restingHeight ?? peekLimit).clamp(0.0, peekLimit)
             : peekLimit;
+        _peekLimit = peekLimit;
+        _expandedHeight = expandedHeight;
         _dragExtent = expandedHeight - collapsedHeight;
         return Stack(
           children: [
@@ -307,8 +378,9 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                   final fitting =
                       widget.fitCollapsedContent &&
                       !_expanded &&
+                      !_measuringCollapse &&
                       _reveal.value == 0;
-                  if (fitting) _measureRestingHeight();
+                  _measureRestingHeight();
                   return ConstrainedBox(
                     key: widget.sheetKey ?? _panelKey,
                     constraints: fitting
@@ -359,6 +431,14 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
 
   Widget _buildPanel(BuildContext context) {
     // The map and scroll contents stay mounted while the sheet moves.
+    _compactPanelBuilt = !_expanded;
+    const bodyPadding = EdgeInsets.fromLTRB(
+      AppSpacing.lg,
+      AppSpacing.xs,
+      AppSpacing.lg,
+      AppSpacing.md,
+    );
+    final content = widget.sheetBuilder(context, _expanded);
     final body = GestureDetector(
       behavior: HitTestBehavior.translucent,
       onVerticalDragStart: _expanded
@@ -386,17 +466,21 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                   parent: ClampingScrollPhysics(),
                 )
               : const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.xs,
-            AppSpacing.lg,
-            AppSpacing.md,
-          ),
-          child: widget.sheetBuilder(context, _expanded),
+          padding: widget.fitCollapsedContent ? null : bodyPadding,
+          child: widget.fitCollapsedContent
+              ? SizeChangedLayoutNotifier(
+                  child: Padding(
+                    key: _compactBodyKey,
+                    padding: bodyPadding,
+                    child: content,
+                  ),
+                )
+              : content,
         ),
       ),
     );
     final handle = SheetDragHandle(
+      key: widget.fitCollapsedContent ? _handleKey : null,
       expanded: _expanded,
       onToggle: () => _setExpanded(!_expanded),
       onDragStart: () {
@@ -408,6 +492,18 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
       trailing: widget.handleTrailing,
       semanticLabel: widget.handleSemanticLabel,
     );
+    final footer = widget.footer == null
+        ? null
+        : Padding(
+            key: widget.fitCollapsedContent ? _footerKey : null,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: widget.footer,
+          );
     final panel = SafeArea(
       top: false,
       child: LayoutBuilder(
@@ -426,16 +522,10 @@ class _DragSheetScaffoldState extends ConsumerState<DragSheetScaffold>
                   : FlexFit.loose,
               child: body,
             ),
-            if (widget.footer != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  0,
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                ),
-                child: widget.footer,
-              ),
+            if (footer != null)
+              widget.fitCollapsedContent
+                  ? SizeChangedLayoutNotifier(child: footer)
+                  : footer,
           ],
         ),
       ),

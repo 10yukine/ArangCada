@@ -92,8 +92,9 @@ void main() {
       )
       ..liveTripId = 'ride'
       ..liveDriverName = 'QA Driver';
-    if (!pickup)
+    if (!pickup) {
       state.completionAvailableAt = now.add(const Duration(seconds: 47));
+    }
   }
 
   void prepareDriver() {
