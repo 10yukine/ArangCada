@@ -16,8 +16,8 @@ steps only Joshua can approve remain.
 | Label | Status | Left to do | Owner |
 |---|---|---|---|
 | B1 final mobile source | **Open** | Publish the verified hold fix, then Alpha 8 on top | Codex, Klaud |
-| B2 build number | **Open** | 4066 or higher, in the candidate commit | Codex |
-| B3 client contract | **Open** | `agent-plans/2026-12-client-contract.md` | Klaud |
+| B2 build number | **Open** | 4067 or higher, in the candidate commit; 4066 is taken by a local Alpha 8 build (c8f95d9) | Codex |
+| B3 client contract | Inventory accepted (c8f95d9), review below | Run it on the frozen candidate, which doesn't exist yet | Klaud, Claude |
 | B4 deletion in the SOS window | Fixed, 306f54b | Hosted check | Claude |
 | B5 staging calls live | Fixed, 306f54b | Vault secret `fcm_dispatch_url` on live before the update; hosted check | Joshua |
 | B6 policy | Draft corrected, 0d06c76 | Approve the text and periods, publish before the database step | Joshua |
@@ -35,6 +35,33 @@ Runbook: `agent-plans/2026-12-release-runbook.md`. Totals at 3d84bc9: 1,559 data
 tests pass, the no-default-grants check passes, 51 Edge Function tests pass. One file,
 admin-onboard-driver, couldn't load there (no access to deno.land) and still needs a run.
 
+### Review of the client contract (klaud/evaluator-followup c8f95d9)
+
+**Verdict: accepted as the inventory. B3 closes only on the frozen candidate**, as the document
+itself says. Checked against ec1cac4, because 5a88c26 and caa1504 aren't on GitHub.
+
+- Confirmed: the ten run-time ride calls, the same ten on 4063, and no other run-time name; 172,
+  210 and 217 generated checks; three Edge Functions, four buckets, eight tables and the direct
+  writes.
+- All ten calls exist with the right argument, return a trip and refuse signed-out people, on
+  main's schema and on the updated one. New test 133 (22 checks) now covers these and the other
+  parts the generator can't see: feed columns, `ended_at`, `toda_zones.name`, own-profile and
+  unblock rights, private buckets. It fails when a call is hidden or a bucket is opened.
+- The question about deletion in the SOS window: the Edge Function turns 55000 into a 409 with the
+  message, and the app shows that message.
+- Left out, answered here. **Push data:** the app reads `type`, `target_role`, `trip_id` and
+  `document_type`, which is all `dispatch_fcm` sends; an unknown type opens Trips, or the driver
+  home when the push is for a driver. **Cleared records:** emptied trip places read as null
+  coordinates, which the feed treats as missing.
+- Still unclear: how e90f2b3 relates to caa1504. Pin only the frozen candidate.
+- Small app bug found on the way (Codex, low): `supabase_chat_repository.dart:238` reads
+  `driver_body_number` from the trip, which has no such column, so chats always say "Verified
+  driver" in its place.
+- Alpha 8 and the hold fix both branch from the SOS lifecycle line (0d4b0b5), so Alpha 8 has no
+  after-trip SOS yet. Step 5 of the merge order is a real integration, not a fast-forward.
+- Reported there, not checked here [claim]: the hold run had 79 passes and 4 test-teardown
+  failures, and Alpha 8 had 1,030 passes with a sheet that jumps. Neither counts as green.
+
 Marks: **[proved]** run today on synthetic data. **[read]** read in code or git.
 **[claim]** another agent's note, not seen here.
 
@@ -47,7 +74,7 @@ e90f2b3 (mobile candidate).
 | # | Blocker | Evidence | Owner | Done when |
 |---|---|---|---|---|
 | B1 | The final mobile source isn't on GitHub. ec1cac4 must not ship alone: hold-only SOS resets after about 18 px of finger movement (finding 7). | [read] 5a88c26, caa1504 and e90f2b3 are on no remote branch. Codex says Alpha 8 is 22 commits touching 11 of the same files [claim]. | Codex, Klaud; Joshua says when to push | One pushed commit holds ec1cac4, the verified hold fix and Alpha 8. Hold tests: 0 failures for rider and driver. |
-| B2 | No release build number exists. | [read] `apps/mobile/pubspec.yaml` says 4064 at every pin. Build 4065 was made from a local-only commit (7385cfd). | Codex | The candidate commit itself carries a number of 4066 or higher, used once. |
+| B2 | No release build number exists. | [read] `apps/mobile/pubspec.yaml` says 4064 at every pin. Build 4065 was made from a local-only commit (7385cfd). | Codex | The candidate commit itself carries a number of 4067 or higher, used once. |
 | B3 | The candidate's server contract is unknown. | [read] `agent-plans/2026-12-client-contract.md` isn't on klaud/evaluator-followup (f7375fd). | Klaud | `contract_rpcs.py --rev <candidate>` passes on the updated schema, plus Klaud's answers on run-time names. |
 | B4 | A rider can't send the after-trip SOS if the driver deletes their account in those 10 minutes. | [proved] `delete_account` clears `trips.driver_id`; `create_sos_report` (20261229130000) then refuses with 22023. The app also needs both IDs (`domain/models/ended_trip.dart`). | Claude (server) | `delete_account` refuses either person until 10 minutes after their last trip ended, by the existing 55000 path. Tests: refused at 9:50, allowed at 10:10, rider's SOS accepted meanwhile. No app change needed. |
 | B5 | A hosted staging copy would call the live push function. | [read] The live project address is written into `trips_fcm_webhook` (20260919183000) and `send_document_expiry_notices` (20261226180000). The call carries the whole trip row. If the live secret were copied too, real people would get pushes. | Claude (server) | The address comes from a per-project setting. Tests: unset sends nothing; staging traffic shows 0 calls to the live address. No hosted staging before this. |
