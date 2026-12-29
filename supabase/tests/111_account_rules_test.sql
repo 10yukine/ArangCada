@@ -1,6 +1,6 @@
 -- pgTAP: account rules (20261226140000).
 begin;
-select plan(31);
+select plan(32);
 
 insert into auth.users (id, email, raw_user_meta_data)
 select ('00000000-0000-0000-0000-0000000111' || s)::uuid, 'ar-' || s || '@example.test',
@@ -90,6 +90,7 @@ select public.create_complaint((select id from public.trips where idempotency_ke
 select is((select count(*)::int from public.commuter_strikes), 1, 'nor can a report filed days later pause anything');
 select pg_temp.act_as('a1');
 select throws_like($$select pg_temp.book('ar-6')$$, 'Booking is paused on your account until%', 'SECURITY: the server refuses the booking');
+select throws_like($$select pg_temp.book('ar-6')$$, '%or ask your TODA office.', 'the message also works on build 4063, which has no Reports and blocks screen');
 
 set local role authenticated;
 select is((select category from public.reports_about_me() where paused_until is not null), 'unpaid_fare', 'the commuter sees what kind of report it was');

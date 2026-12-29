@@ -175,7 +175,7 @@ serve(async (req) => {
           body: record.waiting
             ? "The renewed one you sent is still waiting for review. Ask your TODA office about it."
             : days < 0
-            ? "You can't get bookings until a renewed one is approved. Tap to send it."
+            ? "You can't get bookings until a renewed one is approved. Send it from the latest ArangCada app."
             : "Send the renewed one now so your bookings don't stop.",
         };
         break;

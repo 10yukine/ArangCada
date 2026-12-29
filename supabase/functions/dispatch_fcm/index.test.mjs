@@ -58,6 +58,8 @@ test('a paper about to run out tells its driver', async () => {
   assert.match((await send(paper(0))).push.notification.title, /expires today$/);
   assert.match((await send(paper(1, 'or_cr'))).push.notification.title, /^Your OR\/CR expires tomorrow$/);
   assert.match((await send(paper(-2))).push.notification.body, /can't get bookings/);
+  // Build 4063 can't open an upload screen from the push, so the text names no tap.
+  assert.doesNotMatch((await send(paper(-2))).push.notification.body, /Tap/);
   assert.match((await send({ ...paper(1), waiting: true })).push.notification.body, /still waiting for review/);
 });
 
