@@ -51,6 +51,21 @@ window of a ride you shared is open. Proposed line for section 11:
   account once those 10 minutes have passed, so that the other person on
   the ride can still send a safety report."
 
+## Location sharing with the app closed (build 4067)
+
+Checked against codex/alpha8-hold-integration 376641f. Android only: a visible notification keeps the
+driver's sharing on after they accept. Proposed addition to section 3, right after "...they send
+location updates for rider tracking":
+
+- "On Android, once a driver accepts a ride, this can continue while the screen is locked or the app is
+  closed. A notification stays visible while it does. This background sharing stops when the ride ends
+  or is cancelled, or after 15 minutes without a successful update. Drivers can prevent it by turning
+  off the app's notifications or location permission."
+
+Turning off notifications leaves sharing on only while the app is open. Turning off location
+permission stops it altogether. Publish this before 4067 reaches drivers; it doesn't depend on the
+database update. The same text goes in apps/web/legal/PRIVACY_POLICY.md.
+
 ## What has to be decided and published before the database update
 
 These lines take effect the moment their files are applied, with no switch:

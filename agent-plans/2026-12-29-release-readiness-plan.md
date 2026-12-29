@@ -11,13 +11,13 @@ results come from `git merge-tree`, which writes no branch.
 4063's contract passes after every step of the database update. The mobile blockers and the
 steps only Joshua can approve remain.
 
-## 0. Status at 3d84bc9
+## 0. Status at 61e00cb, with app candidate 376641f (build 4067)
 
 | Label | Status | Left to do | Owner |
 |---|---|---|---|
-| B1 final mobile source | **Open** | Publish the verified hold fix, then Alpha 8 on top | Codex, Klaud |
-| B2 build number | **Open** | 4067 or higher, in the candidate commit; 4066 is taken by a local Alpha 8 build (c8f95d9) | Codex |
-| B3 client contract | Inventory accepted (c8f95d9), review below | Run it on the frozen candidate, which doesn't exist yet | Klaud, Claude |
+| B1 final mobile source | **Reviewed, passes**: 376641f | Codex review; phone tests below | Codex, Joshua |
+| B2 build number | Closed: 4067 in `pubspec.yaml` and `app_build.dart` | - | - |
+| B3 client contract | **Passes on 376641f** | Rerun if the candidate changes | Claude |
 | B4 deletion in the SOS window | Fixed, 306f54b | Hosted check | Claude |
 | B5 staging calls live | Fixed, 306f54b | Vault secret `fcm_dispatch_url` on live before the update; hosted check | Joshua |
 | B6 policy | Draft corrected, 0d06c76 | Approve the text and periods, publish before the database step | Joshua |
@@ -28,12 +28,32 @@ steps only Joshua can approve remain.
 | M1 wording | Fixed, 1adde53 | Push text goes live with `dispatch_fcm` | - |
 | M2 lock report | Fixed, c5de741 | - | - |
 | M3 deploy order | In the runbook | Review the first-morning notice count | Joshua |
-| M4 fixed 10 minutes in the app | Open | Refusal test | Codex |
+| M4 fixed 10 minutes in the app | Closed: refusal tests for rider and driver, "not sent" and 911 | - | - |
 | M5 `ended_at` check | Fixed, 0d06c76 | Live stream check in the hosted rehearsal | - |
 
 Runbook: `agent-plans/2026-12-release-runbook.md`. Totals at 3d84bc9: 1,559 database and 212 admin
 tests pass, the no-default-grants check passes, 51 Edge Function tests pass. One file,
 admin-onboard-driver, couldn't load there (no access to deno.land) and still needs a run.
+
+### Review of the 4067 candidate (codex/alpha8-hold-integration 376641f)
+
+**Verdict: passes code and test review. Not a release go-ahead**: phone tests and the open rows above remain.
+
+- Scratch merge with claude/backend-admin-followup: no conflict, analyzer clean, 1,095 app tests pass,
+  0 fail, 2 skipped (no-map cases, which don't apply when map keys are set).
+- SOS hold: the button follows the finger itself. Drifts of 20, 25 and 40 px keep the hold; leaving the
+  button, lifting at 2.9 s, a second finger or leaving the app cancels it. Tested on the rider panel and
+  driver card. No separate 10 px case; the larger drifts cover it.
+- Contract: unchanged from ec1cac4, 210 of 210 on the updated database; test 133 passes.
+- **Found and fixed on the server (7385d11):** 4067 ignores a trip update with an earlier `updated_at`.
+  The server stamps the transaction's start, so a cancel overlapping an accept could end with the
+  earlier time [reproduced on a synthetic database, eligibility check stubbed]. By reading, the driver
+  then stays on a cancelled ride; no app test was run. A trigger now keeps the time from moving back.
+  So the 24 pending migrations must be live before 4067 is shared.
+- **Policy (B6):** 4067 can share a driver's location with the screen locked or the app swiped away.
+  The accept card says so; the policy only says "during an assigned trip". Add one line.
+- Not checked: the Android location service on a phone (steps in `apps/mobile/android/qa/TRIP_LOCATION.md`),
+  the Kotlin lease checks (no Kotlin compiler), and how the app recovers from the race on an old server.
 
 ### Review of the client contract (klaud/evaluator-followup c8f95d9)
 
@@ -58,7 +78,7 @@ itself says. Checked against ec1cac4, because 5a88c26 and caa1504 aren't on GitH
   `driver_body_number` from the trip, which has no such column, so chats always say "Verified
   driver" in its place.
 - Alpha 8 and the hold fix both branch from the SOS lifecycle line (0d4b0b5), so Alpha 8 has no
-  after-trip SOS yet. Step 5 of the merge order is a real integration, not a fast-forward.
+  after-trip SOS yet. Since then 376641f joined them.
 - Reported there, not checked here [claim]: the hold run had 79 passes and 4 test-teardown
   failures, and Alpha 8 had 1,030 passes with a sheet that jumps. Neither counts as green.
 
@@ -109,13 +129,9 @@ e90f2b3 (mobile candidate).
 
 | Step | Merge into a new integration branch | Why here | Check |
 |---|---|---|---|
-| 0 | Start from claude/backend-admin-followup (3d84bc9 or later) | Holds main, release-10k's code and all 23 pending migrations | pgTAP and admin suites |
-| 1 | 92ea9aa | Base of both SOS branches | Mobile suite |
-| 2 | 0d4b0b5 | Contains 92ea9aa | Mobile suite |
-| 3 | ec1cac4 | Contains 0d4b0b5 | Mobile suite; don't build from here |
-| 4 | Hold fix, once verified and pushed | Its parent line is ec1cac4 [claim] | Hold, after-trip and RPC suites |
-| 5 | Alpha 8, once pushed | Overlaps 11 files with step 3 [claim]; keep hold-only, the GPS changes and the assistive entry | Full mobile suite, analyzer, small-screen sweep |
-| 6 | Build number, regenerated contract test 123 | Must describe the final code | All suites, contract for 4063 and the candidate |
+| 0 | Start from claude/backend-admin-followup (61e00cb or later) | Holds main, release-10k's code and all 24 pending migrations | pgTAP and admin suites |
+| 1 | codex/alpha8-hold-integration 376641f | Already contains 92ea9aa, 0d4b0b5, ec1cac4, the hold fix and Alpha 8, in a straight line; no conflict | Full mobile suite, analyzer: done on a scratch merge |
+| 2 | Build number, regenerated contract test 123 | Must describe the final code | All suites, contract for 4063 and the candidate |
 
 - Backend and mobile change **no file in common**, and ec1cac4 plus 3d84bc9 merges with no
   conflict (tree 006a9f2) [proved]. The only conflict is `agent-plans/2026-12-release-10k.md`
@@ -189,7 +205,7 @@ document clean-up never scheduled until its own approval, because deleted files 
 ## 6. Synthetic QA matrix
 
 Layers: W widget test, D database test, 2C two connections at once, H hosted rehearsal,
-P phones. "Old" is main's schema, "New" is all 23 files. Run each row for rider and driver.
+P phones. "Old" is main's schema, "New" is all 24 files. Run each row for rider and driver.
 AGY owns the hold widget tests now running; use its verified result, don't repeat them.
 
 | ID | Scenario | Server | Layer | Pass when | Today |
@@ -249,12 +265,9 @@ All of these, on one frozen commit:
 
 ## 8. Who does what next
 
-- **AGY:** finish the hold retest. **Klaud:** review it, publish it if clean, and push the
-  client contract (B3).
-- **Codex:** push Alpha 8 on top of the verified hold fix when Joshua says so; set the number.
-- **Claude:** review the published hold fix and the final candidate, and regenerate contract test
-  123 from it.
-- **Joshua:** the policy text and periods, the auto-deploy setting, the preflight on live, and
+- **Codex:** independent review of 376641f. Any new commit needs the suite and contract rerun.
+- **Claude:** rerun those checks if the candidate changes.
+- **Joshua:** the policy text and periods, phone tests, the auto-deploy setting, the preflight on live, and
   where the hosted rehearsal runs.
 
 ## 9. Not checked
