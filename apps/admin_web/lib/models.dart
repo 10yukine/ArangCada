@@ -415,10 +415,12 @@ class Complaint {
     this.suspendedUntil,
     this.strikes = 0,
     this.needsReview = false,
+    this.serverUpdatedAt,
   });
 
   factory Complaint.fromRow(Map<String, dynamic> row) => Complaint(
     id: row['id'].toString(),
+    serverUpdatedAt: row['updated_at']?.toString(),
     tripId: row['trip_id']?.toString() ?? '',
     complainantName: row['complainant_display_name']?.toString() ?? 'Unknown',
     complainantRole: row['complainant_role']?.toString() ?? 'commuter',
@@ -456,6 +458,10 @@ class Complaint {
   };
 
   final String id;
+
+  /// The server's updated_at exactly as sent, so a change can say which
+  /// version it was made from. A DateTime on the web drops microseconds.
+  final String? serverUpdatedAt;
   final String tripId;
   final String complainantName;
   final String complainantRole;
@@ -486,6 +492,7 @@ class Complaint {
 
   Complaint copyWith({ReportStatus? status, List<String>? notes}) => Complaint(
     id: id,
+    serverUpdatedAt: serverUpdatedAt,
     tripId: tripId,
     complainantName: complainantName,
     complainantRole: complainantRole,
@@ -668,6 +675,7 @@ class SafetyReport {
     this.longitude,
     this.driverId,
     this.afterTrip = false,
+    this.serverUpdatedAt,
   });
 
   factory SafetyReport.fromRow(Map<String, dynamic> row) {
@@ -698,6 +706,7 @@ class SafetyReport {
       longitude: (row['longitude'] as num?)?.toDouble(),
       driverId: (row['trips'] as Map?)?['driver_id']?.toString(),
       afterTrip: row['after_trip'] == true,
+      serverUpdatedAt: row['updated_at']?.toString(),
     );
   }
 
@@ -719,6 +728,9 @@ class SafetyReport {
   /// Sent in the short window after the trip ended, not during a live ride.
   final bool afterTrip;
 
+  /// The server's updated_at exactly as sent (see Complaint.serverUpdatedAt).
+  final String? serverUpdatedAt;
+
   bool sameContentAs(SafetyReport other) =>
       id == other.id &&
       rider == other.rider &&
@@ -734,7 +746,8 @@ class SafetyReport {
       latitude == other.latitude &&
       longitude == other.longitude &&
       driverId == other.driverId &&
-      afterTrip == other.afterTrip;
+      afterTrip == other.afterTrip &&
+      serverUpdatedAt == other.serverUpdatedAt;
 
   SafetyReport copyWith({ReportStatus? status, List<String>? notes}) =>
       SafetyReport(
@@ -753,7 +766,16 @@ class SafetyReport {
         longitude: longitude,
         driverId: driverId,
         afterTrip: afterTrip,
+        serverUpdatedAt: serverUpdatedAt,
       );
+}
+
+/// Another administrator changed a report after this screen loaded it.
+class StaleReportException implements Exception {
+  const StaleReportException(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 /// Shown wherever administrators read an SOS sent after its trip ended.

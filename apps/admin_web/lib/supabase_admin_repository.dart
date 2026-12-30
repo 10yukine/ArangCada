@@ -886,6 +886,7 @@ class SupabaseAdminRepository {
     required ReportStatus status,
     required String note,
     required AdminSession session,
+    String? expectedUpdatedAt,
   }) async {
     if (session.role != AdminRole.lgu) {
       throw StateError('TODA administrators have read-only safety access.');
@@ -901,6 +902,7 @@ class SupabaseAdminRepository {
         'p_report_id': reportId,
         'p_status': reportStatusToServer(status),
         'p_note': note.trim(),
+        'p_expected_updated_at': ?expectedUpdatedAt,
       },
     );
   }
@@ -913,6 +915,7 @@ class SupabaseAdminRepository {
     required String complaintId,
     required ReportStatus status,
     required String note,
+    String? expectedUpdatedAt,
   }) async {
     await client.rpc(
       'update_complaint_status',
@@ -920,6 +923,7 @@ class SupabaseAdminRepository {
         'p_complaint_id': complaintId,
         'p_status': reportStatusToServer(status),
         'p_note': note.trim(),
+        'p_expected_updated_at': ?expectedUpdatedAt,
       },
     );
   }

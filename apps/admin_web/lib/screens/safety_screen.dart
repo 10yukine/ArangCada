@@ -631,7 +631,12 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
       try {
         await ref
             .read(adminProvider.notifier)
-            .transitionReport(report.id, status, note.text);
+            .transitionReport(
+              report.id,
+              status,
+              note.text,
+              expectedUpdatedAt: report.serverUpdatedAt,
+            );
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -640,6 +645,11 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
             ),
           ),
         );
+      } on StaleReportException catch (error) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
       } catch (_) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -960,7 +970,12 @@ class _ComplaintDetail extends ConsumerWidget {
       try {
         await ref
             .read(adminProvider.notifier)
-            .transitionComplaint(complaint.id, status, note.text);
+            .transitionComplaint(
+              complaint.id,
+              status,
+              note.text,
+              expectedUpdatedAt: complaint.serverUpdatedAt,
+            );
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -969,6 +984,11 @@ class _ComplaintDetail extends ConsumerWidget {
             ),
           ),
         );
+      } on StaleReportException catch (error) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
       } catch (_) {
         if (!context.mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(

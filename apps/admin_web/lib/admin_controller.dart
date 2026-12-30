@@ -726,16 +726,20 @@ class AdminController extends Notifier<AdminState> {
   Future<void> transitionReport(
     String id,
     ReportStatus status,
-    String note,
-  ) async {
+    String note, {
+    String? expectedUpdatedAt,
+  }) async {
     final repository = _live('Updating a safety report');
     final session = _connectedSession;
     if (session == null) throw StateError('Administrator session expired.');
-    await repository.updateSafetyReport(
-      reportId: id,
-      status: status,
-      note: note,
-      session: session,
+    await _guardStale(
+      () => repository.updateSafetyReport(
+        reportId: id,
+        status: status,
+        note: note,
+        session: session,
+        expectedUpdatedAt: expectedUpdatedAt,
+      ),
     );
     await _reloadAfterWrite();
   }
@@ -743,12 +747,34 @@ class AdminController extends Notifier<AdminState> {
   Future<void> transitionComplaint(
     String id,
     ReportStatus status,
-    String note,
-  ) async {
-    await _live(
-      'Updating a complaint',
-    ).updateComplaint(complaintId: id, status: status, note: note);
+    String note, {
+    String? expectedUpdatedAt,
+  }) async {
+    final repository = _live('Updating a complaint');
+    await _guardStale(
+      () => repository.updateComplaint(
+        complaintId: id,
+        status: status,
+        note: note,
+        expectedUpdatedAt: expectedUpdatedAt,
+      ),
+    );
     await _reloadAfterWrite();
+  }
+
+  /// The server refuses a change made from an out-of-date screen (another
+  /// administrator changed the report first). Reload, then say so.
+  Future<void> _guardStale(Future<void> Function() write) async {
+    try {
+      await write();
+    } on PostgrestException catch (error) {
+      if (error.code == '22023' &&
+          error.message.startsWith('Another administrator changed')) {
+        await _reloadAfterWrite();
+        throw StaleReportException(error.message);
+      }
+      rethrow;
+    }
   }
 
   /// A short-lived signed URL for a claim's submitted ID photo. Thin
