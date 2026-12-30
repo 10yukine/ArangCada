@@ -601,6 +601,13 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
     WidgetRef ref,
     ReportStatus status,
   ) async {
+    // Take the version on screen now. A realtime reload while the dialog is
+    // open replaces the widget's report, and sending that newer version would
+    // let this change overwrite another administrator's (race fix S1).
+    final id = report.id;
+    final expectedUpdatedAt = report.serverUpdatedAt;
+    final admin = ref.read(adminProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
     final note = TextEditingController();
     final confirm = await showDialog<bool>(
       context: context,
@@ -627,39 +634,34 @@ class _SafetyDetailState extends ConsumerState<_SafetyDetail> {
         ],
       ),
     );
-    if (confirm == true && context.mounted) {
+    // The panel may be replaced while the dialog is open or after a refusal,
+    // so use only what was taken before it opened.
+    if (confirm == true) {
       try {
-        await ref
-            .read(adminProvider.notifier)
-            .transitionReport(
-              report.id,
-              status,
-              note.text,
-              expectedUpdatedAt: report.serverUpdatedAt,
-            );
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        await admin.transitionReport(
+          id,
+          status,
+          note.text,
+          expectedUpdatedAt: expectedUpdatedAt,
+        );
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
-              '${report.id} is now ${reportStatusLabel(status).toLowerCase()}.',
+              '$id is now ${reportStatusLabel(status).toLowerCase()}.',
             ),
           ),
         );
       } on StaleReportException catch (error) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
       } catch (_) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(
             content: Text('This safety report could not be updated.'),
           ),
         );
       }
     }
-    note.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => note.dispose());
   }
 }
 
@@ -940,6 +942,13 @@ class _ComplaintDetail extends ConsumerWidget {
     WidgetRef ref,
     ReportStatus status,
   ) async {
+    // Take the version on screen now. A realtime reload while the dialog is
+    // open replaces the widget's complaint, and sending that newer version would
+    // let this change overwrite another administrator's (race fix S1).
+    final id = complaint.id;
+    final expectedUpdatedAt = complaint.serverUpdatedAt;
+    final admin = ref.read(adminProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
     final note = TextEditingController();
     final confirm = await showDialog<bool>(
       context: context,
@@ -966,18 +975,17 @@ class _ComplaintDetail extends ConsumerWidget {
         ],
       ),
     );
-    if (confirm == true && context.mounted) {
+    // The panel may be replaced while the dialog is open or after a refusal,
+    // so use only what was taken before it opened.
+    if (confirm == true) {
       try {
-        await ref
-            .read(adminProvider.notifier)
-            .transitionComplaint(
-              complaint.id,
-              status,
-              note.text,
-              expectedUpdatedAt: complaint.serverUpdatedAt,
-            );
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        await admin.transitionComplaint(
+          id,
+          status,
+          note.text,
+          expectedUpdatedAt: expectedUpdatedAt,
+        );
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               'Complaint is now ${reportStatusLabel(status).toLowerCase()}.',
@@ -985,18 +993,14 @@ class _ComplaintDetail extends ConsumerWidget {
           ),
         );
       } on StaleReportException catch (error) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        messenger.showSnackBar(SnackBar(content: Text(error.message)));
       } catch (_) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('This complaint could not be updated.')),
         );
       }
     }
-    note.dispose();
+    WidgetsBinding.instance.addPostFrameCallback((_) => note.dispose());
   }
 }
 

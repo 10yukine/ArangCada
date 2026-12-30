@@ -39,9 +39,19 @@ check('passenger books and deletes the account together', orphan == 0 and all(k[
 # two admins, stale screens
 reset(D[:1]); t = mk(R[0], D[0], 'in_progress'); q("select set_config('request.jwt.claim.sub',%s,false)", R[0])
 sid = q("select id from public.create_sos_report(%s,'x',null,null,null,%s)", t, 'adm'+t)[0][0]
-race([(A[0],"select id from public.update_sos_status(%s,'escalated','Police called, unit on the way')",(sid,))]); race([(A[1],"select id from public.update_sos_status(%s,'acknowledged',null)",(sid,))])
+seen = q("select updated_at::text from public.sos_reports where id=%s", sid)[0][0]
+U="select id from public.update_sos_status(%s,%s,%s,%s::timestamptz)"
+o1=race([(A[0],U,(sid,'escalated','Police called, unit on the way',seen))]); o2=race([(A[1],U,(sid,'acknowledged',None,seen))]); print('INFO', o1, o2)
 s = q("select status,admin_note from public.sos_reports where id=%s", sid)[0]
 check('a second admin on an old screen cannot undo an escalated SOS or wipe its note', s == ('escalated','Police called, unit on the way'), f'now {s}')
+tl=C(); bad=0
+for i in range(40):
+    reset(D[:1]); t=mk(R[0],D[0],'in_progress'); q("select set_config('request.jwt.claim.sub',%s,false)", R[0])
+    x=q("select id from public.create_sos_report(%s,'x',null,null,null,%s)",t,'two'+t)[0][0]; seen=q("select updated_at::text from public.sos_reports where id=%s",x)[0][0]
+    o=race([(A[0],U,(x,'escalated','first',seen)),(A[1],U,(x,'acknowledged','second',seen))]); tl.update(r[0] for r in o)
+    f=q("select status,admin_note from public.sos_reports where id=%s",x)[0]
+    win=[w for w,r in zip([('escalated','first'),('acknowledged','second')],o) if r[0]=='ok']; bad += win!=[f]
+check('two admins press at the same moment: one wins, the other is refused', bad==0, f'{dict(tl)}, wrong {bad}')
 # document swapped while an admin approves
 d = D[3]; doc, path = q("select id,storage_path from public.driver_documents where driver_id=%s and document_type='drivers_license'", d)[0]
 q("update public.driver_documents set status='pending', storage_path=%s||'/drivers_license-seen.jpg' where id=%s", d, doc)

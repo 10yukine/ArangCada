@@ -285,7 +285,7 @@ driver got two rides, no double bookings, no broken states.
 
 | # | What could go wrong | Fixed in | Shown by |
 |---|---|---|---|
-| S1 | A second admin on an old screen sets an escalated SOS back and erases its note | 20261229200000: `update_sos_status` and `update_complaint_status` take `p_expected_updated_at`; the admin site sends the raw time it saw and reloads | test 135 (one connection) and races.py |
+| S1 | A second admin on an old screen sets an escalated SOS back and erases its note | 20261229200000: `update_sos_status` and `update_complaint_status` take `p_expected_updated_at`; the admin site sends the raw time on screen when the note dialog opened and reloads | test 135 (one connection) and races.py |
 | S2 | A resent after-trip SOS is told "not sent" though it was saved | 20261229190000 | races.py |
 | S3 | Cancel then book again at once deadlocks | 20261229190000 | races.py |
 | S4 | Deleting an account while dispatch offers a ride deadlocks | 20261229190000 | races2.py |
