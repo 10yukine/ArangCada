@@ -53,8 +53,13 @@ window of a ride you shared is open. Proposed line for section 11:
 
 ## Location sharing with the app closed (build 4067)
 
+**Approved by Joshua on Dec 30, 2026** (this line only). It is now in apps/web/legal/PRIVACY_POLICY.md
+section 3 and in apps/web/public/policy.html on claude/backend-admin-followup, not published yet. The
+"Last updated" and effective dates stay as they are until the day it's published, which sets the real
+date. The keeping periods and the other sentences in this draft are still waiting for his decision.
+
 Checked against codex/alpha8-hold-integration 376641f. Android only: a visible notification keeps the
-driver's sharing on after they accept. Proposed addition to section 3, right after "...they send
+driver's sharing on after they accept. Added to section 3, right after "...they send
 location updates for rider tracking":
 
 - "On Android, once a driver accepts a ride, this can continue while the screen is locked or the app is
@@ -64,7 +69,7 @@ location updates for rider tracking":
 
 Turning off notifications leaves sharing on only while the app is open. Turning off location
 permission stops it altogether. Publish this before 4067 reaches drivers; it doesn't depend on the
-database update. The same text goes in apps/web/legal/PRIVACY_POLICY.md.
+database update.
 
 ## What has to be decided and published before the database update
 

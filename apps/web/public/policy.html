@@ -219,7 +219,12 @@ coordinates for matching. Device location access requires permission.</p>
 <li><strong>With device location permission</strong>: Home reads GPS for the map and pickup
   preview before a ride. Online drivers send availability coordinates to
   the backend for matching; during an assigned trip they send location
-  updates for rider tracking. If the driver's location stops updating for
+  updates for rider tracking. On Android, once a driver accepts a ride, this
+  can continue while the screen is locked or the app is closed. A
+  notification stays visible while it does. This background sharing stops
+  when the ride ends or is cancelled, or after 15 minutes without a
+  successful update. Drivers can prevent it by turning off the app's
+  notifications or location permission. If the driver's location stops updating for
   more than 30 seconds while you are riding near your destination, the app
   may send your phone's current GPS reading to confirm that you have
   arrived. The server keeps only your distance from the destination, not

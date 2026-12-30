@@ -20,7 +20,7 @@ steps only Joshua can approve remain.
 | B3 client contract | **Passes on 376641f** | Rerun if the candidate changes | Claude |
 | B4 deletion in the SOS window | Fixed, 306f54b | Hosted check | Claude |
 | B5 staging calls live | Fixed, 306f54b | Vault secret `fcm_dispatch_url` on live before the update; hosted check | Joshua |
-| B6 policy | Draft corrected, 0d06c76 | Approve the text and periods, publish before the database step | Joshua |
+| B6 policy | Draft corrected, 0d06c76. Location line approved Dec 30 and added to the policy source and policy.html | Approve the periods and the other sentences, then publish before the database step, with the real date | Joshua |
 | B7 live starting point | Script ready, c83be9d | Run `scripts/preflight_live.sql` on live, on his yes; confirm auto-deploy | Joshua |
 | B8 way back | Runbook and switches, c83be9d | Hosted rehearsal | Joshua picks where |
 | L1, L2 retention log | Fixed, 6f9e900 | - | - |
@@ -51,7 +51,9 @@ admin-onboard-driver, couldn't load there (no access to deno.land) and still nee
   then stays on a cancelled ride; no app test was run. A trigger now keeps the time from moving back.
   So the 26 pending migrations must be live before 4067 is shared.
 - **Policy (B6):** 4067 can share a driver's location with the screen locked or the app swiped away.
-  The accept card says so; the policy only says "during an assigned trip". Add one line.
+  The accept card says so. Done: the line Joshua approved on Dec 30 is in section 3 of the policy
+  source and policy.html on this branch, not published yet. Publish it before 4067 reaches drivers;
+  the "Last updated" date is set on the day it goes up.
 - Not checked: the Android location service on a phone (steps in `apps/mobile/android/qa/TRIP_LOCATION.md`),
   the Kotlin lease checks (no Kotlin compiler), and how the app recovers from the race on an old server.
 
