@@ -49,7 +49,7 @@ admin-onboard-driver, couldn't load there (no access to deno.land) and still nee
   The server stamps the transaction's start, so a cancel overlapping an accept could end with the
   earlier time [reproduced on a synthetic database, eligibility check stubbed]. By reading, the driver
   then stays on a cancelled ride; no app test was run. A trigger now keeps the time from moving back.
-  So the 24 pending migrations must be live before 4067 is shared.
+  So the 26 pending migrations must be live before 4067 is shared.
 - **Policy (B6):** 4067 can share a driver's location with the screen locked or the app swiped away.
   The accept card says so; the policy only says "during an assigned trip". Add one line.
 - Not checked: the Android location service on a phone (steps in `apps/mobile/android/qa/TRIP_LOCATION.md`),
@@ -129,7 +129,7 @@ e90f2b3 (mobile candidate).
 
 | Step | Merge into a new integration branch | Why here | Check |
 |---|---|---|---|
-| 0 | Start from claude/backend-admin-followup (61e00cb or later) | Holds main, release-10k's code and all 24 pending migrations | pgTAP and admin suites |
+| 0 | Start from claude/backend-admin-followup (Dec 30 S1 commit or later) | Holds main, release-10k's code and all 26 pending migrations | pgTAP and admin suites |
 | 1 | codex/alpha8-hold-integration 376641f | Already contains 92ea9aa, 0d4b0b5, ec1cac4, the hold fix and Alpha 8, in a straight line; no conflict | Full mobile suite, analyzer: done on a scratch merge |
 | 2 | Build number, regenerated contract test 123 | Must describe the final code | All suites, contract for 4063 and the candidate |
 
@@ -205,7 +205,7 @@ document clean-up never scheduled until its own approval, because deleted files 
 ## 6. Synthetic QA matrix
 
 Layers: W widget test, D database test, 2C two connections at once, H hosted rehearsal,
-P phones. "Old" is main's schema, "New" is all 24 files. Run each row for rider and driver.
+P phones. "Old" is main's schema, "New" is all 26 files. Run each row for rider and driver.
 AGY owns the hold widget tests now running; use its verified result, don't repeat them.
 
 | ID | Scenario | Server | Layer | Pass when | Today |
@@ -276,3 +276,24 @@ Live Supabase in any way. The three local commits. Anything on phones. pg_cron, 
 Storage and sign-in behaviour. The mobile suites weren't rerun today; 955 passes on ec1cac4 is
 from the review earlier today. How the Supabase tool records an interrupted file is from general
 knowledge, so step 3's interruption drill has to confirm it.
+
+## Race check (Dec 29 to 30)
+
+Run with real parallel connections on throwaway synthetic databases
+(scripts/race_checks/, about 70,000 mixed calls). Ride matching held: no
+driver got two rides, no double bookings, no broken states.
+
+| # | What could go wrong | Fixed in | Shown by |
+|---|---|---|---|
+| S1 | A second admin on an old screen sets an escalated SOS back and erases its note | 20261229200000: `update_sos_status` and `update_complaint_status` take `p_expected_updated_at`; the admin site sends the raw time it saw and reloads | test 135 (one connection) and races.py |
+| S2 | A resent after-trip SOS is told "not sent" though it was saved | 20261229190000 | races.py |
+| S3 | Cancel then book again at once deadlocks | 20261229190000 | races.py |
+| S4 | Deleting an account while dispatch offers a ride deadlocks | 20261229190000 | races2.py |
+| S5 | A rating sent twice at once gets a raw database error | 20261229190000 | races.py |
+| T | A late-committing cancel looked older than the accept it replaced | 20261229180000 | test 134 |
+| A1 | App: Accept acts on whichever offer is live at the tap, so a replaced card can take the new ride | Codex | by reading |
+| A2 | App: going offline doesn't wait for a location update already on its way | Codex | by reading |
+
+S2 to S5 only happen when calls overlap, so only the parallel scripts show
+them; test 135 checks what each function now does. Pending files: 26.
+

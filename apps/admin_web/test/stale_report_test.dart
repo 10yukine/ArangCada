@@ -1,6 +1,5 @@
 import 'package:arangcada_admin/admin_controller.dart';
 import 'package:arangcada_admin/models.dart';
-import 'package:arangcada_admin/session.dart';
 import 'package:arangcada_admin/supabase_admin_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
